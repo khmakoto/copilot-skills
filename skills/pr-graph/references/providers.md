@@ -17,6 +17,22 @@ Legacy ADO HTTPS URLs of the form
 are also recognized, alongside URLs without `DefaultCollection`. Other collection
 prefixes are not supported.
 
+## Local environment diagnostics
+
+Use [`preflight`](commands.md#environment-preflight) before planning to diagnose
+Node.js/Git requirements and only the selected provider's executable/extension
+prerequisites. It needs no graph. Explicit `--provider local` checks no hosting
+tools; GitHub/GHES checks the local `gh` version; ADO checks the local `az` version
+and installed `azure-devops` extension with dynamic installation disabled.
+Resolve ambiguous remotes explicitly, and pair `--provider github` with a chosen
+GHES `--remote`. Unsupported launchers require a separately approved executable
+setup, never shell quoting workarounds.
+
+No authentication or live-provider capability checks occur. Passing local tool
+checks leaves hosted capabilities unverified and grants no permission to mutate.
+The diagnostic does not install, fetch, repair state, or renew freshness. Normal
+provider observations, policies and exact readbacks still apply to operations.
+
 ## Live observation query boundaries
 
 Transport batching changes how the helper reads evidence, not which evidence

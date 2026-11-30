@@ -2,7 +2,7 @@
 name: pr-graph
 description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks without reconstruction, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -22,6 +22,15 @@ The helper accepts `--repo <working-tree-path>`; the skill need not live there.
 Read [commands](references/commands.md) before the first operation and
 [graph and changes](references/graph-and-changes.md) before designing a split.
 
+For installation or prerequisite diagnostics, use helper `preflight` before
+planning, without an existing graph. Select `--provider local|github|ado` or
+`--remote <name>` when repository resolution is ambiguous. It checks the running
+Node.js, Git, and only the selected provider's tools/extensions. It never probes
+authentication, installs tools, fetches, or changes refs/configuration/state.
+Report failed/unverified prerequisites and obtain separate setup approval;
+a passing report does not certify hosting capabilities or authorize mutations.
+See [environment preflight](references/commands.md#environment-preflight).
+
 ## Responsibilities and boundaries
 
 You decide semantic boundaries, dependencies, change ownership, validation
@@ -32,8 +41,9 @@ approved Git freshness preflight below and the
 [PR diagram workflow](references/pr-diagrams.md) are the narrow exceptions for
 updating local branches and attaching rendered diagrams outside the helper.
 
-- Read-only inspection needs no mutation approval, but its prerequisite fetches
-  and fast-forwards do. Complete the freshness preflight first.
+- Read-only graph inspection needs no mutation approval, but its prerequisite
+  fetches and fast-forwards do. Complete the freshness preflight first.
+  Environment-only `preflight` needs no freshness fetches or graph state.
 - By default, every helper mutation requires human approval of its exact
   helper-generated plan.
   The invocation-scoped authorization modes below delegate specified approvals
@@ -212,6 +222,10 @@ step every two minutes when the execution environment permits; do not claim
 live updates if the tool buffers output or blocks the agent.
 
 ## 0. Mandatory branch freshness preflight
+
+Environment-only `preflight` is exempt: it reads local prerequisites and optional
+remote configuration, not graph/change data or live hosting facts. It never
+renews freshness or substitutes for this gate on subsequent graph operations.
 
 Narrow offline exception: evidence-only `export-history`, `import-history`,
 `history-archives`, and `history`/`interdiff` with an explicit imported `--archive`

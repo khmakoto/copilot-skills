@@ -36,6 +36,9 @@ Read the relevant action reference before preparing a plan:
 
 ```text
 node "<helper>" help
+node "<helper>" preflight --provider local
+node "<helper>" preflight --repo "<repo>" --remote upstream
+node "<helper>" preflight --repo "<repo>" --remote enterprise --provider github
 node "<helper>" analyze --repo "<repo>" --base "<integration-ref>" --head "<source>"
 node "<helper>" status --repo "<repo>" --graph feature
 node "<helper>" view --repo "<repo>" --graph feature
@@ -56,6 +59,48 @@ and exit nonzero. Errors include the retained operation ID when applicable.
 `doctor` is read-only; it does not repair state implicitly.
 `history`, `interdiff`, and `operation-diff` also accept `--format text`;
 their default is JSON.
+
+### Environment preflight
+
+`preflight [--repo <directory>] [--provider local|github|ado] [--remote <name>]`
+reports local installation prerequisites without requiring a graph or even a
+Git repository. `--quiet` suppresses progress only. It checks the running Node.js
+against 22+ and Git against 2.31+. An unsupported runtime may be unable to load
+the helper at all; version fixtures do not promise compatibility with older Node.
+
+With `--provider` alone, no repository/configuration reads are needed. Without
+it, a repository with no remotes selects local Git, and exactly one remote with
+one supported fetch URL selects its provider. Multiple remotes/URLs, unknown
+hosts, missing repositories, or unavailable Git leave selection unverified;
+no hosting executable is probed on an unresolved selection. `--remote` selects
+one configured fetch URL, never assumes `origin`, and never contacts that remote.
+For GHES use both `--remote <name>` and `--provider github`. `--provider local`
+explicitly opts out of hosting, including when a remote is supplied. A conflicting
+hosted provider/remote choice is unverified, not permission to guess.
+
+GitHub/GHES check only `gh --version`. ADO checks `az version` and local
+`azure-devops` extension metadata, with dynamic extension installation disabled.
+Only Node/Git have minimum versions specified by this diagnostic. Missing tools,
+unsupported versions and unlaunchable executables produce actionable failures;
+malformed version/extension evidence remains unverified. Windows `.cmd`/`.bat`-only
+installations and launch errors are reported without shell workarounds.
+
+Stdout contains the complete JSON diagnostic even when prerequisites fail:
+`status` is `pass`, `fail`, or `unverified`; `provider` is the selected kind or
+`null`; `checks` contain per-item status, observed numeric versions where
+available, requirements/reasons and actionable guidance. Exit codes are 0 for
+passing local prerequisites, 1 for any failed prerequisite, and 2 for unverified
+prerequisites/selection without failures. Invalid arguments still emit the normal
+JSON error to stderr. Existing `status`/`check`/`doctor` contracts are unchanged.
+
+The separate `hosting` result is always `unverified` for hosted/unresolved
+providers and `not-applicable` for local Git. No authentication or live capability
+probe is performed, and raw CLI output, remote URLs and credential material are
+not included. A pass is not live-provider certification, freshness, readiness,
+or mutation authority. The command never installs tools/extensions, reads graph
+state, fetches objects, changes refs/configuration or attempts repairs. It is
+exempt from the skill's branch freshness preflight; later graph operations are
+not. It is not an offline retained-operation diagnostic.
 
 Live-provider observation progress includes elapsed time and
 call/request/subprocess counts. Bounded collection reads preserve the full

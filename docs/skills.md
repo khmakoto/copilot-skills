@@ -77,10 +77,9 @@ from historical results. It also reports pending, failed, or unavailable checks.
 
 The user may edit the complete body and must approve its exact content before
 the skill publishes it. The skill checks for intervening changes before
-publishing.
-It reads back the saved description to verify it. Draft-only mode makes no remote
-changes. Neither mode changes code, review threads, graph state, or other pull
-request metadata.
+publishing. It reads back the saved description to verify it. Draft-only mode
+makes no remote changes. Neither mode changes code, review threads, graph state,
+or other pull request metadata.
 
 ```text
 /pr-description <pull-request-url> [draft-only] [scope or constraints]
@@ -169,8 +168,9 @@ publish nodes. By default, it runs checks in a separate worktree for each node.
 An approved environment policy lets the helper reuse validation workers and build
 artifacts. The policy limits worker counts and cache bytes. Clean mode starts
 each node in a fresh worker. Neither mode reuses test results or replays setup.
-The helper records each check's result. It distinguishes no-check reasons from stale or
-unavailable inputs. It preserves source checkouts, refs and pull requests.
+The helper records each check's result. It distinguishes reasons for running no
+checks from stale or unavailable inputs. It preserves source checkouts, refs and
+pull requests.
 Failed checks do not authorize fixes or setup. See
 [standalone validation](pr-graph.md#standalone-validation).
 
@@ -237,12 +237,21 @@ with this task and invocation and does not apply to other skills. Ordinary
 [examples](pr-graph.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations also require
 authenticated `gh` or `az` for the selected provider. Install the complete skill
 directory. It needs no dependency installation or build step.
+
+The helper's `preflight` command checks the local runtime, tools and extensions.
+It needs no graph. Select `--provider local|github|ado` or a configured `--remote`
+whose provider is unambiguous. The report marks missing or ambiguous evidence as
+unverified. The command does not probe authentication, install tools, fetch
+objects or change state. It does not require branch freshness checks, renew
+freshness or authorize mutations. See the
+[interface and exit codes](../skills/pr-graph/references/commands.md#environment-preflight).
+
 During reconstruction, the helper can reuse verified sequences of previously
 composed changes when their exact inputs and known execution context match.
 Reuse does not carry over validation or freshness evidence.

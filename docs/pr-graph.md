@@ -21,7 +21,7 @@ pull request descriptions unchanged. The skill labels their diagrams as
 historical snapshots.
 
 ```text
-/pr-graph [--auto | --yolo] [split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements below apply to interactive mode and ordinary
@@ -35,12 +35,21 @@ Write requests in plain language after `/pr-graph`. Replace `feature`, node name
 branches and paths below with those from your repository. The agent asks when
 the graph, ownership or destination is ambiguous.
 
-These examples do not bypass approval requirements. Inspection still follows
+These examples do not bypass approval requirements. Graph inspection follows
 the skill's freshness preflight, which may require approved fetches or
 fast-forwards. A request to inspect does not authorize repair or publication.
 Without `--auto` or `--yolo`, the agent presents exact mutation plans for human
 approval. See [auto mode](#auto-mode-and-progress) and [YOLO mode](#yolo-mode)
 before letting the agent approve actions.
+
+For installation diagnostics, use this request:
+
+```text
+/pr-graph Check local prerequisites for this repository without fetching or installing anything.
+```
+
+The helper's `preflight` command needs no graph or branch freshness checks.
+It never renews freshness.
 
 ### Inspect a graph and explain changes
 
@@ -332,8 +341,9 @@ to compare a retained version against `current`. Use `--to` to select another
 comparison version. The command reports changes to the node's authored patch
 separately from changes to its base or prerequisites.
 
-It compares each version's diff between its realized base and head on a common
-base. The comparison includes conflict-resolution changes. The `last-published`
+It applies each version's diff between its realized base and head to a common
+base, then compares the results. The comparison includes conflict-resolution
+changes. The `last-published`
 baseline requires the helper to read back and verify the published result.
 An attempted write is not enough. The `last-validated` baseline may include a
 recorded reason for running no automated checks. The output labels that reason
@@ -823,6 +833,29 @@ references for
 [provider constraints](../skills/pr-graph/references/providers.md), and
 [recovery](../skills/pr-graph/references/safety-and-recovery.md).
 
+Check installation prerequisites before planning. No graph is required:
+
+```text
+node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" preflight --provider local
+node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" preflight --repo "<repo>" --remote upstream
+```
+
+Use `--provider github` or `--provider ado` to check only that provider's local
+tools. Outside a Git repository, select a provider explicitly. In a repository
+with no remotes, the command selects local Git. If there are multiple remotes,
+select one explicitly. For GitHub Enterprise Server, pair `--provider github`
+with the selected `--remote`. For Azure DevOps, the command also checks the
+installed DevOps extension. It never installs extensions. Unsupported executable
+launchers require separately approved setup. Do not use shell workarounds.
+
+The JSON report marks prerequisites as passing, failed or unverified. The exit
+codes are 0, 1 and 2 respectively. Authentication and live provider capabilities
+remain unverified even when local checks pass. The command does not install
+tools, fetch objects or change refs, configuration or graph state. It does not
+run graph `doctor`, inspect retained operations offline or authorize mutations.
+See the
+[complete interface](../skills/pr-graph/references/commands.md#environment-preflight).
+
 From the repository root, run the helper's local Git and provider-fixture tests:
 
 ```text
@@ -833,9 +866,9 @@ The `pr-graph` workflow runs this suite on Linux, macOS, and Windows with Node.j
 22 and 24. These tests use provider fixtures, not live hosting services.
 
 The helper batches local ref snapshots and metadata reads for immutable objects.
-This needs no new flags and leaves result formats unchanged. Caches never
-replace live checks before writes, validation, provider observations, or
-freshness evidence.
+This needs no new flags and leaves result formats unchanged. Cached reads never
+replace live checks before writes, validation, provider observations or
+freshness checks.
 
 The helper also reads pull requests in bounded pages through native `gh` and `az`
 commands. It reads fresh evidence at every required check. Selecting nodes does
