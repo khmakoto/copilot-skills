@@ -110,3 +110,6 @@ after adding or updating a skill manually.
 
 Each directory under `skills/` is self-contained and uses the `SKILL.md` format.
 Copy and adapt templates from `prompts/`, then submit them to Copilot CLI.
+
+For `pr-graph` prerequisites and environment diagnostics, see
+[Requirements and validation](docs/pr-graph.md#requirements-and-validation).

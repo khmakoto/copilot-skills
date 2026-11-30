@@ -12,10 +12,12 @@ import { history, interdiff, operationDiff, renderHistory, renderInterdiff, rend
 import { historyArchives } from "./lib/history-archive.mjs";
 import { inspectAbsorb } from "./lib/absorb.mjs";
 import { inspectDependencies } from "./lib/dependencies.mjs";
+import { preflight } from "./lib/preflight.mjs";
 
 const HELP = `pr-graph (Node.js 22+, Git 2.31+)
 
 Read-only:
+  preflight [--provider local|github|ado] [--remote <name>]  Local prerequisites; no graph or auth probes
   analyze --base <ref> --head <ref>
   absorb --graph <id> --base <ref> --head <ref>  Inventory pinned follow-up hunks; no mutations
   status|view|check|doctor --graph <id>
@@ -68,6 +70,8 @@ After user approval of the exact plan:
   continue --operation <digest> --yes --approve <original-digest>
 
 All commands accept --repo <working-tree-path>. No command auto-installs tools.
+Preflight also accepts a non-Git directory; exit 0=pass, 1=fail, 2=unverified.
+It does not probe authentication or certify live hosting capabilities.
 Live progress goes to stderr by default; --quiet suppresses progress, not errors.
 Interactive terminals use colors/spinners; redirected output uses plain lines.
 Quiet steps report a heartbeat every 2 minutes. Stdout results are unchanged.
@@ -83,7 +87,7 @@ function args(argv) {
   const known = new Set(["repo", "graph", "spec", "out", "node", "strategy", "remote",
     "backup-ref", "backup-branch", "operation", "body-file", "plan", "approve", "base", "head", "landing",
     "fetch-observation", "commit-trailers-file", "reuse-worktree", "nodes", "source-repo",
-    "from", "to", "format", "select", "archive", "validation-environment"]);
+    "from", "to", "format", "select", "archive", "validation-environment", "provider"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { positional.push(a); continue; }
@@ -108,6 +112,18 @@ export function main(argv) {
 }
 
 function execute(flags, command, action) {
+  requireValue(flags.provider === undefined || command === "preflight", "Use --provider only with preflight.");
+  if (command === "preflight") {
+    requireValue(action === undefined && Object.keys(flags).every((key) =>
+      ["repo", "provider", "remote", "quiet"].includes(key)),
+    "Preflight accepts only --repo, --provider, --remote, and --quiet; no graph is required.");
+    const cwd = path.resolve(flags.repo ?? process.cwd());
+    requireValue(fs.statSync(cwd).isDirectory(), "Preflight --repo must name an existing directory.");
+    const report = preflight({ cwd, provider: flags.provider, remote: flags.remote });
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    process.exitCode = report.status === "fail" ? 1 : report.status === "unverified" ? 2 : 0;
+    return report;
+  }
   requireValue(flags["defer-validation"] === undefined || (command === "plan" &&
     ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "sync", "publish"].includes(action)),
   "Use --defer-validation only when planning allocation, sync, or publish; apply and continue use the approved plan.");
