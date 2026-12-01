@@ -2146,34 +2146,51 @@ export function previewSelection(ctx, id, selector) {
   };
 }
 
-export function inspect(ctx, id) {
+export function inspect(ctx, id, { offline = false } = {}) {
   const graph = state.load(ctx, id, true);
+  if (offline) {
+    requireValue(graph || !fs.existsSync(state.graphFile(ctx, id)),
+      "Invalid retained graph; preserve state and repair explicitly.");
+    return {
+      mode: "offline", evidence: "retained-local-state",
+      verification: {
+        remoteIdentities: "unverified", branchIdentity: "unverified", freshness: "unverified",
+        validation: "unverified", readiness: "unverified", providerPolicies: "unverified",
+      },
+      graph,
+      operations: operationDiagnostics(ctx, id, true),
+    };
+  }
   const facts = graph ? observe(ctx, graph, getProvider(ctx, graph)) : null;
   return {
     graph,
     freshness: graph ? freshnessReport(ctx, graph, facts) : {},
     freezes: graph ? freezeReport(graph, facts) : [],
     eligible: graph?.nodes.filter((n) => eligible(graph, n)).map((n) => n.id) ?? [],
-    operations: state.journals(ctx, (j) => j.plan.graph?.id === id ? ({
-      id: j.id, status: j.status, error: j.error, pending: j.pendingChange,
-      ...(j.plan.action === "validate" ? {
-        worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
-          j.validationResults.filter((r) => r.worktree).map((r) => r.worktree),
-        validationResults: j.validationResults, pendingValidation: j.pendingValidation ?? null,
-        ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
-        pendingValidationWorktree: j.pendingValidationWorktree ?? null,
-      } : { worktree: worktreePath(ctx, j) }),
-      ...(j.reconstruction ? { reconstruction: j.reconstruction } : {}),
-      ...(j.resolutionReceipts ? { resolutionReceipts: j.resolutionReceipts.length } : {}),
-      ...(j.worktreeReusedBy ? { worktreeReusedBy: j.worktreeReusedBy } : {}),
-      ...(j.status === "running" ? {
-        freshness: freshnessReport(ctx, j.candidate ?? j.plan.graph,
-          observe(ctx, j.candidate ?? j.plan.graph, getProvider(ctx, j.candidate ?? j.plan.graph))),
-      } : {}),
-    }) : null).filter(Boolean),
+    operations: operationDiagnostics(ctx, id),
     uncommitted: Boolean(git.out(ctx.root, ["status", "--porcelain", "--untracked-files=all"])),
     backup: graph?.backup ?? null,
   };
+}
+
+function operationDiagnostics(ctx, id, offline = false) {
+  return state.journals(ctx, (j) => j.plan.graph?.id === id ? ({
+    id: j.id, status: j.status, error: j.error, pending: j.pendingChange,
+    ...(j.plan.action === "validate" ? {
+      worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
+        j.validationResults.filter((r) => r.worktree).map((r) => r.worktree),
+      validationResults: j.validationResults, pendingValidation: j.pendingValidation ?? null,
+      ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
+      pendingValidationWorktree: j.pendingValidationWorktree ?? null,
+    } : { worktree: worktreePath(ctx, j) }),
+    ...(j.reconstruction ? { reconstruction: j.reconstruction } : {}),
+    ...(j.resolutionReceipts ? { resolutionReceipts: j.resolutionReceipts.length } : {}),
+    ...(j.worktreeReusedBy ? { worktreeReusedBy: j.worktreeReusedBy } : {}),
+    ...(!offline && j.status === "running" ? {
+      freshness: freshnessReport(ctx, j.candidate ?? j.plan.graph,
+        observe(ctx, j.candidate ?? j.plan.graph, getProvider(ctx, j.candidate ?? j.plan.graph))),
+    } : {}),
+  }) : null).filter(Boolean);
 }
 
 function assertDeadOwner(owner) {

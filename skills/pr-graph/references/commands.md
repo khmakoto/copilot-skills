@@ -41,6 +41,7 @@ node "<helper>" preflight --repo "<repo>" --remote upstream
 node "<helper>" preflight --repo "<repo>" --remote enterprise --provider github
 node "<helper>" analyze --repo "<repo>" --base "<integration-ref>" --head "<source>"
 node "<helper>" status --repo "<repo>" --graph feature
+node "<helper>" status --repo "<repo>" --graph feature --offline
 node "<helper>" view --repo "<repo>" --graph feature
 node "<helper>" dependencies --repo "<repo>" --graph feature
 node "<helper>" check --repo "<repo>" --graph feature
@@ -59,6 +60,42 @@ and exit nonzero. Errors include the retained operation ID when applicable.
 `doctor` is read-only; it does not repair state implicitly.
 `history`, `interdiff`, and `operation-diff` also accept `--format text`;
 their default is JSON.
+
+### Offline recovery diagnostics
+
+`status --graph <id> --offline` reads retained local state when hosting or
+authentication is unavailable. It requires a working-tree repository, but no
+freshness preflight. It only locates the repository with Git and reads state
+files: no hosting tools, remote queries, object reads/fetches, working-tree status
+checks, locks or state/ref/index/worktree writes. Existing locks remain untouched.
+Use the installed helper path and `--repo` as usual.
+
+The JSON interface is explicitly separate from online status:
+
+- `mode: "offline"` and `evidence: "retained-local-state"` describe the whole report.
+- `graph` is the retained manifest, or `null` if it has not been saved. Its PRs,
+  landing receipts, validation, readiness, integration timestamps, policies and
+  backup metadata are historical evidence, not current verification.
+- `operations` contains retained operation IDs, statuses, errors, pending changes,
+  worktree paths, reconstruction/recovery summaries and, when present, validation
+  results, worker paths and pending-validation metadata. Interrupted initial
+  operations are included even without a saved graph. Paths are recorded
+  locations, not proof that a worktree still exists or is safe to reuse.
+- `verification` marks `remoteIdentities`, `branchIdentity`, `freshness`,
+  `validation`, `readiness` and `providerPolicies` as `unverified`.
+
+Offline status omits computed `freshness`, `freezes`, `eligible`, `uncommitted`
+and the top-level `backup` summary; running operations also omit live freshness.
+A missing graph and no matching operations return `graph: null` and an empty
+operation list, not a healthy-graph verdict. Malformed graphs/journals and missing
+or corrupt retained payloads remain errors; preserve them for explicit repair.
+Exit 0 means the retained report was read, not that the graph is healthy or ready.
+
+`--offline` is accepted only by `status`. Online `status`, `view`, `check` and
+`doctor` keep their existing output and checks. Offline inspection does not
+renew freshness, grant recovery authority, reconcile unknown writes, or bypass
+approval, live observations or freshness checks on plan/apply/continue. Never
+retry an uncertain write based only on retained diagnostics.
 
 ### Environment preflight
 

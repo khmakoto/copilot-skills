@@ -162,8 +162,8 @@ written in the new format. Keep `payloads/` with local state backups. Portable
 history archives remain self-contained. They do not authorize execution. See
 [storage compatibility](../skills/pr-graph/references/state-storage.md).
 
-The helper reruns configured checks at existing pinned heads through a separate
-approved `plan validate --select <selector>` plan. It does not reconstruct or
+Approve a separate `plan validate --select <selector>` plan to rerun configured
+checks at existing pinned heads. The helper does not reconstruct or
 publish nodes. By default, it runs checks in a separate worktree for each node.
 An approved environment policy lets the helper reuse validation workers and build
 artifacts. The policy limits worker counts and cache bytes. Clean mode starts
@@ -251,6 +251,13 @@ unverified. The command does not probe authentication, install tools, fetch
 objects or change state. It does not require branch freshness checks, renew
 freshness or authorize mutations. See the
 [interface and exit codes](../skills/pr-graph/references/commands.md#environment-preflight).
+
+When hosting is unavailable, use helper `status --graph <id> --offline` to inspect
+retained recovery diagnostics. It needs no freshness fetches or hosting calls
+and changes no state. Graph and journal fields contain retained evidence, not
+verified remote facts, freshness, validation or readiness. It grants no recovery
+authority. Online checks and later approvals remain unchanged. See
+[offline diagnostics](pr-graph.md#offline-recovery-diagnostics).
 
 During reconstruction, the helper can reuse verified sequences of previously
 composed changes when their exact inputs and known execution context match.

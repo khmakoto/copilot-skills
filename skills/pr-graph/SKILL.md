@@ -31,6 +31,14 @@ Report failed/unverified prerequisites and obtain separate setup approval;
 a passing report does not certify hosting capabilities or authorize mutations.
 See [environment preflight](references/commands.md#environment-preflight).
 
+When hosting is unavailable, use helper `status --graph <id> --offline` to inspect
+retained local graph and operation diagnostics without a freshness preflight,
+hosting calls, fetches or mutations. Treat every returned graph/journal field as
+retained evidence, not current remote identity, freshness, validation, readiness
+or provider-policy success. Do not retry writes or authorize recovery from this
+report. Normal online observations and exact approvals still apply to later
+operations. See [offline inspection](references/commands.md#offline-recovery-diagnostics).
+
 ## Responsibilities and boundaries
 
 You decide semantic boundaries, dependencies, change ownership, validation
@@ -43,7 +51,8 @@ updating local branches and attaching rendered diagrams outside the helper.
 
 - Read-only graph inspection needs no mutation approval, but its prerequisite
   fetches and fast-forwards do. Complete the freshness preflight first.
-  Environment-only `preflight` needs no freshness fetches or graph state.
+  Environment-only `preflight` needs no freshness fetches or graph state;
+  `status --offline` reads retained diagnostics without freshness fetches.
 - By default, every helper mutation requires human approval of its exact
   helper-generated plan.
   The invocation-scoped authorization modes below delegate specified approvals
@@ -226,6 +235,11 @@ live updates if the tool buffers output or blocks the agent.
 Environment-only `preflight` is exempt: it reads local prerequisites and optional
 remote configuration, not graph/change data or live hosting facts. It never
 renews freshness or substitutes for this gate on subsequent graph operations.
+
+`status --offline` is also exempt, but only for retained local diagnostics. Do
+not fetch or move refs before this report. It neither verifies current facts nor
+authorizes recovery; online `status`, `view`, `check`, `doctor`, planning, apply
+and continue keep their normal gates.
 
 Narrow offline exception: evidence-only `export-history`, `import-history`,
 `history-archives`, and `history`/`interdiff` with an explicit imported `--archive`
