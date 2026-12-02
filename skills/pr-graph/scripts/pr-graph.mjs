@@ -21,6 +21,7 @@ Read-only:
   analyze --base <ref> --head <ref>
   absorb --graph <id> --base <ref> --head <ref>  Inventory pinned follow-up hunks; no mutations
   status|view|check|doctor --graph <id>
+  status --graph <id> --offline  Retained local diagnostics only; no hosting or freshness checks
   dependencies --graph <id>   Redundant edges and unassessed sequencing candidates; no probes
   select --graph <id> --select <selector>
   history --graph <id> --node <id> [--format json|text]
@@ -83,7 +84,7 @@ Plans contain code/payloads; keep them outside the product working tree.
 function args(argv) {
   const flags = {};
   const positional = [];
-  const boolean = new Set(["yes", "allow-non-atomic", "retain-published-refs", "quiet", "local-only", "landings-only", "defer-validation"]);
+  const boolean = new Set(["yes", "allow-non-atomic", "retain-published-refs", "quiet", "local-only", "landings-only", "defer-validation", "offline"]);
   const known = new Set(["repo", "graph", "spec", "out", "node", "strategy", "remote",
     "backup-ref", "backup-branch", "operation", "body-file", "plan", "approve", "base", "head", "landing",
     "fetch-observation", "commit-trailers-file", "reuse-worktree", "nodes", "source-repo",
@@ -112,6 +113,8 @@ export function main(argv) {
 }
 
 function execute(flags, command, action) {
+  requireValue(flags.offline === undefined || (command === "status" && action === undefined),
+    "Use --offline only with status; other commands retain their normal observation and approval gates.");
   requireValue(flags.provider === undefined || command === "preflight", "Use --provider only with preflight.");
   if (command === "preflight") {
     requireValue(action === undefined && Object.keys(flags).every((key) =>
@@ -191,7 +194,7 @@ function execute(flags, command, action) {
     };
   } else if (["status", "view", "check", "doctor"].includes(command)) {
     requireValue(flags.graph, "Select --graph explicitly.");
-    result = inspect(ctx, flags.graph);
+    result = inspect(ctx, flags.graph, { offline: flags.offline });
     if (["check", "doctor"].includes(command)) {
       requireValue(result.graph, "Graph not found.");
       validateGraph(result.graph);

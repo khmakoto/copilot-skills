@@ -67,6 +67,10 @@ test("conflicts require a staged resolution approval and resume without losing w
   assert.throws(() => applyPlan(f.ctx, original, original.approval, true), /conflict/);
   const pending = inspect(f.ctx, "example").operations[0];
   assert.ok(pending.pending);
+  const offline = inspect(f.ctx, "example", { offline: true });
+  assert.equal(offline.graph, null);
+  assert.deepEqual(offline.operations[0].pending, pending.pending);
+  assert.equal(offline.operations[0].worktree, pending.worktree);
   fs.writeFileSync(path.join(pending.worktree, "shared.txt"), f.text([]).replace("a=0", "a=2"));
   git(pending.worktree, "add", "shared.txt");
   const resolution = createPlan(f.ctx, "resolve", { operation: original.approval });

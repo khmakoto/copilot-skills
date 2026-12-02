@@ -9,6 +9,20 @@ recovery, restore, cleanup and transfer separately, after reviewing exact
 effects and disclosure bounds. It never removes the command's checks or permits
 uncertain retries, dirty-worktree deletion or unsupported compensation.
 
+## Inspect retained diagnostics offline
+
+If hosting is unavailable, run `status --graph <id> --offline` before attempting
+recovery. This narrow exception needs no freshness fetches and makes no hosting
+calls or mutations. It exposes retained operation IDs, errors, pending changes
+and worktree locations even when an interrupted initial operation has no saved
+graph. All returned state is retained evidence; remote identities, freshness,
+validation, readiness and provider policies remain unverified. Corruption still
+fails loudly. Read the [interface](commands.md#offline-recovery-diagnostics).
+
+This report never authorizes repair, unlocking, retry or continuation. Later
+plans and apply/continue retain their normal observations, freshness and exact
+approval gates. Unknown remote effects still need supported live readback.
+
 ## Backup and recovery actions
 
 Portable node history is a separate, evidence-only transfer:

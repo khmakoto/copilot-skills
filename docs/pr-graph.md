@@ -37,7 +37,9 @@ the graph, ownership or destination is ambiguous.
 
 These examples do not bypass approval requirements. Graph inspection follows
 the skill's freshness preflight, which may require approved fetches or
-fast-forwards. A request to inspect does not authorize repair or publication.
+fast-forwards. Use [`status --offline`](#offline-recovery-diagnostics) to read
+retained diagnostics without the freshness preflight.
+A request to inspect does not authorize repair or publication.
 Without `--auto` or `--yolo`, the agent presents exact mutation plans for human
 approval. See [auto mode](#auto-mode-and-progress) and [YOLO mode](#yolo-mode)
 before letting the agent approve actions.
@@ -184,9 +186,10 @@ for accepted allocation actions, selection and approval requirements.
 ```
 
 Prepare `plan validate --graph feature --select dependents:model`, then approve
-its exact digest and apply it. The plan records the selected node identifiers,
-existing realized heads and exact executable and argument arrays. The fixed
-selectors also include `node:<id>`, `eligible` and `unpublished`. They exclude
+its exact digest and apply it. The plan records the selected node identifiers
+and existing realized heads. It also records each executable and its exact
+argument array. The fixed selectors also include `node:<id>`, `eligible` and
+`unpublished`. They exclude
 landed and retired nodes. Validation executes repository code. It is not
 read-only inspection. Auto mode lets the agent approve a plan within the task's scope.
 A validation-only request does not authorize setup, fixes, sync or publication
@@ -197,12 +200,12 @@ It runs them one at a time in a separate owned worktree for each node by default
 An approved `--validation-environment <json>` policy lets the helper manage one
 to four owned validation workers. The policy identifies ignored cache directories
 and pins environment, toolchain and configuration inputs. It sets a cache-byte
-budget for each worker. Compatible nearby revisions reuse worktrees and build
-artifacts. The helper reruns checks and does not replay setup.
+budget for each worker. The helper reuses worktrees and build artifacts for
+compatible nearby revisions. It reruns checks and does not replay setup.
 
 Reuse across runs requires an exact ownership transfer from the worker's latest
 owner. The helper does not reuse a worker with failures or contaminated output.
-Execution remains serial. If the worker budget is exhausted, the helper reports
+The helper runs one check at a time. If it exhausts the worker budget, it reports
 remaining nodes as unavailable. It does not add workers or clean output.
 Clean mode starts each node in a fresh worker without inherited artifacts.
 See the validation contract for the policy schema and metrics.
@@ -322,8 +325,8 @@ commit hashes change.
 
 Receipts record the before and after snapshots. The local clone retains these
 receipts and pins available commits. The command reports missing evidence,
-including gaps in legacy records. It also marks where history stops at an import
-or restore. It does not repair these gaps.
+including gaps in legacy records. It also reports where an import or restore
+interrupts the available history. It does not repair these gaps.
 
 The helper stores large plans, patches, snapshots and execution evidence in
 shared, digest-addressed payloads. It verifies and expands each payload before
@@ -602,8 +605,9 @@ automatically. Mentioning or asking about auto mode does not enable it.
 The helper reports progress to stderr by default. For each node, it shows the
 phase, branch, pull request identity, validation commands and results, and elapsed
 time. Results on stdout remain unchanged. Interactive terminals use colors and
-spinners. Redirected output uses plain lines. Quiet steps emit a heartbeat every
-two minutes. Reconstruction validation shows command output only on failure.
+spinners. The helper uses plain lines for redirected output. Quiet steps emit a
+heartbeat every two minutes. Reconstruction validation shows command output only
+on failure.
 Standalone validation returns the output of every recorded check. The agent
 reports work outside the helper, including freshness preflight and pull request
 diagrams. It does not repeat every helper line. The helper's `--quiet` flag
@@ -701,6 +705,36 @@ Do not extend the validity of old evidence. Establish recovery constraints for
 pending operations before moving refs.
 
 ## Reconstruction and recovery
+
+### Offline recovery diagnostics
+
+When hosting or authentication is unavailable, inspect retained local state:
+
+```text
+node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" status --repo "<repo>" --graph feature --offline
+```
+
+The report includes the saved graph, operation identifiers and statuses,
+recorded errors, pending changes and retained worktree locations. It also lists
+interrupted initial operations before the helper saves a graph. The command
+needs no freshness fetches. It does not invoke hosting tools, read Git objects,
+refresh the index, acquire locks, change files or move refs. The helper reports
+malformed state and missing retained payloads as errors, not an empty or healthy
+graph.
+
+The report has `mode: "offline"`. Every graph and operation field contains
+retained evidence. The `verification` fields mark remote identities, branch
+identity, freshness, validation, readiness and provider policies as unverified.
+Exit code 0 means the helper read retained state. It does not mean the graph is
+healthy. See the
+[JSON contract](../skills/pr-graph/references/commands.md#offline-recovery-diagnostics).
+
+Only `status` accepts `--offline`. Normal online checks remain unchanged. The
+report does not renew freshness or authorize recovery, continuation or retries.
+Use live readback to investigate unknown remote effects. Subsequent operations
+still require normal observations and exact approvals.
+
+### Reconstruction and retained worktrees
 
 If a commit hook creates a commit whose tree differs from the approved tree,
 use a separately approved `resolve` plan to record that commit. Recovery requires
@@ -824,8 +858,8 @@ approved local renderer and a supported provider attachment mechanism.
 ## Requirements and validation
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations also require
-authenticated `gh` or `az` for the selected provider. It needs no dependency
-installation or build step. Install the complete `skills/pr-graph/` directory
+authenticated `gh` or `az` for the selected provider. The helper needs no
+dependency installation or build step. Install the complete `skills/pr-graph/` directory
 globally using the [README installation instructions](../README.md#installation).
 Its scripts resolve independently of the repository it manages. See the
 references for

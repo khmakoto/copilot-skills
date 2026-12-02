@@ -163,6 +163,14 @@ source changes or claims validated dependency composition.
 
 ## Freshness before inspection or mutation
 
+`status --offline` is a narrow exception for retained local graph/journal
+diagnostics when hosting is unavailable. It performs no freshness preflight,
+hosting calls, object fetches or mutations. All returned observations remain
+retained evidence; no current freshness, readiness or recovery authority follows
+from the report. Corrupt state remains an error. Online inspection and subsequent
+planning/apply/continue keep every normal gate. See the
+[offline interface](commands.md#offline-recovery-diagnostics).
+
 The skill's mandatory preflight checks all local DAG node branches, the actual
 integration branch, and existing local `main`/`master` branches against freshly
 fetched remote tips before any graph/change inspection or mutation. Before graph
