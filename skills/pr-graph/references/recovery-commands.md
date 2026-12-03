@@ -64,6 +64,18 @@ are exempt from integration reconstruction, as for `adopt`.
 Continue an interrupted import with its original operation and approval digest;
 never edit manifests or journals manually to resume it.
 
+### Explicitly accepting observed hosted metadata
+
+For an interrupted full `publish`, `sync`, or `retarget` with a pinned outbound
+scope, `plan reconcile --accept-observed-metadata` separately seals the complete
+observed PR metadata for approval. Use it after an independently approved managed
+diagram update or understood human edit would otherwise conflict with the original
+publication metadata. Review `publicationReconciliation` before applying.
+It repins metadata only: source roots, node ownership, dependencies, authored
+titles/descriptions, policy checks and the original plan remain unchanged.
+Concurrent edits fail approval checks. Ordinary reconciliation retains its strict
+metadata behavior; selective publication does not support this option.
+
 ### Other backup and recovery actions
 
 `plan remove-retired --graph <id> --node <id> --out <plan>` removes only a
@@ -78,6 +90,19 @@ Human approval remains the default. In auto mode, explicitly requested removal
 of identified retired metadata may proceed under the
 [conditional policy](auto-mode.md#conditional-auto-approvals); do not prune it
 opportunistically or expand into source/ref/worktree deletion.
+
+For a superseded hosted node, explicitly add `--detach-hosted`. This separate
+opt-in requires a retired, unlanded node without dependents, a live draft or
+closed PR without a landing, and matching local node and published remote/PR
+heads. The recorded local and published heads may intentionally differ. The
+plan pins the complete observed PR, including current human text; apply rejects
+any PR or source drift. It removes only current graph metadata and lineage
+references, preserving the previous manifest, PR, all refs, files and worktrees.
+It neither closes the PR nor alters its description. Pending operations must
+first be recovered or aborted; replan validation after removal and separately
+refresh remaining PR diagrams. The detached PR's diagram remains historical.
+Ordinary auto approval still covers only unpublished removal; hosted detachment
+needs human approval unless task-scoped YOLO covers the exact requested plan.
 
 To release an occupied graph node while retaining an exact local source
 checkpoint, prepare `plan checkpoint --graph <id> --spec <json> --out <plan>`.
@@ -166,6 +191,72 @@ Auto mode may approve the exact plan only when the user requested recording
 these identified landings. Any rewritten submission, unrelated identity change,
 or failure of this mode's checks needs human-approved recovery; do not silently
 fall back to general adoption.
+
+### Explicit operation-only freshness extension
+
+```text
+node "<helper>" plan extend-freshness --repo "<repo>" --operation "<original-digest>" --extend-by 1h --out "<extension-plan.json>"
+node "<helper>" apply --repo "<repo>" --plan "<extension-plan.json>" --yes --approve "<extension-digest>"
+node "<helper>" continue --repo "<repo>" --operation "<original-digest>" --yes --approve "<original-digest>"
+```
+
+Use only for an explicitly requested extension, never as an automatic freshness
+repair. Require separate human approval of the entire extension plan even under
+ordinary auto mode. Explicit task-scoped YOLO may delegate this exact approval,
+not waive it or any checks. The original plan and approval remain immutable;
+the helper records an atomic, auditable receipt in the extension's own operation
+journal under the normal repository mutation lock. It does not edit the original
+journal or any graph, ref, index, worktree or provider resource. Reapplying that
+same extension is idempotent and never adds its duration twice.
+
+The plan pins the operation/approved-plan identity, graph ID/revision and current
+graph digest, exact current interrupted journal digest/status, original
+integration target/snapshot and **original verified fetch-start evidence**,
+live ref/PR observations, predecessor receipt, added duration and old/new
+absolute expiry. Fetch evidence must match the original approved plan, or an
+exact matching completed local helper operation; a compatibility observation,
+import or restore is not verified fetch evidence. The helper validates the
+recorded evidence, not the historical network fetch itself: the original
+preflight still must have verified its success.
+
+Durations are positive integer `ms`, `s`, `m`, `h` or `d` quantities, at most
+24 hours per extension **and cumulatively** per operation, with safe-integer and
+date bounds. Extensions add to the existing expiry, not `now`. Repeated plans
+chain to the exact preceding receipt; conflicting plans, changed original
+journals/graphs/live observations and outdated predecessors require a fresh
+plan/approval. Exactly at effective expiry, grace ends. An already-expired base
+window is allowed only if the proposed absolute expiry is still in the future
+at planning and application and live target ancestry is verified. This is safe
+only as separately approved retention of the old snapshot, not evidence that
+the snapshot includes current target changes.
+
+Supported originals are interrupted `init`, `split`, `add`, `deps`, `split-node`,
+`fold`, `remove`, `absorb`, `sync`, `publish`, `ready` and standalone `validate`
+operations targeting remote `main`/`master`, without publication selector semantics.
+Validation retains its exact pinned `validationSelection`, heads and commands;
+its selector is never re-resolved by an extension. An explicitly paused validation
+plan may await its separate receipt as described in [validation](validation.md#explicit-operation-only-extension-and-prerequisite-checkpoints).
+This includes interrupted
+local-only sync: retain its owned candidate/worktree and use normal continuation
+and reconstruction receipts; no refetch, deletion or rebuilding is authorized
+by extension. The helper verifies live ancestry read-only using local commits or
+the configured provider's server-side ancestry. If neither can prove ancestry,
+stop; this action never fetches missing commits implicitly.
+
+No extension applies to merge (strict current target), another operation, a
+graph-wide default, a newly planned operation, import, restore, or history
+transfer. It never changes original fetch-start, integration snapshot, branch
+leases, ownership, hooks, full-tree checks, validation, dependency eligibility,
+readiness or provider policies. It does not resolve pending changes or uncertain
+remote effects. Check persisted graph freshness separately from operation
+`effectiveExpiresAt`/`freshnessExtension` reports. Minimal pinned safety/identity
+and live ancestry reads for this plan are permitted after base expiry; do not
+move the interrupted operation's refs as a prerequisite. Other branch preflight
+checks remain mandatory. Reconciliation of this same original operation checks
+its approved effective window and live ancestry; it does not transfer the receipt
+to the recovery operation or renew either clock. Receipts are local digest-verified approval evidence,
+not cryptographic attestations against an actor rewriting the whole local
+approval/state store; protect that store like other saved approvals.
 
 ### Backup and interrupted-operation commands
 

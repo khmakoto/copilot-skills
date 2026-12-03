@@ -60,6 +60,13 @@ use this delegation rule. New helper capabilities still require their documented
 checks and a demonstrably in-scope purpose; they are not permission to improvise
 Git plumbing, hosting writes, unsupported recovery or journal edits.
 
+For an explicitly requested operation freshness extension, separately review
+`plan extend-freshness` and approve its exact digest under the
+[extension contract](recovery-commands.md#explicit-operation-only-freshness-extension).
+YOLO delegates approval only: it never changes the default grace, original
+fetch clock, merge strictness, scope, ancestry, leases, ownership, hooks or
+validation checks. Continue with the unchanged original operation approval.
+
 ## Disclosure bounds without repeated prompts
 
 YOLO delegates disclosure approvals, not the choice of an unknown recipient.

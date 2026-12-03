@@ -69,7 +69,11 @@ Keep it independent of eligibility and readiness. Include the snapshot's
 verification time (the recorded fetch start when supplied) and any grace expiry
 in that summary, with an explicit observation time. A grace label
 is not a merge-ready claim; main/master
-grace lasts less than 3 hours and never applies to merging. Refresh a depicted
+default grace lasts less than 3 hours and never applies to merging. If depicting
+an interrupted candidate with a separately approved
+[operation-only extension](recovery-commands.md#explicit-operation-only-freshness-extension),
+label its operation/receipt and effective expiry separately from the persisted
+graph's default expiry; do not imply graph-wide or merge freshness. Refresh a depicted
 freshness transition rather than reusing an image that still claims grace after
 expiry. Retain landed/superseded nodes' own snapshot evidence.
 

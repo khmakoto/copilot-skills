@@ -6,7 +6,8 @@ import os from "node:os";
 import { fixture, git } from "./fixtures.mjs";
 import { context, tree, refId } from "../lib/git.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
-import { load, graphFile, journalFile, readJson } from "../lib/state.mjs";
+import { load, save, graphFile, journalFile, readJson } from "../lib/state.mjs";
+import { digest } from "../lib/graph.mjs";
 import { history, interdiff } from "../lib/history.mjs";
 
 test("remote snapshot restores full DAG and committed no-PR changes in another clone", (t) => {
@@ -48,6 +49,234 @@ test("failed validation retains journal; explicit abort preserves source and new
   assert.equal(git(f.root, "branch", "--show-current"), "source");
   assert.equal(git(f.root, "rev-parse", "HEAD"), f.head);
   assert.ok(fs.existsSync(pending.worktree));
+});
+
+function sourceRepairFixture(t) {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  const original = 'import { useFeatureFlags } from "flags";\nexport function handler() {\n  const { enablePromptAutocompleteLifecycleTelemetry } = useFeatureFlags();\n  const store = usePeekViewStateStore();\n  return store;\n}\n';
+  const corrected = original.replace('import { useFeatureFlags } from "flags";\n', "")
+    .replace("  const { enablePromptAutocompleteLifecycleTelemetry } = useFeatureFlags();\n", "");
+  for (const branch of ["input-a", "source"]) {
+    git(f.root, "checkout", branch);
+    fs.writeFileSync(path.join(f.root, "handler.ts"), original);
+    git(f.root, "add", "handler.ts");
+    git(f.root, "commit", "-qm", "retain original unused source");
+    if (branch === "input-a") f.spec.nodes[0].change.head = git(f.root, "rev-parse", "HEAD");
+    else f.spec.source.head = git(f.root, "rev-parse", "HEAD");
+  }
+  f.spec.nodes[1].dependencies = ["a"];
+  const before = f.apply("split", { spec: f.spec });
+  git(f.root, "checkout", "-qb", "correction", before.graph.nodes[0].head);
+  fs.writeFileSync(path.join(f.root, "handler.ts"), corrected);
+  git(f.root, "add", "handler.ts");
+  git(f.root, "commit", "-qm", "remove only unused import and binding");
+  const patch = git(f.root, "diff", "--binary", "--full-index", before.graph.nodes[0].head, "HEAD") + "\n";
+  git(f.root, "checkout", "source");
+  const repair = { node: "a", base: before.graph.nodes[0].head, patch,
+    reason: "Remove the unused telemetry import and binding, preserving the contextual owner and handler." };
+  return { f, before, repair, original, corrected };
+}
+
+test("source repairs preserve frozen owners and distinguish authored from exact frozen dependents", (t) => {
+  for (const mode of ["authored-content", "exact-review-snapshot"]) {
+    const { f, before, repair } = sourceRepairFixture(t);
+    const policy = (freeze, unfreeze) => f.apply("review-freeze", { graph: "example",
+      spec: { freeze, unfreeze, reason: "Preserve the review baseline during source repair." } });
+    policy([{ node: "a", mode }], []);
+    const options = { graph: "example", localOnly: true,
+      spec: { id: "example", sourceRepairs: [repair] } };
+    assert.throws(() => createPlan(f.ctx, "sync", options), /freeze blocks a.*ownChange/);
+    assert.equal(load(f.ctx, "example").nodes[0].head, before.graph.nodes[0].head);
+    policy([], ["a"]);
+    policy([{ node: "b", mode }], []);
+    if (mode === "exact-review-snapshot") {
+      assert.throws(() => createPlan(f.ctx, "sync", options), /freeze blocks b.*indirect prerequisite reconstruction/);
+    } else {
+      const result = f.apply("sync", options);
+      assert.deepEqual(result.graph.nodes[1].change, before.graph.nodes[1].change);
+      assert.notEqual(result.graph.nodes[1].head, before.graph.nodes[1].head);
+      assert.equal(result.graph.reviewFreezes.records[1].release, null);
+    }
+  }
+});
+
+test("source repairs preserve the exact old correction and full trees without changing planning inputs", (t) => {
+  const { f, before, repair, original, corrected } = sourceRepairFixture(t);
+  const marker = path.join(f.dir, "checks.log");
+  const checks = [{ command: process.execPath, args: ["-e",
+    `require('node:fs').appendFileSync(${JSON.stringify(marker)}, 'checked\\n')`] }];
+  const snapshot = () => ({ graph: fs.readFileSync(graphFile(f.ctx, "example"), "utf8"),
+    refs: git(f.root, "show-ref"), head: git(f.root, "rev-parse", "HEAD"),
+    index: fs.readFileSync(path.join(f.root, ".git", "index")).toString("base64"),
+    status: git(f.root, "status", "--porcelain") });
+  const initial = snapshot();
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", validations: { a: checks, b: checks }, sourceRepairs: [repair] } });
+  assert.deepEqual(snapshot(), initial);
+  assert.deepEqual(Object.keys(plan.sourceRepairs[0]).sort(), ["change", "node", "reason"]);
+  assert.equal(plan.sourceRepairs[0].change.patch, repair.patch);
+  assert.equal(plan.graph.nodes[0].change.base, before.graph.nodes[0].base);
+  assert.deepEqual(plan.graph.nodes[1].change, before.graph.nodes[1].change);
+  for (const mutate of [
+    (p) => { p.sourceRepairs[0].change.patch += "\n"; },
+    (p) => { p.sourceRepairs[0].reason += " changed"; },
+    (p) => { p.graph.nodes[0].change.patch += "\n"; },
+    (p) => { p.deferValidation = true; },
+  ]) {
+    const tampered = structuredClone(plan);
+    mutate(tampered);
+    assert.throws(() => applyPlan(f.ctx, tampered, plan.approval, true), /approval/);
+  }
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  const journal = readJson(journalFile(f.ctx, plan.approval));
+  assert.equal(git(f.root, "show", `${journal.beforeCombined}:handler.ts`), original.trim());
+  assert.equal(git(f.root, "show", `${journal.repairedCombined}:handler.ts`), corrected.trim());
+  assert.equal(tree(f.root, result.graph.combined), tree(f.root, journal.repairedCombined));
+  assert.equal(git(f.root, "show", `${result.graph.combined}:shared.txt`), f.text(["a", "b"]).trim());
+  assert.equal(git(f.root, "diff", "--name-only", journal.beforeCombined, journal.repairedCombined), "handler.ts");
+  assert.equal(refId(f.root, `refs/pr-graph/${plan.approval}/beforeCombined`), journal.beforeCombined);
+  assert.equal(refId(f.root, `refs/pr-graph/${plan.approval}/repairedCombined`), journal.repairedCombined);
+  assert.deepEqual(result.graph.nodes.map(({ id, branch, dependencies }) => ({ id, branch, dependencies })),
+    before.graph.nodes.map(({ id, branch, dependencies }) => ({ id, branch, dependencies })));
+  assert.equal(fs.readFileSync(marker, "utf8"), "checked\nchecked\n");
+});
+
+test("source repairs with deferValidation run zero checks and retain graph-wide pending configuration", (t) => {
+  const { f, before, repair } = sourceRepairFixture(t);
+  const marker = path.join(f.dir, "must-not-run");
+  const checks = [{ command: process.execPath, args: ["-e",
+    `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran'); process.exit(9)`] }];
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true, deferValidation: true,
+    spec: { id: "example", validations: { a: checks, b: checks }, sourceRepairs: [repair] } });
+  const tampered = structuredClone(plan);
+  delete tampered.deferValidation;
+  assert.throws(() => applyPlan(f.ctx, tampered, plan.approval, true), /approval/);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(fs.existsSync(marker), false);
+  assert.ok(result.graph.nodes.every((n) => !n.validation && !n.ready &&
+    n.validationPending.status === "pending" && n.validationPending.head === n.head &&
+    n.validationPending.commands === digest(checks)));
+  assert.deepEqual(result.graph.nodes.map((n) => n.validations), [checks, checks]);
+  assert.deepEqual(Object.values(result.freshness).map((n) => n.validation), ["pending", "pending"]);
+  const journal = readJson(journalFile(f.ctx, plan.approval));
+  assert.equal(journal.validated, undefined);
+  assert.equal(tree(f.root, journal.beforeCombined), tree(f.root, before.graph.combined));
+  assert.equal(tree(f.root, journal.repairedCombined), tree(f.root, result.graph.combined));
+});
+
+test("source repairs reject wrong owners, bases, hosted writes and malformed corrections", (t) => {
+  const { f, before, repair } = sourceRepairFixture(t);
+  const plan = (repairs, localOnly = true) => createPlan(f.ctx, "sync", {
+    graph: "example", localOnly, spec: { id: "example", sourceRepairs: repairs } });
+  for (const repairs of [[], [repair, repair], [{ ...repair, node: "missing" }],
+    [{ ...repair, base: f.base }], [{ ...repair, patch: "" }], [{ ...repair, reason: "  " }],
+    [{ ...repair, patch: repair.patch.replaceAll("handler.ts", "missing.ts") }]]) {
+    assert.throws(() => plan(repairs));
+  }
+  assert.throws(() => plan([repair], false), /local-only sync/);
+  for (const action of ["add", "fold", "publish", "retarget"]) {
+    assert.throws(() => createPlan(f.ctx, action, {
+      graph: "example", spec: { id: "example", sourceRepairs: [repair] },
+    }), /local-only sync/);
+  }
+  for (const change of [{ retired: true }, { landing: { commit: f.base, source: repair.base, target: "trunk" } },
+    { head: null }, { base: null }]) {
+    const graph = structuredClone(before.graph);
+    Object.assign(graph.nodes[0], change);
+    save(f.ctx, graph);
+    assert.throws(() => plan([repair]));
+  }
+  save(f.ctx, before.graph);
+});
+
+test("source repairs amend multiple owners against their own recorded bases without absorbing prerequisites", (t) => {
+  const { f, before, repair, corrected } = sourceRepairFixture(t);
+  const owner = before.graph.nodes[1];
+  git(f.root, "checkout", "-qb", "second-correction", owner.head);
+  fs.writeFileSync(path.join(f.root, "shared.txt"), f.text(["a"]).replace("b=0", "b=2"));
+  git(f.root, "add", "shared.txt");
+  git(f.root, "commit", "-qm", "correct second owner's value");
+  const patch = git(f.root, "diff", "--binary", "--full-index", owner.head, "HEAD") + "\n";
+  git(f.root, "checkout", "source");
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: [repair,
+      { node: "b", base: owner.head, patch, reason: "Correct only the second owner's value." }] } });
+  assert.equal(plan.graph.nodes[1].change.base, owner.base);
+  assert.doesNotMatch(plan.graph.nodes[1].change.patch, /handler.ts|a=0/);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  const journal = readJson(journalFile(f.ctx, plan.approval));
+  assert.equal(tree(f.root, result.graph.combined), tree(f.root, journal.repairedCombined));
+  assert.equal(git(f.root, "show", `${result.graph.combined}:handler.ts`), corrected.trim());
+  assert.equal(git(f.root, "show", `${result.graph.combined}:shared.txt`),
+    f.text(["a"]).replace("b=0", "b=2").trim());
+});
+
+test("source repairs resume original composition conflicts and reuse aborted receipts without mutating their source", (t) => {
+  const { f, before, repair } = sourceRepairFixture(t);
+  delete before.graph.combined;
+  save(f.ctx, before.graph);
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "shared.txt"), f.text([]).replace("a=0", "a=3"));
+  git(f.root, "add", "shared.txt");
+  git(f.root, "commit", "-qm", "target conflict");
+  git(f.root, "checkout", "source");
+  const first = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: [repair],
+      validations: { a: [{ command: process.execPath, args: ["-e", "process.exit(7)"] }] } } });
+  assert.throws(() => applyPlan(f.ctx, first, first.approval, true), /conflict/);
+  let journal = readJson(journalFile(f.ctx, first.approval));
+  const worktree = journal.pendingChange.worktree;
+  fs.writeFileSync(path.join(worktree, "shared.txt"), f.text(["a"]));
+  git(worktree, "add", "shared.txt");
+  f.apply("resolve", { operation: first.approval });
+  let failure;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try { applyPlan(f.ctx, first, first.approval, true); }
+    catch (error) { failure = error; }
+    if (failure?.message.includes("Validation failed")) break;
+    assert.match(failure?.message ?? "", /conflict/);
+    const pending = readJson(journalFile(f.ctx, first.approval)).pendingChange;
+    fs.writeFileSync(path.join(pending.worktree, "shared.txt"), f.text(["a"]));
+    git(pending.worktree, "add", "shared.txt");
+    f.apply("resolve", { operation: first.approval });
+  }
+  assert.match(failure?.message ?? "", /Validation failed/);
+  journal = readJson(journalFile(f.ctx, first.approval));
+  assert.ok(journal.beforeCombined && journal.repairedCombined);
+  assert.ok(journal.resolutionReceipts.length);
+  assert.ok(Object.keys(journal.reconstructionReceipts).length >= 3);
+  f.apply("abort", { operation: first.approval });
+  const abortedFile = journalFile(f.ctx, first.approval);
+  const aborted = readJson(abortedFile);
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: [repair] },
+    reuseWorktree: first.approval, deferValidation: true });
+  const reused = applyPlan(f.ctx, plan, plan.approval, true);
+  const transferred = readJson(abortedFile);
+  assert.equal(transferred.status, "aborted");
+  assert.deepEqual(transferred.plan, aborted.plan);
+  assert.deepEqual(transferred.reconstructionReceipts, aborted.reconstructionReceipts);
+  assert.equal(transferred.beforeCombined, aborted.beforeCombined);
+  assert.equal(transferred.repairedCombined, aborted.repairedCombined);
+  assert.equal(reused.worktree, worktree);
+  assert.equal(tree(f.root, reused.graph.combined), tree(f.root, journal.repairedCombined));
+  assert.ok(readJson(journalFile(f.ctx, plan.approval)).reconstruction.inheritedCached > 0);
+});
+
+test("source repairs never prove preservation from the amended own payload alone", (t) => {
+  const { f, before, repair } = sourceRepairFixture(t);
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: [repair] } });
+  const hook = path.join(f.root, ".git", "hooks", "pre-commit");
+  const marker = path.join(f.dir, "hook-ran");
+  fs.writeFileSync(hook, `#!/bin/sh\nif ! grep -q '^import' handler.ts && ! test -f '${marker}'; then echo unrelated > extra.txt; git add extra.txt; echo ran > '${marker}'; fi\n`, { mode: 0o755 });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /hooks changed the approved tree/);
+  const journal = readJson(journalFile(f.ctx, plan.approval));
+  assert.equal(journal.repairedCombined, undefined);
+  f.apply("resolve", { operation: plan.approval });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /not lossless/);
+  assert.deepEqual(load(f.ctx, "example"), before.graph);
 });
 
 test("conflicts require a staged resolution approval and resume without losing work", (t) => {

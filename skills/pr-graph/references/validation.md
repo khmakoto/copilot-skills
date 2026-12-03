@@ -79,11 +79,16 @@ The plan pins exact IDs in `validationSelection`, existing realized heads and
 explicit `{ command, args }` commands/reasons in `validationInputs`, the complete
 graph digest, live graph-wide local/remote ref and PR observations, publication
 policy, and freshness evidence. Apply rechecks these before and after commands
-and before persisting evidence. Changed heads, configurations, refs, PRs, policy
+and before persisting evidence. Source-object availability uses a fresh exhaustive
+union walk over the selected heads at each verification boundary. Missing objects
+or an oversized union fall back to per-head walks; availability is never cached
+across boundaries. Changed heads, configurations, refs, PRs, policy
 or availability require a new plan. No automatic fetch, integration observation
 renewal, target movement, reconciliation, setup or dependency installation occurs.
 Current snapshots and the existing strictly-less-than-three-hour verified-forward
-main/master grace are accepted. Expiring grace stops execution; it is not extended.
+main/master grace are accepted by default. Expiring grace stops execution; it is
+never extended implicitly. A separately approved operation-only receipt is the
+explicit exception described below.
 
 By default execution is serial, using one newly owned detached worktree per selected node
 with executable checks. Each starts at that node's exact realized head, including
@@ -103,6 +108,36 @@ and ambiguous spawn/recording outcomes stop the operation. Repository commands
 are **not sandboxed**: arbitrary checks can access shared refs, configuration,
 network and files outside their working directory. Approval must review these
 effects; isolation is checkout separation, not a security guarantee.
+
+## Explicit operation-only extension and prerequisite checkpoints
+
+When explicitly requested, `plan validate --await-freshness-extension` pins the
+normal exact heads, selector, checks, observations and original main/master
+snapshot, but its first apply pauses before creating worktrees or running checks.
+It requires a remote main/master integration snapshot. Separately approve
+`plan extend-freshness --operation <validation-digest> --extend-by 1h`, apply that
+extension, then continue with the unchanged original validation approval.
+The original verified fetch-start evidence must come from the matching local
+source operation; validation itself never supplies or renews fetch evidence.
+
+A stale integration assessment in that explicitly paused plan can become usable
+only through its own separately approved receipt and live forward-ancestry proof.
+Unavailable objects, changed node/helper refs, changed PR content or identities,
+selector/check changes and worktree safety failures remain blockers. Forward-only
+target movement is checked through the normal live ref/PR verifier within the
+operation's exclusive effective expiry. No receipt transfers to another operation,
+changes the graph's default expiry, authorizes merging or skips a configured check.
+Normal validation plans retain their existing behavior without these options.
+
+`--pause-before-checks` separately requests one prerequisite checkpoint for each
+owned node worktree before its first configured check. The helper records that
+checkpoint, retains the worktree and stops without running setup or checks.
+Inspect prerequisites there and separately approve any evidenced setup using the
+owning repository's commands and source/index preservation checks. Continue the
+same plan; it rechecks identities and freshness, then executes all configured
+checks. Later nodes receive their own checkpoints. Completed checks are retained,
+not rerun merely because another node is awaiting setup. This option is not a
+setup script, dependency cache, successful validation receipt or hook bypass.
 
 ## Explicit managed validation environments
 

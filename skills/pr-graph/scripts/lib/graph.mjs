@@ -56,6 +56,8 @@ export function digest(value) {
 
 export function validateGraph(graph) {
   if (graph?.reviewFreezes !== undefined) validateFreezes(graph.reviewFreezes);
+  requireValue(graph?.historyPolicy === undefined || graph.historyPolicy === "append-only",
+    "Unsupported graph history policy.");
   if (graph?.publicationPolicy !== undefined) validatePolicy(graph.publicationPolicy);
   requireValue(graph?.version === VERSION, "Unsupported graph version.");
   requireValue(typeof graph.id === "string" && /^[a-z0-9][a-z0-9-]*$/.test(graph.id), "Invalid graph ID.");

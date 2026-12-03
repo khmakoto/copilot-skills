@@ -50,6 +50,7 @@ node "<helper>" plan validate --repo "<repo>" --graph feature --select "dependen
 node "<helper>" absorb --repo "<repo>" --graph feature --base "<old-combined>" --head "<follow-up>"
 node "<helper>" plan absorb --repo "<repo>" --graph feature --spec "<spec.json>" --out "<new-plan.json>"
 node "<helper>" plan remove-retired --repo "<repo>" --graph feature --node staging --out "<plan.json>"
+node "<helper>" plan remove-retired --repo "<repo>" --graph feature --node superseded --detach-hosted --out "<plan.json>"
 node "<helper>" plan adopt --repo "<repo>" --graph feature --landings-only --spec "<landings.json>" --out "<plan.json>"
 node "<helper>" plan publication-policy --repo "<repo>" --graph feature --spec "<policy.json>" --out "<new-plan.json>"
 node "<helper>" plan review-freeze --repo "<repo>" --graph feature --spec "<freeze.json>" --out "<new-plan.json>"
@@ -399,7 +400,9 @@ skill's [branch freshness preflight](../SKILL.md#0-mandatory-branch-freshness-pr
 Check local DAG branches, the actual target, and existing `main`/`master`
 branches against freshly fetched tips, and obtain approval for required
 fast-forwards. An integration target named exactly `main` or `master` may
-remain behind during the documented 3-hour grace outside merging; do not
+remain behind during the documented default 3-hour grace outside merging, or
+under a separate exact-approved operation-only extension for that interrupted
+operation; do not
 advance it repeatedly during that window. Block on unexplained divergence or
 unsafe worktree updates. Recognize journal-verified pending publication only
 under the skill's narrow preflight exception; do not repair or push it here. This prerequisite
@@ -480,13 +483,13 @@ and local-only scope. Validation is independently `current`, `stale`, or
 unsuccessful validation of deferred nodes. None implies dependency eligibility
 or provider-policy success; pending/failed nodes cannot be made ready.
 
-Only `main`/`master` integration snapshots have a 3-hour grace, measured from
+Only `main`/`master` integration snapshots have a default 3-hour grace, measured from
 the start of the last successful fetch for the latest tip, supplied through
 `--fetch-observation`. Fetch completion, planning, and applying do not restart it.
 Without this input, direct helper callers retain the last recorded exact-target
 observation as a compatibility fallback; that is not remote fetch evidence.
 Later target observations must be verified fast-forwards; they never extend
-the clock while the authored snapshot is behind. At exactly 3 hours grace
+the clock while the authored snapshot is behind. At exactly 3 hours default grace
 expires. Legacy/restored snapshots without verification evidence get no grace,
 and neither do rewinds, future-dated evidence, or other target branch names.
 Unchanged exact-current snapshots remain current regardless of age.
@@ -499,12 +502,35 @@ actual current integration tip; a node readied within grace may need sync and
 another ready operation before it can merge. Metadata-only description
 updates can report stale integration freshness without rewriting branches.
 
+The sole supported explicit override is a separately approved
+[`extend-freshness`](recovery-commands.md#explicit-operation-only-freshness-extension)
+plan for one already-interrupted operation. It never renews the fetch clock or
+changes this default. Original-operation reports include `effectiveExpiresAt`
+and `freshnessExtension` separately; `expiresAt` and `thresholdMs` remain the
+original 3-hour values. Status reports the persisted graph under the default
+and the interrupted candidate with its verified operation receipt. Receipt
+IDs and original/effective absolute expiries remain available on the original
+operation after completion; they never become future-operation authority.
+
+Standalone validation may explicitly start with `plan validate --select <selector>
+--await-freshness-extension` to retain its exact plan while awaiting that separate
+receipt. `--pause-before-checks` requests one owned-worktree prerequisite checkpoint
+per selected node; it never installs tooling or skips a configured check. Both
+flags are plan-only and validation-only. See the [validation contract](validation.md#explicit-operation-only-extension-and-prerequisite-checkpoints).
+
 GitHub/GHES and ADO verify ancestry server-side when target or PR-target commits
 are unavailable locally. With the pinned authored snapshot present, they can
 observe forward movement during grace without refetching main/master. Live refs
 and PR identities remain checked, and server observations never renew the window.
 
 ### Recording the fetch start
+
+For repositories that prohibit rewriting published branches, first enable the
+sealed `--history-policy append-only` option on a `plan sync`. It preserves both
+product and helper ancestry and remains enforced on later publication. See
+[append-only sync](lifecycle-commands.md#append-only-source-repair-and-sync) for
+its supported operations, additional commits and strict recovery behavior.
+This option does not change any freshness requirement below.
 
 For a remote integration target named exactly `main` or `master`, capture its
 live SHA and epoch-millisecond time immediately before the approved freshness

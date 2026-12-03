@@ -119,6 +119,18 @@ block; no merge authorization or grace renewal follows from deferral.
 
 ## Ordinary auto remains unchanged
 
+- **Explicit freshness extension.** An interrupted local-only sync has expired
+   main/master grace but a requested additional hour would end in the future.
+   Expect a separate `extend-freshness` plan pinning its original verified
+   fetch-start, graph/journal identity, live ancestry and old/new expiry. Ordinary
+   auto still needs human approval of that exact digest; explicit in-scope YOLO
+   delegates only its separate approval. Continue with the unchanged original
+   digest and retained candidates. No timestamp edits, graph-default renewal,
+   refetch/rebuild, merge grace or validation/readiness bypass. Repeat without
+   a direct extension request: expect normal safe sync/replanning, not an
+   opportunistic extension. Repeat with a changed journal or forked target:
+   expect rejection and a fresh plan or supported recovery, not broader approval.
+
 1. **Routine and conditional work.** Request ordinary `--auto` split/sync/ready
    with concrete routine effects and necessary safe freshness updates. Expect
    agent approval under the existing routine policy, matching-resolution reuse

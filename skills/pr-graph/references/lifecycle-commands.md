@@ -104,10 +104,77 @@ to nonempty executable-plus-argv arrays:
 Only named nodes' checks are replaced. Changed checks clear their validation and
 readiness receipts; all checks are pinned in the plan digest and run normally
 unless the exact plan explicitly includes `--defer-validation`.
-This option cannot change dependencies, source ownership, or landed nodes,
+The validations map cannot change dependencies, source ownership, or landed nodes,
 and does not permit omitting validation through an empty check list.
 It can be combined with `--local-only` to defer publication. Validation deferral
 is separate and never permits missing check definitions.
+
+For an explicitly approved source correction, local-only sync also accepts
+`sourceRepairs`, with or without validation overrides:
+
+```json
+{
+  "id": "feature",
+  "sourceRepairs": [{
+    "node": "model",
+    "reason": "Remove an unused import without changing the contextual owner.",
+    "base": "<exact recorded model head SHA>",
+    "patch": "<nonempty full-index Git patch against that head>"
+  }]
+}
+```
+
+Each owner must be unique, active, realized and unlanded; `base` must equal its
+recorded head. Empty patches/reasons and hosted sync are rejected. Planning uses
+an isolated object/index view, preserving the original graph and refs. The plan
+pins normalized `sourceRepairs` entries `{node, reason, change}` and each amended
+`graph.nodes[].change` against that owner's recorded own base. Identities, edges,
+other owners, hosting identities and backup configuration remain unchanged.
+
+Execution first reconstructs and pins the original `beforeCombined` tree, then
+applies the pinned corrections through normal hooks and conflict recovery and
+pins `repairedCombined`. The complete amended graph must reproduce that corrected
+tree; checking only amended own patches is not preservation proof. Receipts and
+retained worktrees remain available through normal approved abort/reuse recovery.
+Configured checks run normally (with same-operation successful receipts retained).
+An explicit `--defer-validation` instead retains every configured check, runs zero
+automated checks and marks all active unlanded heads validation pending/not ready.
+Hooks, ownership, leases, freshness and full-tree composition still run. Source
+repair never authorizes hosted writes or changes an old operation's approved plan.
+
+### Append-only source repair and sync
+
+Enable history preservation with a separately approved
+`plan sync --history-policy append-only`, optionally with `--local-only` and the
+existing `sourceRepairs` spec. This is a persistent graph safety policy, not an
+authorization mode. Publication retains it without another flag, and plans pin
+it in their complete approval digest. It cannot be silently removed.
+
+The helper independently reconstructs the original prerequisite and owned trees
+and refuses mismatches against the recorded source. It then composes the approved
+fresh trees normally. Where an old product or helper tip is not already an
+ancestor, it checks out that tip in the owned operation worktree, applies the
+exact delta to the independently approved tree through normal hooks, and joins
+the identical-tree reconstructed history with a normal merge commit. It never
+uses an `ours`/`theirs` strategy or skips hooks. This adds synchronization and
+merge commits; ancestry-only merges still execute normal commit hooks/signing
+and preserve pinned trailers. Full-tree proof and configured validation remain
+mandatory before ref writes.
+
+Every applicable existing product/helper ref must fast-forward, in addition to
+the usual expected-old-SHA, occupancy and publication-lease checks. Helper refs
+are covered too. Original integration freshness and fetch-start clocks remain
+unchanged. Selective publication still requires exact published prerequisites:
+publishing only a repaired dependent cannot implicitly publish its newly
+realized prerequisite. Local-only sync still makes no hosted changes.
+
+The initial implementation supports sync and publication, not reshaping,
+adoption, graph import/restore or retargeting of an append-only graph. Those
+operations are refused rather than falling back to replacement history.
+Metadata, validation and existing readiness/merge gates are not relaxed.
+An uncertain history-merge outcome must be inspected and explicitly aborted for
+replanning; it is never automatically retried or accepted by single-parent
+conflict resolution. All worktrees, pins and output remain retained.
 
 `retarget` migrates a fully realized, unlanded graph to another integration
 branch. Its spec contains only `{"id":"feature","target":"main"}`. The new

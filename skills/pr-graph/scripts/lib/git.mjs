@@ -256,9 +256,7 @@ export function checkoutClean(cwd, sha) {
   out(cwd, ["checkout", "--detach", sha]);
 }
 
-export function commitStaged(cwd, message) {
-  requireValue(git(cwd, ["diff", "--cached", "--quiet"], undefined, true).status === 1, "Change produces no delta.");
-  const expectedTree = out(cwd, ["write-tree"]);
+export function commitMessage(cwd, message) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pr-graph-commit-"));
   try {
     const file = path.join(temp, "message");
@@ -267,7 +265,13 @@ export function commitStaged(cwd, message) {
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
-  const sha = commitId(cwd, "HEAD");
+  return commitId(cwd, "HEAD");
+}
+
+export function commitStaged(cwd, message) {
+  requireValue(git(cwd, ["diff", "--cached", "--quiet"], undefined, true).status === 1, "Change produces no delta.");
+  const expectedTree = out(cwd, ["write-tree"]);
+  const sha = commitMessage(cwd, message);
   requireValue(tree(cwd, sha) === expectedTree, "Commit hooks changed the approved tree; inspect and replan.");
   requireValue(!out(cwd, ["status", "--porcelain"]), "Commit hooks left worktree changes; inspect before continuing.");
   return sha;

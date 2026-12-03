@@ -196,7 +196,40 @@ for (const [kind, host] of [["github", "github.com"], ["github", "enterprise.exa
     ], true), /Invalid .* discovery evidence/);
   });
 
-  for (const failure of ["rate limit", "authorization", "malformed page", "overlapping pages"]) {
+  test(`${kind} ${host ?? ""} discards overlapping pages and requires exact identity and discovery reads`, () => {
+    const model = hosting(kind, 105, host);
+    const nodes = [nodesFor(1)[0], { id: "discover", branch: "nodes/2" }, { id: "absent", branch: "absent" }];
+    const expected = readPullRequests({ kind, get: model.provider.get, find: model.provider.find }, nodes, true);
+    model.calls.length = 0;
+    model.page = (values, page) => {
+      if (page === 0) return values.map((p) => kind === "github"
+        ? { ...p, body: "stale list evidence", head: { ...p.head, ref: "nodes/2" } }
+        : { ...p, description: "stale list evidence", sourceRefName: "refs/heads/nodes/2" });
+      return [raw(kind, 105), kind === "github"
+        ? { ...raw(kind, 1), body: "poisoned requested identity" }
+        : { ...raw(kind, 1), description: "poisoned requested identity" }];
+    };
+    const result = measured(() => readPullRequests(model.provider, nodes, true));
+    assert.deepEqual(result.value, expected);
+    assert.equal(result.metrics.requests, 5, "two discarded pages, one exact get and two exact branch queries");
+    assert.equal(model.calls.length, 5);
+    model.calls.length = 0;
+    model.failure = (count) => count === 3 ? { status: 1, stderr: "exact read unavailable", stdout: "" } : null;
+    assert.throws(() => readPullRequests(model.provider, nodes, true), /exact read unavailable/);
+    assert.equal(model.calls.length, 3, "failed exact evidence ends the boundary without retries");
+  });
+
+  test(`${kind} ${host ?? ""} validates the complete overlapping page before allowing exact-read recovery`, () => {
+    const model = hosting(kind, 105, host);
+    for (const invalid of [0, -1, "1", null, Number.MAX_SAFE_INTEGER + 1]) {
+      model.calls.length = 0;
+      model.page = (values, page) => page === 0 ? values : [raw(kind, 105), raw(kind, invalid)];
+      assert.throws(() => readPullRequests(model.provider, nodesFor(105)), /Invalid or repeated PR identity/);
+      assert.equal(model.calls.length, 2, "invalid actual identities are not pagination drift");
+    }
+  });
+
+  for (const failure of ["rate limit", "authorization", "malformed page", "duplicate page identities"]) {
     test(`${kind} ${host ?? ""} fails closed on ${failure} without retrying partial reads`, () => {
       const model = hosting(kind, 105, host);
       if (failure === "rate limit" || failure === "authorization") {
@@ -204,7 +237,7 @@ for (const [kind, host] of [["github", "github.com"], ["github", "enterprise.exa
           ? { status: 1, stderr: failure === "rate limit" ? "HTTP 429 Retry-After: 60" : "HTTP 403 access denied", stdout: "" } : null;
       } else {
         model.page = (values, page) => page === 0 ? values :
-          failure === "malformed page" ? { error: "partial result" } : [raw(kind, 105)];
+          failure === "malformed page" ? { error: "partial result" } : [raw(kind, 105), raw(kind, 105)];
       }
       const events = [];
       setProgressSink((event) => events.push(event));
@@ -296,10 +329,32 @@ test("ADO hydrates potentially truncated, missing, and long Unicode descriptions
     if (p.pullRequestId === 5) delete row.description;
     return row;
   });
+
   const result = measured(() => readPullRequests(model.provider, nodesFor(5)));
   assert.deepEqual(Object.values(result.value).map((p) => p.body), bodies);
   assert.equal(result.metrics.requests, 5, "one list plus four full descriptions");
   assert.equal(model.calls.filter((c) => c.args.includes("show")).length, 4);
+});
+
+test("ADO third native list page overlap discards every row and exactly reads all 13 known graph PRs", () => {
+  const model = hosting("ado", 313);
+  const nodes = nodesFor(13);
+  const expected = readPullRequests({ kind: "ado", get: model.provider.get }, nodes);
+  model.calls.length = 0;
+  model.page = (values, page) => page < 2 ? values.map((p) => ({ ...p, description: "stale collection evidence" })) :
+    [raw("ado", 313), { ...raw("ado", 1), description: "poisoned requested PR" }];
+  const result = measured(() => readPullRequests(model.provider, nodes));
+  assert.deepEqual(result.value, expected);
+  const pages = model.calls.filter((call) => call.args.includes("list"));
+  assert.deepEqual(pages.map((call) => call.args[call.args.indexOf("--skip") + 1]), ["0", "100", "200"]);
+  assert.ok(pages.every((call) => call.command === "az" &&
+    call.args[call.args.indexOf("--status") + 1] === "all" &&
+    call.args[call.args.indexOf("--repository") + 1] === "r" &&
+    call.args[call.args.indexOf("--top") + 1] === "100"));
+  const exact = model.calls.filter((call) => call.args.includes("show"));
+  assert.deepEqual(exact.map((call) => Number(call.args[call.args.indexOf("--id") + 1])),
+    Array.from({ length: 13 }, (_, i) => i + 1));
+  assert.equal(result.metrics.requests, 16, "three discarded native pages plus 13 exact native shows");
 });
 
 test("ADO full-description discovery also survives bounded-scan fallback", () => {

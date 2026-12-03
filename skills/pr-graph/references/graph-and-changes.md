@@ -36,11 +36,15 @@ the apparent freshness of a later graph revision. Restoring clears verification
 times, just as it clears validation evidence.
 
 Reports distinguish exact-current integration snapshots, a strictly
-less-than-3-hour `main`/`master` fast-forward grace, stale snapshots, and
+less-than-3-hour default `main`/`master` fast-forward grace, stale snapshots, and
 unknown evidence. Source branch identity and validation are reported
 independently. Legacy nodes can be exact-current but cannot claim grace without
 recorded evidence. Ready may use grace; merge never does. A new observation of
 an already-ahead integration branch does not refresh the authored snapshot.
+An explicitly requested, separately approved
+[operation-only extension](recovery-commands.md#explicit-operation-only-freshness-extension)
+is reported on that interrupted operation with its receipt and effective expiry;
+it never changes these persisted graph defaults or the original fetch clock.
 
 ## Pinned own changes
 

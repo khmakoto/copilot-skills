@@ -9,6 +9,8 @@ import { nodeDetails, step } from "./progress.mjs";
 import { planWorkers, fingerprint, prepareWorker, inspectWorker } from "./validation-workers.mjs";
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
+const integrationStale = (input) => input.status === "stale" &&
+  input.reason === "The integration snapshot is stale or unknown; sync separately.";
 const save = (ctx, journal) => state.saveJournal(ctx, journal);
 const worktreeId = (operation, node) => digest({ operation, validationNode: node });
 const retainedWorktrees = (journal) => journal.validationWorkers ?
@@ -21,16 +23,37 @@ function noPending(ctx, operation) {
   requireValue(!pending, `Interrupted operation ${pending?.id} must be continued or explicitly aborted first.`);
 }
 
-function inputState(ctx, node, facts, freshness) {
-  if (!node.head || !Array.isArray(node.validations) ||
-    (!node.validations.length && !(typeof node.validationReason === "string" && node.validationReason.trim()))) {
+function configuredInput(node) {
+  return node.head && Array.isArray(node.validations) &&
+    (node.validations.length || (typeof node.validationReason === "string" && node.validationReason.trim()));
+}
+
+function availableHeads(ctx, nodes) {
+  const heads = [...new Set(nodes.filter(configuredInput).map((node) => node.head))];
+  const available = new Map(heads.map((head) => [head, false]));
+  if (!heads.length) return available;
+  return git.withObjectView(ctx, (run, objects) => {
+    const commits = objects.commits(heads);
+    const present = heads.filter((head) => commits.get(head));
+    if (!present.length) return available;
+    const walk = (ids) => {
+      const result = run(["rev-list", "--objects", "--no-walk", "--missing=print", "--stdin"], `${ids.join("\n")}\n`);
+      return result.status === 0 && !result.stdout.includes("?");
+    };
+    let complete = false;
+    try { complete = walk(present); } catch (error) {
+      if (present.length === 1 || error.cause?.code !== "ENOBUFS") throw error;
+    }
+    if (complete) for (const head of present) available.set(head, true);
+    else if (present.length > 1) for (const head of present) available.set(head, walk([head]));
+    return available;
+  });
+}
+
+function inputState(node, facts, freshness, available) {
+  if (!configuredInput(node)) {
     return { status: "unavailable", reason: "A realized head and locally approved checks or explicit no-check reason are required." };
   }
-  const available = git.withObjectView(ctx, (run, objects) => {
-    if (!objects.commits([node.head]).get(node.head)) return false;
-    const result = run(["rev-list", "--objects", "--no-walk", "--missing=print", node.head]);
-    return result.status === 0 && !result.stdout.includes("?");
-  });
   if (!available) return { status: "unavailable", reason: "The pinned realized commit or its tree objects are unavailable locally; no implicit fetch." };
   if (facts.local[node.branch] !== node.head) return { status: "stale", reason: "The local node branch differs from its recorded realized head." };
   if (node.pr && digest(facts.prs[node.id] ?? null) !== digest(node.pr)) {
@@ -43,16 +66,17 @@ function inputState(ctx, node, facts, freshness) {
 }
 
 function inputs(ctx, graph, selection, facts, freshness) {
-  return selection.nodes.map((id) => {
-    const node = graph.nodes.find((n) => n.id === id);
+  const nodes = selection.nodes.map((id) => graph.nodes.find((n) => n.id === id));
+  for (const node of nodes) {
     requireValue(!node.validations || node.validations.every((check) => check &&
       Object.keys(check).every((key) => ["command", "args"].includes(key)) &&
       typeof check.command === "string" && check.command.trim() && !check.command.includes("\0") &&
       Array.isArray(check.args) && check.args.every((arg) => typeof arg === "string" && !arg.includes("\0"))),
-    `Validation requires explicit executable-plus-argv checks: ${id}`);
-    return { id, head: node.head ?? null, commands: structuredClone(node.validations ?? []),
-      validationReason: node.validationReason ?? null, input: inputState(ctx, node, facts, freshness) };
-  });
+    `Validation requires explicit executable-plus-argv checks: ${node.id}`);
+  }
+  const available = availableHeads(ctx, nodes);
+  return nodes.map((node) => ({ id: node.id, head: node.head ?? null, commands: structuredClone(node.validations ?? []),
+    validationReason: node.validationReason ?? null, input: inputState(node, facts, freshness, available.get(node.head)) }));
 }
 
 export function createValidationPlan(ctx, options, io) {
@@ -61,6 +85,9 @@ export function createValidationPlan(ctx, options, io) {
   requireValue(options.fetchObservation === undefined, "Validation never refreshes integration observations.");
   noPending(ctx);
   const graph = state.load(ctx, options.graph);
+  requireValue(!options.awaitFreshnessExtension || (graph.repository.remote &&
+    ["main", "master"].includes(graph.target) && graph.integration),
+  "Awaiting a freshness extension requires a remote main/master integration snapshot.");
   const facts = io.observe(graph);
   const selection = selectNodes(graph, options.selector, facts);
   requireValue(selection.nodes.length, "Selector resolved to no active nodes; preview exclusions and choose a new selection.");
@@ -72,8 +99,12 @@ export function createValidationPlan(ctx, options, io) {
     version: VERSION, action: "validate", repository: ctx.root, common: ctx.common,
     graph, previousDigest: digest(graph), run: randomUUID(), facts, freshness,
     validationSelection: selection, validationInputs,
+    ...(options.awaitFreshnessExtension ? { awaitFreshnessExtension: true } : {}),
+    ...(options.pauseBeforeChecks ? { pauseBeforeChecks: true } : {}),
     ...(validationEnvironment ? { validationEnvironment } : {}),
     effects: [
+      ...(options.awaitFreshnessExtension ? ["Pause before worktree creation or checks until a separate operation-scoped freshness extension is approved. Retain the original integration clock and all pinned heads/commands; no receipt transfers or default renewal."] : []),
+      ...(options.pauseBeforeChecks ? ["Pause once per owned node worktree before its first configured check for separately approved prerequisite inspection/setup. Continuation rechecks all identities and freshness; this flag never installs dependencies, executes setup or marks checks successful."] : []),
       "Rerun the exact configured commands serially at each selected pinned realized head, even if prior validation succeeded; do not reconstruct nodes.",
       validationEnvironment ? "Use only the exact approved managed worker/cache policy and ownership transfers. Execute serially within worker and cache-byte budgets; quarantine contamination and retain output. Never reuse test success or replay setup. Clean mode never reuses workers or artifacts."
         : "Create one owned detached operation worktree per node with checks. Retain all worktrees, outputs and command receipts; cleanup requires a separate approved plan.",
@@ -92,10 +123,18 @@ function verifyInputs(ctx, plan, io) {
   const remote = plan.graph.repository.remote;
   const url = remote ? git.out(ctx.root, ["remote", "get-url", remote]) : null;
   requireValue(url === plan.graph.repository.url, "Remote URL changed after planning.");
-  const facts = io.observe(plan.graph);
-  requireValue(digest(facts) === digest(plan.facts), "Validation refs or PR observations changed; create a fresh plan.");
+  const extended = Boolean(ctx.operationFreshness);
+  const facts = extended ? io.verify(plan) : io.observe(plan.graph);
+  const identities = extended ? { ...facts,
+    remote: { ...facts.remote, [plan.graph.target]: plan.facts.remote[plan.graph.target] },
+    prs: Object.fromEntries(Object.entries(facts.prs).map(([id, pr]) => [id, pr &&
+      Object.hasOwn(plan.facts.prs, id) ? { ...pr, base: plan.facts.prs[id].base } : pr])),
+  } : facts;
+  requireValue(digest(identities) === digest(plan.facts), "Validation refs or PR observations changed; create a fresh plan.");
   const freshness = io.freshness(plan.graph, facts);
-  requireValue(digest(inputs(ctx, plan.graph, plan.validationSelection, facts, freshness)) === digest(plan.validationInputs),
+  const expected = plan.awaitFreshnessExtension && extended ? plan.validationInputs.map((input) =>
+    integrationStale(input.input) ? { ...input, input: { status: "current" } } : input) : plan.validationInputs;
+  requireValue(digest(inputs(ctx, plan.graph, plan.validationSelection, identities, freshness)) === digest(expected),
     "Validation inputs or integration freshness changed; create a fresh plan.");
   if (plan.validationEnvironment) for (const input of plan.validationInputs) {
     const key = plan.validationEnvironment.keys[input.id];
@@ -115,12 +154,13 @@ function inspectWorktree(ctx, journal, result, record = false) {
   return { info, dirty: git.out(expected, ["status", "--porcelain", "--untracked-files=all"]) };
 }
 
-function report(journal, executed = new Set(), alreadyDone = false) {
+function report(journal, executed = new Set(), alreadyDone = false, extension = null) {
   const results = structuredClone(journal.validationResults);
   for (const result of results) for (const check of result.checks) {
     if (check.source === "executed" && !executed.has(`${result.id}:${check.index}`)) check.source = "retained-operation";
   }
   return { graph: journal.candidate, operation: journal.id, ...(alreadyDone ? { alreadyDone: true } : {}),
+    ...(extension ? { freshnessExtension: extension } : {}),
     validation: { success: results.every((r) => ["passed", "no-check"].includes(r.status)), results,
       ...(journal.validationWorkers ? { workers: structuredClone(journal.validationWorkers), concurrency: 1 } : {}) },
     cleanup: "Worktrees and output retained; cleanup requires its own approved plan." };
@@ -142,7 +182,7 @@ export function applyValidationPlan(ctx, plan, io) {
   if (journal?.status === "done") {
     requireValue(digest(state.load(ctx, plan.graph.id)) === digest(journal.candidate),
       "Completed validation is no longer current; prepare a new plan to rerun checks.");
-    return report(journal, new Set(), true);
+    return report(journal, new Set(), true, ctx.operationFreshness);
   }
   requireValue(!journal || journal.status === "running", "Validation operation was aborted or superseded.");
   journal ??= { id: plan.approval, plan, status: "running", historyVersion: 1,
@@ -154,6 +194,8 @@ export function applyValidationPlan(ctx, plan, io) {
   save(ctx, journal);
   const executed = new Set();
   try {
+    requireValue(!plan.awaitFreshnessExtension || ctx.operationFreshness,
+      "Validation awaits a separately approved operation-scoped freshness extension; no checks executed.");
     verifyInputs(ctx, plan, io);
     requireValue(!journal.pendingValidationWorktree,
       "Validation worktree creation has an uncertain outcome or failed hook. Inspect and explicitly abort before replanning.");
@@ -162,7 +204,7 @@ export function applyValidationPlan(ctx, plan, io) {
     for (const result of journal.validationResults) {
       if (result.status !== "pending") continue;
       verifyInputs(ctx, plan, io);
-      if (result.input.status !== "current") {
+      if (result.input.status !== "current" && !(plan.awaitFreshnessExtension && ctx.operationFreshness && integrationStale(result.input))) {
         result.status = result.input.status;
         result.reason = result.input.reason;
         save(ctx, journal);
@@ -202,6 +244,11 @@ export function applyValidationPlan(ctx, plan, io) {
       result.gitDir = inspected.info.gitDir;
       journal.pendingValidationWorktree = null;
       save(ctx, journal);
+      if (plan.pauseBeforeChecks && !journal.preparedValidationNodes?.includes(result.id)) {
+        journal.preparedValidationNodes = [...(journal.preparedValidationNodes ?? []), result.id];
+        save(ctx, journal);
+        throw new Error(`Validation prerequisite checkpoint: ${result.id} at ${result.worktree}. Inspect and separately approve any required setup, then continue the unchanged plan.`);
+      }
       for (let index = result.checks.length; index < result.commands.length; index++) {
         verifyInputs(ctx, plan, io);
         requireValue(!inspectWorktree(ctx, journal, result).dirty, "Validation worktree changed before the next check.");
@@ -283,7 +330,7 @@ export function applyValidationPlan(ctx, plan, io) {
     journal.status = "done";
     journal.error = null;
     save(ctx, journal);
-    return report(journal, executed);
+    return report(journal, executed, false, ctx.operationFreshness);
   } catch (error) {
     journal.error = error.message;
     save(ctx, journal);

@@ -6,7 +6,7 @@ directories as described in the
 [installation instructions](../README.md#installation).
 
 Invoke any skill with the commands below. Agents can also select `brainstorm`,
-`pr-walkthrough`, or `pr-graph` when a request matches their description. The other
+`pr-walkthrough`, or `pr-graph` when a request matches their descriptions. The other
 skills require explicit invocation.
 
 ## `brainstorm`
@@ -37,7 +37,7 @@ retry alone does not prove that a failure is unrelated or flaky.
 The skill presents one root cause at a time for triage. Discovery is read-only.
 Local reproduction, fixes, and remote reruns each require separate approval.
 Diagnose-only mode makes no changes and runs no retries. Reports distinguish
-local validation from hosted results. They also distinguish queued reruns from
+local validation from hosted results. They distinguish queued reruns from
 completed checks.
 
 ```text
@@ -73,7 +73,7 @@ Enterprise Server and legacy Azure DevOps URLs through each provider's tools.
 The skill preserves references, attachments, managed graph footers and diagram
 blocks. It leaves human-maintained content outside the requested scope
 unchanged. It separates validation evidence for the current pull request head
-from historical results. It also reports pending, failed, or unavailable checks.
+from historical results. It reports pending, failed, or unavailable checks.
 
 The user may edit the complete body and must approve its exact content before
 the skill publishes it. The skill checks for intervening changes before
@@ -91,7 +91,7 @@ The skill checks GitHub or Azure DevOps pull request feedback against the curren
 code. It classifies each concern and presents one review thread at a time for
 triage.
 
-The skill can implement each approved fix and run focused validation. Replies,
+The skill implements approved fixes and runs focused validation. Replies,
 thread resolution, commits, pushes, and other remote changes require separate
 explicit approval.
 
@@ -138,7 +138,7 @@ The skill splits existing branches and manages changes as a multi-parent
 dependency graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
 
 The read-only `dependencies` command reports redundant edges and their alternate
-paths. It also lists sequencing candidates for the agent to assess.
+paths. It lists sequencing candidates for the agent to assess.
 The report does not prove that the sequencing is unnecessary. For each
 hypothetical edge removal, it shows the affected nodes and changes to their
 prerequisite closures and dependency eligibility.
@@ -156,10 +156,10 @@ candidate states and attempted remote writes. It reports missing evidence
 rather than inferring success. Its output does not authorize undo, renew
 freshness or prove that a merge is safe.
 
-The helper stores digest-addressed immutable payloads shared by local journals
-and snapshots. It reads legacy inline state. Older helpers cannot read state
-written in the new format. Keep `payloads/` with local state backups. Portable
-history archives remain self-contained. They do not authorize execution. See
+The helper stores immutable payloads by digest. Local journals and snapshots
+share these payloads. The helper reads legacy inline state. Older helpers cannot
+read state written in the new format. Keep `payloads/` with local state backups.
+Portable history archives remain self-contained. They do not authorize execution. See
 [storage compatibility](../skills/pr-graph/references/state-storage.md).
 
 Approve a separate `plan validate --select <selector>` plan to rerun configured
@@ -169,10 +169,18 @@ An approved environment policy lets the helper reuse validation workers and buil
 artifacts. The policy limits worker counts and cache bytes. Clean mode starts
 each node in a fresh worker. Neither mode reuses test results or replays setup.
 The helper records each check's result. It distinguishes reasons for running no
-checks from stale or unavailable inputs. It preserves source checkouts, refs and
-pull requests.
+checks from stale or unavailable inputs. It preserves source checkouts, Git
+references and pull requests.
 Failed checks do not authorize fixes or setup. See
 [standalone validation](pr-graph.md#standalone-validation).
+
+Explicit validation plans can pause before checks for separately approved
+prerequisite setup. Interrupted operations can receive freshness extensions
+through separate, digest-bound approvals. These extensions add at most 24 hours
+in total to the original expiry. Ordinary auto mode requires human approval for
+extensions. Extensions never renew graph-wide freshness or permit merge grace.
+See
+[freshness](pr-graph.md#freshness).
 
 Validation-first is the default. An explicit request to run validation last
 permits `--defer-validation` in approved allocation, sync or publication plans.
@@ -190,21 +198,21 @@ every prerequisite lands. Mutations require approval of the exact plan.
 permissions cover recovery, requested follow-up allocation, requested removal
 of retired metadata, and backup effects the user previously authorized.
 
-The agent may also abort verified publication attempts and retain their refs.
+The agent may abort verified publication attempts and retain their Git references.
 It may adopt requested landings without source rewrites. Repeating unchanged
 setup requires receipts that prove successful execution and explicit approval
 in the same task and invocation.
 
 In ordinary auto mode, history transfers require separate permission for the
 current invocation. The user must still approve merges and deletion of source,
-refs, or worktrees. Restore, general adoption, graph import, checkpoint, new
-setup, and new conflict fixes also require human approval. The agent pauses
-when outcomes are uncertain. It never bypasses digests or safety checks.
+Git references, or worktrees. Restore, general adoption, graph import,
+checkpoint, new setup, and new conflict fixes also require human approval.
+The agent pauses when outcomes are uncertain. It never bypasses digests or safety checks.
 
 Publication exclusions prevent the helper from uploading local-only node lineage,
-retained versions, and metadata through product refs, helper refs, backups, and
-history exports. The user must approve the release of an exclusion in a separate
-plan, even in ordinary auto mode. In YOLO mode, the agent may approve that release
+retained versions, and metadata through product references, helper references,
+backups, and history exports. The user must approve the release of an exclusion
+in a separate plan, even in ordinary auto mode. In YOLO mode, the agent may approve that release
 only within established disclosure limits. These exclusions do not detect
 secrets or protect against external tools. See the
 [policy contract](../skills/pr-graph/references/publication-exclusions.md).
@@ -219,6 +227,14 @@ The helper reports external drift. Supported transfers preserve policy and
 evidence, not current validation or authorization. See
 [review freezes](pr-graph.md#preserve-an-active-review-baseline).
 
+Local-only sync records approved source repairs for each owner and verifies the
+complete corrected combined tree. A separately approved
+`sync --history-policy append-only` preserves product and helper ancestry.
+The policy remains in effect for publication. It does not support reshaping,
+adoption, graph import, restore or retargeting. Review freezes and other safety
+requirements still apply. See
+[local-only sync](pr-graph.md#local-only-sync).
+
 Explicit `--yolo` lets the agent approve every pr-graph action that needs human
 approval for this task and invocation. These actions include merging, deletion,
 pull request closure, recovery, new setup and fixes, restore, graph import,
@@ -226,8 +242,8 @@ checkpoint, exclusion release, explicit review freezing and unfreezing, and hist
 transfer. It can irreversibly delete resources, execute setup scripts or disclose
 unpublished or discarded source and metadata.
 
-The agent establishes the exact source, destination, access permissions and limits
-on retained data from the task and verified repository evidence. The operation
+The agent uses the task and verified repository evidence to establish the exact
+source, destination, access permissions and retained-data limits. The operation
 stops if intent or destinations are missing or ambiguous, or if remote effects
 remain unresolved. Plans, digests, freshness, validation, hooks and provider
 policies remain mandatory. `--yolo` is not a helper flag. Its permission ends

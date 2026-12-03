@@ -37,10 +37,17 @@ Prepare a concrete execution/mutation plan:
            publish, sync, retarget, ready, merge, describe, backup,
            fetch-backup, restore, resolve, reconcile, abort, cleanup, unlock,
            record-landing, adopt, checkpoint, remove-retired, import-graph,
-           export-history, import-history, publication-policy, review-freeze, validate
+           export-history, import-history, publication-policy, review-freeze, validate, extend-freshness
+  extend-freshness --operation <digest> --extend-by 1h
+                             Separate exact approval; add to this interrupted operation's expiry only
   validate --select <selector>  Rerun configured checks at pinned heads; no reconstruction or publication
   --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate
+  --await-freshness-extension  Pause plan validate until its separate operation-only extension is approved
+  --pause-before-checks      Pause each validation worktree for separately approved prerequisite setup
   --defer-validation         Explicit allocation/sync/publish plan: retain checks, publish validation pending
+  sync --spec <json>          Pin validations and/or explicit sourceRepairs (source repairs require --local-only)
+  sync --history-policy append-only
+                             Preserve existing product/helper ancestry; policy remains enforced on publication
   publication-policy --spec <json>  Approved local exclude/release lists and reason; preserves lineage evidence
   review-freeze --spec <json>  Explicit authored-content/exact-review-snapshot freezes or unfreezes; local policy only
   export-history|import-history --archive <file>  Separately approved evidence-only local transfer
@@ -50,6 +57,7 @@ Prepare a concrete execution/mutation plan:
   absorb --spec <json>        Local-only exact allocation of pinned follow-up edits; preserves identities/edges
   checkpoint --spec <json>    Preserve staged source on a new local branch and release its occupied graph branch
   remove-retired --node <id>  Remove retired unpublished node metadata, preserving all Git refs and files
+  --detach-hosted            Explicitly detach a draft/closed superseded PR; preserve PR and all refs
   --node <id>                 Select ready/merge/describe node
   --nodes <id,id>             Publish only selected nodes and their required helper bases
   --select <selector>         Preview or plan publish/validate: node:<id>, dependents:<id>, eligible, unpublished
@@ -59,6 +67,7 @@ Prepare a concrete execution/mutation plan:
   --backup-ref <sha>          Downloaded snapshot to restore
   --operation <digest>        Inspect/resolve/abort/cleanup operation
   --retain-published-refs     Abort push-only publication without deleting its verified candidate refs
+  --accept-observed-metadata  Plan reconcile with separately pinned hosted metadata; preserve source identities
   --body-file <file>          Explicit describe replacement
   --fetch-observation <json>  Main/master live-tip SHA and fetch-start time
   --commit-trailers-file <json>  Exact trailer lines for reconstruction commits
@@ -77,18 +86,19 @@ Live progress goes to stderr by default; --quiet suppresses progress, not errors
 Interactive terminals use colors/spinners; redirected output uses plain lines.
 Quiet steps report a heartbeat every 2 minutes. Stdout results are unchanged.
 Node freshness is reported separately from branch identity and validation.
-Only main/master snapshots have a 3-hour grace from the recorded fetch start; merge is strict.
+Only main/master snapshots have a default 3-hour grace from the recorded fetch start; merge is strict.
+Only a separate approved extend-freshness receipt can extend one interrupted operation (24h cumulative cap).
 Plans contain code/payloads; keep them outside the product working tree.
 `;
 
 function args(argv) {
   const flags = {};
   const positional = [];
-  const boolean = new Set(["yes", "allow-non-atomic", "retain-published-refs", "quiet", "local-only", "landings-only", "defer-validation", "offline"]);
+  const boolean = new Set(["yes", "allow-non-atomic", "retain-published-refs", "accept-observed-metadata", "quiet", "local-only", "landings-only", "defer-validation", "await-freshness-extension", "pause-before-checks", "detach-hosted", "offline"]);
   const known = new Set(["repo", "graph", "spec", "out", "node", "strategy", "remote",
     "backup-ref", "backup-branch", "operation", "body-file", "plan", "approve", "base", "head", "landing",
     "fetch-observation", "commit-trailers-file", "reuse-worktree", "nodes", "source-repo",
-    "from", "to", "format", "select", "archive", "validation-environment", "provider"]);
+    "from", "to", "format", "select", "archive", "validation-environment", "extend-by", "history-policy", "provider"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { positional.push(a); continue; }
@@ -127,6 +137,16 @@ function execute(flags, command, action) {
     process.exitCode = report.status === "fail" ? 1 : report.status === "unverified" ? 2 : 0;
     return report;
   }
+  requireValue(flags["history-policy"] === undefined || (command === "plan" && action === "sync"),
+    "Use --history-policy only with plan sync; apply, continue and publication use the approved graph policy.");
+  requireValue(flags["detach-hosted"] === undefined || (command === "plan" && action === "remove-retired"),
+    "Use --detach-hosted only with plan remove-retired; apply and continue use the approved plan.");
+  requireValue(flags["accept-observed-metadata"] === undefined || (command === "plan" && action === "reconcile"),
+    "Use --accept-observed-metadata only with plan reconcile; continuation uses its separate approved receipt.");
+  for (const key of ["await-freshness-extension", "pause-before-checks"]) requireValue(flags[key] === undefined ||
+    (command === "plan" && action === "validate"), `Use --${key} only with plan validate; continuation uses the approved plan.`);
+  requireValue(flags["extend-by"] === undefined || (command === "plan" && action === "extend-freshness"),
+    "Use --extend-by only with plan extend-freshness; apply and continue require its separate approved plan.");
   requireValue(flags["defer-validation"] === undefined || (command === "plan" &&
     ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "sync", "publish"].includes(action)),
   "Use --defer-validation only when planning allocation, sync, or publish; apply and continue use the approved plan.");
@@ -219,14 +239,20 @@ function execute(flags, command, action) {
       publishNodes: flags.nodes === undefined ? undefined : flags.nodes.split(","),
       selector: flags.select,
       validationEnvironment: flags["validation-environment"] ? state.readJson(path.resolve(flags["validation-environment"])) : undefined,
+      awaitFreshnessExtension: flags["await-freshness-extension"],
+      pauseBeforeChecks: flags["pause-before-checks"],
       deferValidation: flags["defer-validation"],
       landing: flags.landing,
       remote: flags.remote, backupRef: flags["backup-ref"], backupBranch: flags["backup-branch"],
       operation: flags.operation, allowNonAtomic: flags["allow-non-atomic"],
+      extendBy: flags["extend-by"],
       retainPublishedRefs: flags["retain-published-refs"],
+      acceptObservedMetadata: flags["accept-observed-metadata"],
       reuseWorktree: flags["reuse-worktree"],
       localOnly: flags["local-only"],
+      historyPolicy: flags["history-policy"],
       landingsOnly: flags["landings-only"],
+      detachHosted: flags["detach-hosted"],
       fetchObservation: flags["fetch-observation"] ? state.readJson(path.resolve(flags["fetch-observation"])) : undefined,
       commitTrailers: flags["commit-trailers-file"] ? state.readJson(path.resolve(flags["commit-trailers-file"])) : undefined,
       body: flags["body-file"] ? fs.readFileSync(path.resolve(flags["body-file"]), "utf8") : undefined,
