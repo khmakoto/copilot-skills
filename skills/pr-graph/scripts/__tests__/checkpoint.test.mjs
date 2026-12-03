@@ -21,6 +21,104 @@ function checkpointFixture(t) {
     plan: () => createPlan(f.ctx, "checkpoint", { graph: graph.id, spec }) };
 }
 
+function releaseFixture(t) {
+  const f = fixture({ remote: true, names: ["a"] });
+  t.after(() => f.dispose());
+  const graph = f.apply("split", { spec: f.spec }).graph;
+  const node = graph.nodes[0];
+  git(f.root, "checkout", node.branch);
+  const spec = { id: graph.id, branch: "user/test/clean-release", mode: "release" };
+  return { ...f, graph, node, spec,
+    plan: () => createPlan(f.ctx, "checkpoint", { graph: graph.id, spec }) };
+}
+
+test("clean release preserves HEAD, index, graph and remote without creating a commit", (t) => {
+  const f = releaseFixture(t);
+  const tree = git(f.root, "write-tree");
+  const remote = git(f.root, "ls-remote", "--heads", "upstream");
+  const plan = f.plan();
+  assert.throws(() => applyPlan(f.ctx, plan, "wrong", true), /approval/);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.commit, f.node.head);
+  assert.equal(git(f.root, "branch", "--show-current"), f.spec.branch);
+  assert.equal(git(f.root, "rev-parse", "HEAD"), f.node.head);
+  assert.equal(git(f.root, "write-tree"), tree);
+  assert.equal(git(f.root, "status", "--porcelain"), "");
+  assert.equal(refId(f.root, `refs/heads/${f.node.branch}`), f.node.head);
+  assert.equal(git(f.root, "ls-remote", "--heads", "upstream"), remote);
+  assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
+  assert.equal(applyPlan(f.ctx, plan, plan.approval, true).alreadyDone, true);
+});
+
+test("clean release refuses dirty work, changed source and destination collisions", async (t) => {
+  for (const kind of ["staged", "unstaged", "untracked", "source", "local", "remote"]) {
+    await t.test(kind, (t) => {
+      const f = releaseFixture(t);
+      const plan = f.plan();
+      if (kind === "staged" || kind === "unstaged") {
+        fs.appendFileSync(path.join(f.root, "shared.txt"), "Keep user work\n");
+        if (kind === "staged") git(f.root, "add", "shared.txt");
+      } else if (kind === "untracked") {
+        fs.writeFileSync(path.join(f.root, "untracked.txt"), "Keep user work\n");
+      } else if (kind === "source") {
+        const head = git(f.root, "commit-tree", `${f.node.head}^{tree}`,
+          "-p", f.node.head, "-m", "External update");
+        git(f.root, "update-ref", `refs/heads/${f.node.branch}`, head, f.node.head);
+      } else if (kind === "local") {
+        git(f.root, "branch", f.spec.branch);
+      } else {
+        git(f.root, "push", "-q", "upstream", `${f.node.head}:refs/heads/${f.spec.branch}`);
+      }
+      const before = git(f.root, "status", "--porcelain");
+      assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true),
+        /staged content changed|unstaged work|untracked work|Original graph branch changed|branch appeared/);
+      assert.equal(git(f.root, "branch", "--show-current"), f.node.branch);
+      assert.equal(git(f.root, "status", "--porcelain"), before);
+      assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
+    });
+  }
+});
+
+test("clean release preserves checkout-hook work and retries failed hooks through CLI continue", (t) => {
+  const f = releaseFixture(t);
+  const specPath = path.join(f.dir, "release.json");
+  const planPath = path.join(f.dir, "release-plan.json");
+  fs.writeFileSync(specPath, JSON.stringify(f.spec));
+  const planned = cli(f.root, "plan", "checkpoint", "--graph", f.graph.id,
+    "--spec", specPath, "--out", planPath);
+  assert.equal(planned.status, 0, planned.stderr);
+  const plan = JSON.parse(planned.stdout);
+  const hook = path.join(f.root, ".git", "hooks", "post-checkout");
+  fs.writeFileSync(hook, "#!/bin/sh\nprintf 'Hook work\\n' > hook-work.txt\nexit 7\n",
+    { mode: 0o755 });
+  const failed = cli(f.root, "apply", "--plan", planPath, "--yes", "--approve", plan.approval);
+  assert.equal(failed.status, 1);
+  assert.equal(git(f.root, "branch", "--show-current"), f.spec.branch);
+  assert.equal(fs.readFileSync(path.join(f.root, "hook-work.txt"), "utf8"), "Hook work\n");
+  const blocked = cli(f.root, "continue", "--operation", plan.approval,
+    "--yes", "--approve", plan.approval);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /untracked work/);
+  fs.unlinkSync(path.join(f.root, "hook-work.txt"));
+  fs.writeFileSync(hook, "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+  const stillFailed = cli(f.root, "continue", "--operation", plan.approval,
+    "--yes", "--approve", plan.approval);
+  assert.equal(stillFailed.status, 1);
+  assert.match(stillFailed.stderr, /switch failed/);
+  fs.writeFileSync(hook, "#!/bin/sh\nprintf ran > checkout-hook-ran\n", { mode: 0o755 });
+  assert.equal(cli(f.root, "continue", "--operation", plan.approval,
+    "--yes", "--approve", plan.approval).status, 1);
+  assert.equal(fs.readFileSync(path.join(f.root, "checkout-hook-ran"), "utf8"), "ran");
+  fs.unlinkSync(path.join(f.root, "checkout-hook-ran"));
+  fs.writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const continued = cli(f.root, "continue", "--operation", plan.approval,
+    "--yes", "--approve", plan.approval);
+  assert.equal(continued.status, 0, continued.stderr);
+  assert.equal(JSON.parse(continued.stdout).commit, f.node.head);
+  assert.equal(refId(f.root, `refs/heads/${f.node.branch}`), f.node.head);
+  assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
+});
+
 test("checkpoint commits exactly staged work with hooks while leaving graph branch and metadata intact", (t) => {
   const f = checkpointFixture(t);
   const hook = path.join(f.root, ".git", "hooks", "pre-commit");

@@ -251,6 +251,18 @@ write can resume with `continue` and the original approval digest.
 
 ### Releasing an occupied node without stashing
 
+For a completely clean checkout, use an explicit `"mode": "release"` in the
+checkpoint spec with graph `id` and a new local `branch`; omit `message`.
+The separately approved plan creates and switches only this checkout to that
+branch at its recorded node HEAD, without a commit or graph/remote mutation.
+Planning and application refuse staged, unstaged, or untracked work and check
+source identity and destination collisions. Checkout hooks run normally; changed
+inputs or hook failures retain the branch, work and journal. Resolve the actual
+blocker before `continue`; continuation reruns checkout hooks and rechecks the
+clean source rather than treating an existing checkout as proof of success.
+Retain the new branch; cleanup still requires separate approval. This mode does
+not establish integration freshness, validation, readiness, or publication.
+
 `plan checkpoint --graph <id> --spec <json>` preserves the selected checkout's
 already-staged source on a new local branch before reconstructing its occupied
 graph node. The spec contains the graph `id`, new `branch`, and exact commit

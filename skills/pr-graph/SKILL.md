@@ -230,6 +230,21 @@ everything until completion. During long agent-managed waits, report the active
 step every two minutes when the execution environment permits; do not claim
 live updates if the tool buffers output or blocks the agent.
 
+When periodic reporting accompanies an execution task, treat each scheduled
+report as an interruption, not completion of the underlying task. After
+reporting, resume the existing authorized workflow when actionable work remains
+and no command is already running. If a command is active, preserve that
+execution and resume from its completion notification; never launch a duplicate.
+Pause only for a genuine blocker, required approval, or user instruction, and
+identify that condition explicitly. A registered reporting schedule is not
+evidence that execution continues. This does not require scheduling or authorize
+additional operations, and completed tasks must not be kept running.
+
+A heartbeat proves runner liveness, not check progress. For unusually quiet
+validation, follow the
+[stalled-check diagnosis guidance](references/validation.md#diagnosing-stalled-checks)
+rather than repeatedly reporting elapsed time without investigating.
+
 ## 0. Mandatory branch freshness preflight
 
 Environment-only `preflight` is exempt: it reads local prerequisites and optional
@@ -389,6 +404,9 @@ A separately approved
 may preserve already-staged source on its existing authored base before releasing
 an occupied graph branch. Verify the recorded node HEAD and exact staged patch;
 do not require integration reconstruction merely to preserve that source.
+For a completely clean checkout, explicit checkpoint `"mode": "release"` instead
+switches to an approved new local branch at the same HEAD without a commit.
+It retains the separate approval gate and normal checkout hooks.
 
 ## 1. Establish current state
 
@@ -609,7 +627,12 @@ read the [validation contract](references/validation.md). Prepare `plan validate
 This is not read-only inspection. Preview and review exact selected IDs, existing
 realized heads, explicit-argv commands, no-check reasons and blocked inputs.
 
-The helper always reruns configured checks, even previously successful ones,
+For an explicit request to rerun particular failures, use the
+[diagnostic-only failed-check contract](references/validation.md#diagnostic-only-failed-check-reruns).
+Show exact prior operation/check indices and current heads. Explain that partial
+success cannot update graph validation receipts or grant readiness.
+
+Ordinary validation always reruns configured checks, even previously successful ones,
 serially in separate owned worktrees for each node by default. For an explicitly
 requested warm environment, review `--validation-environment <json>` under the
 validation contract: exact cache/input identity, worker/cache-byte budgets and
@@ -752,6 +775,9 @@ Explain retained/new PR identities, superseded drafts, change ownership,
 dependent rewiring, and readiness invalidation. Splitting/folding must preserve
 the combined tree. Removal intentionally changes it and needs its own approval.
 
+When a diagram of the proposed change is requested, follow the
+[integrated proposed-DAG preview guidance](references/pr-diagrams.md#proposed-split-and-reshape-previews).
+
 For follow-up edits spanning existing owners, use the
 [absorb allocation workflow](references/change-specs.md#allocate-follow-up-edits-with-absorb).
 Select a pinned committed delta based on the old combined tree; do not stage or
@@ -864,6 +890,8 @@ installation does not establish that the original plan is still current.
   `checkpoint` plan for its already-staged work, new local branch, and exact
   commit message. It switches only that checkout and commits through normal
   hooks/signing without moving the graph branch or publishing.
+  For a clean checkout, use explicit `"mode": "release"` with no commit message;
+  it runs checkout hooks, preserves HEAD and creates no commit.
 - If a first publication is rejected during pushes before any PR exists, an
   explicitly approved `abort --retain-published-refs` plan can preserve exact
   candidate pushes and stop the operation for replanning. See safety and

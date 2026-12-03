@@ -114,6 +114,12 @@ operation needs separate exact-plan approval and does not establish validation
 or integration freshness. See
 [checkpoint recovery](safety-and-recovery.md#releasing-an-occupied-node-without-stashing).
 
+For a clean checkout, the same command accepts
+`{"id":"<graph>","branch":"<new-local-branch>","mode":"release"}` instead.
+Omit `message`. It refuses staged, unstaged and untracked work, creates no commit,
+and preserves HEAD and graph metadata while running normal checkout hooks.
+Exact-plan approval and journal-backed recovery remain mandatory.
+
 For externally rewritten or landed existing hosted PRs, use the separately
 approved local-only adoption workflow:
 

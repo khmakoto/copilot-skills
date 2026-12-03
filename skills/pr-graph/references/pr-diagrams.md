@@ -1,5 +1,24 @@
 # Rendered DAG images in PR descriptions
 
+## Proposed split and reshape previews
+
+When asked to diagram a proposed split or reshape, show the complete proposed
+post-change DAG unless the user requests a narrower view. Integrate replacement
+nodes and their proposed incoming and outgoing dependencies. Retain unchanged
+nodes, including landed nodes and retained superseded context. A separate
+expansion panel may supplement, but must not replace, the integrated view.
+
+Label the diagram as proposed. Distinguish unverified dependencies from
+established ones without implying that conceptual allocations, validation,
+eligibility, or readiness have been proved. Keep current-state evidence separate
+from hypothetical results. Apply the local rendering, privacy, and visual
+acceptance requirements below when rendering a preview.
+
+Keep previews in session artifacts. They neither change the graph nor authorize
+replacing hosted current-state diagrams. This guidance does not require a diagram
+for every reshape; the PR-description requirements below still depict observed
+current state, not an intended future graph.
+
 ## Required result
 
 Once a node has a PR, its description must end with an image rendered from a

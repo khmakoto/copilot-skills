@@ -573,6 +573,8 @@ function preparePlan(ctx, action, options = {}) {
   "Validation deferral is supported only for allocation, sync, and publish plans and must be boolean.");
   requireValue(options.validationEnvironment === undefined || action === "validate",
     "Validation environments are supported only for standalone validate plans.");
+  requireValue(options.failedChecks === undefined || action === "validate",
+    "Failed-check diagnostics support only plan validate.");
   for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(options[key] === undefined ||
     (action === "validate" && options[key] === true), "Validation preparation flags support only plan validate.");
   requireValue(options.selector === undefined || (["publish", "validate"].includes(action) &&
@@ -1628,6 +1630,8 @@ export function applyPlan(ctx, plan, approval, yes) {
   requireValue(plan.deferValidation === undefined ||
     (DEFER_VALIDATION.has(plan.action) && plan.deferValidation === true),
   "Invalid approved validation deferral.");
+  requireValue(plan.failedChecks === undefined || plan.action === "validate",
+    "Invalid approved failed-check diagnostics.");
   for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(plan[key] === undefined ||
     (plan.action === "validate" && plan[key] === true), "Invalid approved validation preparation flag.");
   if (plan.selection) {

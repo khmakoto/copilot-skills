@@ -101,8 +101,8 @@ explicit approval.
 
 ## `pr-reviewer`
 
-The skill uses a specialist code-review agent to review a GitHub or Azure DevOps
-pull request or a local Git branch. It reports defects, regressions,
+The skill uses a code-review agent to review a GitHub or Azure DevOps pull request
+or a local Git branch. It reports defects, regressions,
 vulnerabilities, compatibility problems and gaps in test coverage.
 
 The review covers every changed hunk. It checks state and lifecycle behavior,
@@ -171,14 +171,17 @@ each node in a fresh worker. Neither mode reuses test results or replays setup.
 The helper records each check's result. It distinguishes reasons for running no
 checks from stale or unavailable inputs. It preserves source checkouts, Git
 references and pull requests.
-Failed checks do not authorize fixes or setup. See
+Explicit `--failed-checks <json>` diagnostic plans rerun named prior failures
+without changing graph validation receipts, readiness or historical outcomes.
+They do not establish full validation. Failed checks do not authorize fixes or
+setup. See
 [standalone validation](pr-graph.md#standalone-validation).
 
 Explicit validation plans can pause before checks for separately approved
-prerequisite setup. Interrupted operations can receive freshness extensions
-through separate, digest-bound approvals. These extensions add at most 24 hours
-in total to the original expiry. Ordinary auto mode requires human approval for
-extensions. Extensions never renew graph-wide freshness or permit merge grace.
+prerequisite setup. Separate, digest-bound approvals can extend freshness for
+interrupted operations. These extensions add at most 24 hours in total to the
+original expiry. Ordinary auto mode requires human approval for extensions.
+Extensions never renew graph-wide freshness or permit merge grace.
 See
 [freshness](pr-graph.md#freshness).
 
@@ -207,14 +210,15 @@ In ordinary auto mode, history transfers require separate permission for the
 current invocation. The user must still approve merges and deletion of source,
 Git references, or worktrees. Restore, general adoption, graph import,
 checkpoint, new setup, and new conflict fixes also require human approval.
-The agent pauses when outcomes are uncertain. It never bypasses digests or safety checks.
+The agent pauses when outcomes are uncertain. It never bypasses digests or
+safety checks.
 
 Publication exclusions prevent the helper from uploading local-only node lineage,
 retained versions, and metadata through product references, helper references,
 backups, and history exports. The user must approve the release of an exclusion
-in a separate plan, even in ordinary auto mode. In YOLO mode, the agent may approve that release
-only within established disclosure limits. These exclusions do not detect
-secrets or protect against external tools. See the
+in a separate plan, even in ordinary auto mode. In YOLO mode, the agent may
+approve that release only within established disclosure limits. These exclusions
+do not detect secrets or protect against external tools. See the
 [policy contract](../skills/pr-graph/references/publication-exclusions.md).
 
 Review freezes protect authored content and identity or an exact realized review
@@ -317,7 +321,7 @@ stays deferred.
 
 ## `unslop`
 
-The skill edits selected writing using Cursor's upstream `unslop` rules. The
+The skill edits selected writing with Cursor's upstream `unslop` rules. The
 installed skill is a local wrapper. It fetches the complete instructions from
 `https://raw.githubusercontent.com/cursor/plugins/main/pstack/skills/unslop/SKILL.md`
 on every explicit invocation, not during installation.

@@ -23,8 +23,11 @@ export function createCheckpointPlan(ctx, options) {
   pending(ctx);
   const graph = state.load(ctx, options.graph);
   const spec = options.spec;
-  requireValue(spec?.id === graph.id && typeof spec.message === "string" && spec.message.trim(),
-    "Checkpoint spec needs graph id, new branch and exact commit message.");
+  requireValue(spec?.mode === undefined || spec.mode === "release", "Unknown checkpoint mode.");
+  const release = spec?.mode === "release";
+  requireValue(spec?.id === graph.id && (release ? spec.message === undefined :
+    typeof spec.message === "string" && spec.message.trim()),
+  "Checkpoint spec needs graph id, new branch and exact commit message; release mode omits message.");
   const branch = git.checkBranch(ctx.root, spec.branch);
   requireValue(branch !== graph.target && branch !== graph.backup?.branch &&
     !graph.nodes.some((n) => n.branch === branch || helperBranch(graph, n.id) === branch),
@@ -38,14 +41,16 @@ export function createCheckpointPlan(ctx, options) {
     "Checkpoint checkout is not the recorded graph node.");
   cleanOutsideIndex(ctx);
   const patch = staged(ctx);
-  requireValue(patch.trim(), "No staged changes to checkpoint.");
+  requireValue(release ? !patch.trim() : patch.trim(),
+    release ? "Clean release refuses staged work." : "No staged changes to checkpoint.");
   const plan = {
     action: "checkpoint", repository: ctx.root, common: ctx.common, graph,
     previousDigest: digest(graph), branch, originalBranch, head, patch,
-    message: spec.message,
+    ...(release ? { mode: "release" } : { message: spec.message }),
     effects: [
       `Create and switch only this checkout to local branch ${branch} at ${head}; do not move ${originalBranch}.`,
-      "Commit exactly the approved staged snapshot through normal hooks and signing configuration.",
+      release ? "Release the clean checkout through normal checkout hooks; preserve HEAD and create no commit." :
+        "Commit exactly the approved staged snapshot through normal hooks and signing configuration.",
       "Retain the checkpoint branch and journal. Do not push, rewrite graph metadata or remove any worktree/files.",
       "This is a source preservation checkpoint, not a validated or review-ready product node.",
     ],
@@ -68,7 +73,8 @@ export function applyCheckpointPlan(ctx, plan) {
   requireValue(git.refId(ctx.root, `refs/heads/${plan.originalBranch}`) === plan.head,
     "Original graph branch changed.");
   const branch = git.out(ctx.root, ["symbolic-ref", "--short", "HEAD"]);
-  if (journal?.expectedTree && branch === plan.branch && git.commitId(ctx.root, "HEAD") !== plan.head) {
+  if (plan.mode !== "release" && journal?.expectedTree &&
+      branch === plan.branch && git.commitId(ctx.root, "HEAD") !== plan.head) {
     const head = git.commitId(ctx.root, "HEAD");
     requireValue(git.out(ctx.root, ["show", "-s", "--format=%P", head]) === plan.head &&
       git.tree(ctx.root, head) === journal.expectedTree &&
@@ -86,6 +92,12 @@ export function applyCheckpointPlan(ctx, plan) {
   requireValue(git.commitId(ctx.root, "HEAD") === plan.head && staged(ctx) === plan.patch,
     "Checkpoint source or staged content changed; inspect and replan.");
   cleanOutsideIndex(ctx);
+  if (plan.mode === "release") {
+    requireValue(!git.out(ctx.root, ["status", "--porcelain", "--untracked-files=all"]),
+      "Clean release requires a clean index and worktree.");
+    requireValue(!git.remoteRefs(ctx.root, plan.graph.repository.remote, [plan.branch])[
+      `refs/heads/${plan.branch}`], "Checkpoint branch appeared remotely.");
+  }
   if (branch === plan.originalBranch) {
     requireValue(!git.refId(ctx.root, `refs/heads/${plan.branch}`), "Checkpoint branch appeared.");
   }
@@ -95,7 +107,17 @@ export function applyCheckpointPlan(ctx, plan) {
   state.saveJournal(ctx, journal);
   try {
     if (branch === plan.originalBranch) git.out(ctx.root, ["switch", "-c", plan.branch]);
-    journal.commit = git.commitStaged(ctx.root, plan.message);
+    else if (plan.mode === "release") git.out(ctx.root, ["switch", plan.branch]);
+    if (plan.mode === "release") {
+      requireValue(git.out(ctx.root, ["symbolic-ref", "--short", "HEAD"]) === plan.branch &&
+        git.commitId(ctx.root, "HEAD") === plan.head &&
+        git.refId(ctx.root, `refs/heads/${plan.originalBranch}`) === plan.head &&
+        git.out(ctx.root, ["write-tree"]) === journal.expectedTree &&
+        !git.out(ctx.root, ["status", "--porcelain", "--untracked-files=all"]) &&
+        digest(state.load(ctx, plan.graph.id)) === plan.previousDigest,
+      "Checkout hooks changed release inputs; preserve work and inspect before continuing.");
+      journal.commit = plan.head;
+    } else journal.commit = git.commitStaged(ctx.root, plan.message);
     journal.status = "done";
     journal.error = null;
     state.saveJournal(ctx, journal);

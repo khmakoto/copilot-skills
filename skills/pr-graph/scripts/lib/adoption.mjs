@@ -18,12 +18,12 @@ function commit(ctx, value) {
 function observations(ctx, graph, previous = graph) {
   const configured = git.remoteConfig(ctx.root, graph.repository.remote);
   requireValue(configured.url === graph.repository.url, "Graph remote URL changed.");
-  const remote = git.remoteRefs(ctx.root, configured.name);
   const p = provider(ctx, graph);
   requireValue(p.kind !== "local", "Adoption requires authoritative hosted PR receipts.");
   const branches = [...new Set([graph.target, ...[graph, previous].flatMap((g) =>
     g.nodes.flatMap((n) => [n.branch, n.baseBranch, helperBranch(g, n.id)]))
   ].filter(Boolean))].sort();
+  const remote = git.remoteRefs(ctx.root, configured.name, branches);
   return {
     local: git.localBranches(ctx.root, branches),
     remote: Object.fromEntries(branches.map((b) => [b, remote[`refs/heads/${b}`] ?? null])),
