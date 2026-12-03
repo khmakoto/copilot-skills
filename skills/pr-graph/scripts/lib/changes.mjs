@@ -1,6 +1,7 @@
 import { digest, requireValue, prerequisites, topological, helperBranch, eligible } from "./graph.mjs";
 import * as git from "./git.mjs";
 import { nodeDetails, step } from "./progress.mjs";
+import { preserveHistory } from "./append-only.mjs";
 
 export function normalizeChange(cwd, change) {
   requireValue(change && typeof change === "object", "Missing change.");
@@ -51,6 +52,7 @@ export function realize(cwd, graph, target, previous, onNode, apply = applyChang
       const baseBranch = deps.some((n) => !n.landing) ? helperBranch(graph, node.id) : graph.target;
       const signature = digest({
         target, own: node.change, deps: deps.filter((n) => !n.landing).map((n) => [n.id, n.change]),
+        ...(graph.historyPolicy ? { historyPolicy: graph.historyPolicy } : {}),
       });
       const old = previous?.nodes.find((n) => n.id === node.id);
       node.requiresDraft = !eligible(graph, node);
@@ -67,10 +69,25 @@ export function realize(cwd, graph, target, previous, onNode, apply = applyChang
         onNode(node);
         return;
       }
-      const base = compose(cwd, target, deps, apply);
-      const head = apply(cwd, node.change, node.title);
+      if (graph.historyPolicy === "append-only" && old?.head) {
+        const oldBase = compose(cwd, previous.targetSha, prerequisites(previous, node.id), apply);
+        requireValue(git.tree(cwd, oldBase) === git.tree(cwd, old.base),
+          `Original prerequisite tree differs from the recorded append-only source: ${node.id}`);
+        const oldHead = apply(cwd, old.change, old.title);
+        requireValue(git.tree(cwd, oldHead) === git.tree(cwd, old.head),
+          `Original owned tree differs from the recorded append-only source: ${node.id}`);
+      }
+      let base = compose(cwd, target, deps, apply);
+      if (graph.historyPolicy === "append-only" && baseBranch !== graph.target) {
+        base = preserveHistory(cwd, base, old?.baseBranch === baseBranch ? old.base : null,
+          `${node.id} prerequisite base`, apply);
+      }
+      let head = apply(cwd, node.change, node.title);
       apply.composition?.(cwd, target, [...deps.filter((n) => !n.landing && !n.retired), node],
         { recordOnly: head });
+      if (graph.historyPolicy === "append-only") {
+        head = preserveHistory(cwd, head, old?.head, node.id, apply);
+      }
       node.base = base;
       node.head = head;
       node.signature = signature;

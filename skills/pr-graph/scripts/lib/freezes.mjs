@@ -145,6 +145,7 @@ export function checkFreezePlan(previous, plan) {
     const affected = reconstruct && !node.landing && !node.retired && (old.signature !== digest({
       target: plan.target, own: node.change,
       deps: deps.filter((n) => !n.landing).map((n) => [n.id, n.change]),
+      ...(plan.graph.historyPolicy ? { historyPolicy: plan.graph.historyPolicy } : {}),
     }) || node.baseBranch !== (deps.some((n) => !n.landing) ? helperBranch(plan.graph, node.id) : plan.graph.target));
     requireValue(!(affected && record.mode === "exact-review-snapshot"),
       `Review freeze blocks ${node.id} (exact-review-snapshot): direct or indirect prerequisite reconstruction; explicitly unfreeze before syncing.`);

@@ -9,6 +9,7 @@ import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { normalizeChange, applyChange, realize, verifyComposition } from "./changes.mjs";
 import { compositionCache, verifyPrefix } from "./composition.mjs";
+import { requireAppendOnlyAction, requireFastForward, joinHistory, verifyHistoryReceipt } from "./append-only.mjs";
 import { resolveProvider, identity, providerFor } from "./providers/index.mjs";
 import { createAdoptionPlan, applyAdoptionPlan } from "./adoption.mjs";
 import { createCheckpointPlan, applyCheckpointPlan } from "./checkpoint.mjs";
@@ -21,6 +22,7 @@ import { planAbsorb, verifyAbsorb } from "./absorb.mjs";
 import { createValidationPlan, applyValidationPlan, validationRecoveryPlan, applyValidationRecovery } from "./validation.mjs";
 import { createFreezePlan, applyFreezePlan, checkFreezePlan, assertFreezes,
   assertFrozenObservations, freezeReport, mergeFreezes } from "./freezes.mjs";
+import { createFreshnessPlan, applyFreshnessPlan, operationFreshness } from "./freshness.mjs";
 import {
   loadPolicy, effectivePolicy, createPolicyPlan, applyPolicyPlan, outboundScope,
   assertOutbound, checkOutbound, mergePolicies,
@@ -32,7 +34,7 @@ const FORWARD_TARGET = new Set(["retarget", "describe"]);
 const ACTIONS = new Set([...SHAPE, "publish", "sync", "retarget", "ready", "merge", "backup",
   "fetch-backup", "restore", "resolve", "abort", "cleanup", "describe", "reconcile", "unlock",
   "record-landing", "adopt", "checkpoint", "remove-retired", "import-graph", "export-history", "import-history",
-  "publication-policy", "review-freeze", "validate"]);
+  "publication-policy", "review-freeze", "validate", "extend-freshness"]);
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
 
@@ -55,10 +57,15 @@ function ancestor(ctx, graph, before, after) {
 function snapshotFreshness(ctx, graph, target, node, forward = (before, after) => ancestor(ctx, graph, before, after)) {
   const observedAt = now(ctx);
   const freshness = integrationFreshness(graph, node, target, observedAt);
+  const extension = ctx.operationFreshness;
+  if (extension?.graphId === graph.id && extension.target === graph.target &&
+    extension.integration.sha === freshness.snapshot && extension.integration.verifiedAt === freshness.verifiedAt) {
+    freshness.effectiveExpiresAt = extension.effectiveExpiresAt;
+    freshness.freshnessExtension = extension;
+  }
   if (freshness.status !== "stale" || freshness.target !== graph.target || !freshness.thresholdMs ||
-    freshness.ageMs === null || freshness.ageMs >= freshness.thresholdMs) return freshness;
-  return integrationFreshness(graph, node, target, observedAt,
-    forward(freshness.snapshot, target));
+    freshness.ageMs === null || observedAt >= (freshness.effectiveExpiresAt ?? freshness.expiresAt)) return freshness;
+  return { ...freshness, status: forward(freshness.snapshot, target) ? "grace" : "stale" };
 }
 
 function fetchObservation(ctx, graph, input, target, observedAt) {
@@ -76,8 +83,25 @@ function permitsForwardTarget(ctx, plan) {
   if (plan.selection) return false;
   if (FORWARD_TARGET.has(plan.action)) return true;
   const freshness = integrationFreshness(plan.graph, null, null, now(ctx));
+  const extension = ctx.operationFreshness?.operation === plan.approval ? ctx.operationFreshness : null;
   return plan.action !== "merge" && plan.graph.integration?.sha === plan.target &&
-    freshness.ageMs !== null && freshness.ageMs < freshness.thresholdMs;
+    freshness.thresholdMs && freshness.ageMs !== null &&
+    now(ctx) < (extension?.effectiveExpiresAt ?? freshness.expiresAt);
+}
+
+function verifyFreshnessInputs(ctx, journal, previousFacts) {
+  const graph = journal.plan.graph;
+  const configured = git.remoteConfig(ctx.root, graph.repository.remote);
+  requireValue(configured.url === graph.repository.url, "Remote URL changed after planning.");
+  const plan = journal.plan.action === "validate" ? { ...journal.plan, target: graph.integration.sha } : journal.plan;
+  const facts = verifyFacts({ ...ctx, freshnessInspection: true }, plan, getProvider(ctx, graph), { ...journal, plan });
+  requireValue(ancestor(ctx, graph, graph.integration.sha, facts.remote[graph.target]),
+    "Freshness extension target was rewound or rewritten; stop and replan.");
+  if (previousFacts) {
+    requireValue(ancestor(ctx, graph, previousFacts.remote[graph.target], facts.remote[graph.target]),
+      "Freshness extension observed target was rewound or rewritten; stop and replan.");
+  }
+  return facts;
 }
 
 function freshnessReport(ctx, graph, facts) {
@@ -147,6 +171,8 @@ function validationIO(ctx) {
   return {
     observe: (graph) => observe(ctx, graph, getProvider(ctx, graph), true),
     freshness: (graph, facts) => freshnessReport(ctx, graph, facts),
+    verify: (plan) => verifyFacts(ctx, { ...plan, target: plan.graph.integration?.sha },
+      getProvider(ctx, plan.graph), { plan: { ...plan, target: plan.graph.integration?.sha }, local: {}, remote: {}, prs: {} }),
   };
 }
 
@@ -161,6 +187,7 @@ function normalizeSpec(ctx, spec, previous) {
   const graph = {
     version: VERSION, id: spec.id, title: spec.title ?? previous?.title ?? spec.id,
     revision: previous?.revision ?? 0, ...(previous?.source ? { source: previous.source } : {}),
+    ...(previous?.historyPolicy ? { historyPolicy: previous.historyPolicy } : {}),
     ...(previous?.publicationPolicy ? { publicationPolicy: structuredClone(previous.publicationPolicy) } : {}),
     ...(previous?.reviewFreezes ? { reviewFreezes: structuredClone(previous.reviewFreezes) } : {}),
     repository: { identity: identity(remote.url, config, ctx.root), remote: remote.name, url: remote.url, provider: config },
@@ -300,7 +327,7 @@ function reusableOperation(ctx, operation, graphId) {
   const source = state.readJson(state.journalFile(ctx, operation));
   requireValue(source.id === operation && source.plan.common === ctx.common &&
     source.plan.graph?.id === graphId, "Reuse source belongs to another repository or graph.");
-  requireValue(["done", "aborted"].includes(source.status) && !source.pendingChange,
+  requireValue(["done", "aborted"].includes(source.status) && !source.pendingChange && !source.pendingHistoryMerge,
     "Reuse requires a completed or explicitly aborted operation without a pending change.");
   requireValue(!source.worktreeReusedBy,
     `Operation worktree was transferred to ${source.worktreeReusedBy}; select its latest owner.`);
@@ -333,18 +360,33 @@ function executionFingerprint(cwd) {
     const hooks = [];
     if (fs.existsSync(directory)) {
       if (!fs.lstatSync(directory).isDirectory()) return null;
-      for (const name of fs.readdirSync(directory).sort()) {
-        const file = path.join(directory, name);
-        const stat = fs.lstatSync(file);
-        if (!stat.isFile()) return null;
-        hooks.push([name, stat.mode & 0o7777, digest(fs.readFileSync(file).toString("base64"))]);
-      }
+      let entries = 0;
+      let bytes = 0;
+      const visit = (parent, prefix = "") => {
+        for (const name of fs.readdirSync(parent).sort()) {
+          const file = path.join(parent, name);
+          const relative = prefix ? `${prefix}/${name}` : name;
+          const stat = fs.lstatSync(file);
+          if (++entries > 10000) throw new Error("Hook fingerprint entry limit exceeded.");
+          if (stat.isDirectory()) {
+            hooks.push([relative, stat.mode & 0o7777, "directory"]);
+            visit(file, relative);
+          } else if (stat.isFile()) {
+            bytes += stat.size;
+            if (bytes > 16 * 1024 * 1024) throw new Error("Hook fingerprint byte limit exceeded.");
+            hooks.push([relative, stat.mode & 0o7777, digest(fs.readFileSync(file).toString("base64"))]);
+          } else {
+            throw new Error("Unsupported hook fingerprint input.");
+          }
+        }
+      };
+      visit(directory);
     }
     const authoring = Object.fromEntries(["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
       "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
       "GIT_COMMITTER_DATE"].map((key) => [key, process.env[key] ?? null]));
     // Persist only an opaque fingerprint, never configuration or identity values.
-    const implementation = ["operations.mjs", "changes.mjs", "git.mjs", "composition.mjs"]
+    const implementation = ["operations.mjs", "changes.mjs", "git.mjs", "composition.mjs", "append-only.mjs"]
       .map((name) => [name, digest(fs.readFileSync(path.join(import.meta.dirname, name)).toString("base64"))]);
     return digest({ config, hooks, authoring, implementation, node: process.version,
       git: git.out(cwd, ["--version"]) });
@@ -480,7 +522,12 @@ function validatePublicationNodes(graph, nodes, facts, target) {
 }
 
 export function createPlan(ctx, action, options = {}) {
+  requireValue(options.detachHosted === undefined || action === "remove-retired",
+    "Use hosted detachment only with remove-retired.");
+  const graphId = options.graph ?? options.spec?.id;
+  if (graphId) requireAppendOnlyAction(state.load(ctx, graphId, true), action);
   const { approval, ...plan } = preparePlan(ctx, action, options);
+  requireAppendOnlyAction(plan.graph, action);
   const id = plan.graph?.id ?? plan.graphId;
   if (id) {
     const previous = state.load(ctx, id, true);
@@ -507,11 +554,27 @@ export function createPlan(ctx, action, options = {}) {
 
 function preparePlan(ctx, action, options = {}) {
   requireValue(ACTIONS.has(action), `Unknown action: ${action}`);
+  requireValue(options.historyPolicy === undefined ||
+    (action === "sync" && options.historyPolicy === "append-only"),
+  "History policy can only be enabled by plan sync --history-policy append-only.");
+  requireValue(options.acceptObservedMetadata === undefined ||
+    (action === "reconcile" && typeof options.acceptObservedMetadata === "boolean"),
+  "Observed metadata acceptance is supported only by plan reconcile.");
+  requireValue(options.extendBy === undefined || action === "extend-freshness",
+    "Extension duration is supported only by plan extend-freshness.");
+  if (action === "extend-freshness") {
+    requireValue(Object.entries(options).every(([key, value]) => value === undefined ||
+      ["operation", "graph", "extendBy"].includes(key)),
+    "Freshness extension accepts only operation, optional graph, and extend-by; no source or recovery options.");
+    return createFreshnessPlan(ctx, options, verifyFreshnessInputs);
+  }
   requireValue(options.deferValidation === undefined ||
     (DEFER_VALIDATION.has(action) && typeof options.deferValidation === "boolean"),
   "Validation deferral is supported only for allocation, sync, and publish plans and must be boolean.");
   requireValue(options.validationEnvironment === undefined || action === "validate",
     "Validation environments are supported only for standalone validate plans.");
+  for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(options[key] === undefined ||
+    (action === "validate" && options[key] === true), "Validation preparation flags support only plan validate.");
   requireValue(options.selector === undefined || (["publish", "validate"].includes(action) &&
     options.publishNodes === undefined && options.node === undefined && options.spec === undefined),
   "Selectors support only publish or validate; do not combine with --nodes, --node, or --spec.");
@@ -527,6 +590,8 @@ function preparePlan(ctx, action, options = {}) {
     (action === "adopt" && typeof options.landingsOnly === "boolean"),
   "Landing-only mode is supported only for adopt and must be boolean.");
   const localOnly = options.localOnly === true;
+  requireValue(options.spec?.sourceRepairs === undefined || (action === "sync" && localOnly),
+    "Source repairs require local-only sync.");
   if (action === "publication-policy") return createPolicyPlan(ctx, options);
   if (action === "review-freeze") return createFreezePlan(ctx, options, validationIO(ctx));
   requireValue(options.reuseWorktree === undefined || ["add", "fold", "sync", "publish", "retarget"].includes(action),
@@ -639,11 +704,14 @@ function preparePlan(ctx, action, options = {}) {
   if (action === "sync" && options.spec !== undefined) {
     const spec = options.spec;
     requireValue(spec?.id === graph.id && Object.keys(spec).every((key) =>
-      ["id", "validations"].includes(key)) && spec.validations &&
+      ["id", "validations", "sourceRepairs"].includes(key)) &&
+      (spec.validations !== undefined || spec.sourceRepairs !== undefined),
+    "Sync spec requires this graph's id and validations and/or local-only sourceRepairs.");
+    requireValue(spec.validations === undefined || (spec.validations &&
       typeof spec.validations === "object" && !Array.isArray(spec.validations) &&
-      Object.keys(spec.validations).length > 0,
-    "Sync validation spec requires only this graph's id and a nonempty validations map.");
-    for (const [id, checks] of Object.entries(spec.validations)) {
+      Object.keys(spec.validations).length > 0),
+    "Sync validation spec requires a nonempty validations map.");
+    for (const [id, checks] of Object.entries(spec.validations ?? {})) {
       const node = nodeById(graph, id);
       requireValue(!node.landing && !node.retired, `Sync validation requires an active unlanded node: ${id}`);
       requireValue(Array.isArray(checks) && checks.length > 0 && checks.every((check) =>
@@ -659,6 +727,10 @@ function preparePlan(ctx, action, options = {}) {
       node.validationReason = null;
     }
   }
+  if (options.historyPolicy) graph.historyPolicy = options.historyPolicy;
+  validateGraph(graph);
+  const sourceRepairs = action === "sync" && options.spec?.sourceRepairs !== undefined
+    ? planSourceRepairs(ctx, graph, options.spec.sourceRepairs, localOnly) : null;
   const provider = getProvider(ctx, graph);
   const facts = observe(ctx, graph, provider, options.selector !== undefined);
   let selection;
@@ -795,6 +867,7 @@ function preparePlan(ctx, action, options = {}) {
     ...(selection ? { selection } : {}),
     facts, target, source, node: options.node ?? null, strategy,
     ...(absorption ? { absorption } : {}),
+    ...(sourceRepairs ? { sourceRepairs } : {}),
     ...(fetched ? { fetchObservation: fetched } : {}),
     freshness: freshnessReport(ctx, graph, facts),
     description: action === "describe" ? options.body : null,
@@ -807,6 +880,10 @@ function preparePlan(ctx, action, options = {}) {
     ].filter((r) => typeof r === "string" && !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(r))
       .map((r) => [r, git.commitId(ctx.root, r)])),
     effects: [
+      ...(graph.historyPolicy === "append-only" ? [
+        "Preserve existing product and helper tips as ancestors. Independently reconstruct approved trees, synchronize those trees through normal hooked commits, then join identical-tree histories through normal merge commits; never select an ours/theirs strategy.",
+        "Enforce fast-forward ancestry before every product/helper ref write in addition to exact leases. Persist this history policy for publication. An uncertain history-merge outcome requires inspection and explicit abort/replan; never rerun it implicitly.",
+      ] : []),
       ...(options.deferValidation === true ? [
         "Explicitly defer automated validation for every active unlanded node, retaining all configured commands and no-check reasons. Clear existing validation and readiness receipts, including unselected nodes; publication is validation pending, not review-ready.",
         "Run hooks, ownership and worktree checks, full-tree composition, leases, freshness and provider checks normally. Validate the exact resulting heads later through a separately approved plan validate; do not extend freshness or authorize merging.",
@@ -819,6 +896,9 @@ function preparePlan(ctx, action, options = {}) {
       ...(!FORWARD_TARGET.has(action) && permitsForwardTarget(ctx, { action, graph, target, selection })
         ? [`Permit forward-only movement of ${graph.target} until ${new Date(graph.integration.verifiedAt + MAIN_FRESHNESS_MS).toISOString()}; retain the approved authored snapshot and local target ref. Merge never uses this grace.`] : []),
       ...(options.commitTrailers ? [`Append these exact trailers to reconstruction commit messages, not PR titles:\n${options.commitTrailers.join("\n")}`] : []),
+      ...(sourceRepairs ? [{ sourceRepairs },
+        "Reconstruct and retain the original combined tree, apply only the pinned source repairs through normal hooks, then verify the entire amended graph against that corrected tree. Preserve identities, edges and other owners; no hosted or backup writes.",
+      ] : []),
       ...(reuseWorktree ? [
         `Transfer ownership of clean detached worktree ${reuseWorktree.path} at ${reuseWorktree.head} from stopped operation ${reuseWorktree.operation}; retain its path and hook tooling without creating a new worktree.`,
         "Record the transfer in both operation journals. The previous owner can no longer reuse or clean this worktree; all freshness, hooks, cleanliness checks, and validation remain required.",
@@ -891,6 +971,44 @@ function preparePlan(ctx, action, options = {}) {
   return seal(plan);
 }
 
+function planSourceRepairs(ctx, graph, repairs, localOnly) {
+  requireValue(localOnly && Array.isArray(repairs) && repairs.length > 0,
+    "Source repairs require local-only sync and a nonempty sourceRepairs array.");
+  const owners = new Set();
+  return repairs.map((repair) => {
+    requireValue(repair && Object.keys(repair).every((key) =>
+      ["node", "reason", "base", "patch"].includes(key)) &&
+      typeof repair.reason === "string" && repair.reason.trim() &&
+      typeof repair.patch === "string" && repair.patch.trim(),
+    "Source repairs require an owner, exact recorded head base, nonempty patch and reason.");
+    const node = nodeById(graph, repair.node);
+    requireValue(!node.landing && !node.retired && node.head && node.base,
+      `Source repair requires an active realized unlanded owner: ${repair.node}`);
+    requireValue(!owners.has(node.id), `Duplicate source repair owner: ${node.id}`);
+    requireValue(repair.base === node.head,
+      `Source repair base must equal the recorded owner head: ${node.id}`);
+    owners.add(node.id);
+    const change = normalizeChange(ctx.root, { base: repair.base, patch: repair.patch });
+    const patch = git.withObjectView(ctx, (run) => {
+      for (const [args, input] of [
+        [["read-tree", node.head]],
+        [["apply", "--cached", "--whitespace=nowarn", "-"], change.patch],
+      ]) {
+        const result = run(args, input);
+        requireValue(result.status === 0, `Cannot apply source repair for ${node.id}: ${result.stderr}`);
+      }
+      const result = run(["diff", "--cached", "--binary", "--full-index", "--no-ext-diff",
+        "--no-textconv", "--no-renames", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", node.base]);
+      requireValue(result.status === 0, result.stderr);
+      return result.stdout;
+    });
+    node.change = normalizeChange(ctx.root, { base: node.base, patch });
+    node.validation = null;
+    node.ready = false;
+    return { node: node.id, reason: repair.reason, change };
+  });
+}
+
 function seal(plan) {
   return { ...plan, approval: digest(plan) };
 }
@@ -943,7 +1061,7 @@ function localCurrent(ctx, plan) {
 
 function forwardTarget(ctx, graph, journal, before, actual) {
   requireValue(before && actual, "Integration branch disappeared during observation.");
-  if (!getProvider(ctx, graph).mergeBase) fetchRemote(ctx, graph, journal);
+  if (!ctx.freshnessInspection && !getProvider(ctx, graph).mergeBase) fetchRemote(ctx, graph, journal);
   requireValue(ancestor(ctx, graph, before, actual),
     "Integration history was rewound or rewritten during observation; stop and replan.");
 }
@@ -1056,10 +1174,43 @@ function applyOwned(ctx, journal, cwd, change, title, onApplied) {
   return sha;
 }
 
+function ownedHistoryJoin(ctx, journal, cwd, other, title) {
+  const before = git.commitId(cwd, "HEAD");
+  if (git.ancestor(cwd, other, before)) return before;
+  const message = journal.plan.commitTrailers?.length
+    ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title;
+  const recipe = { kind: "history-join", before, other, tree: git.tree(cwd, before),
+    message, execution: executionFingerprint(cwd) };
+  const key = digest(recipe);
+  const cached = recipe.execution ? journal.historyMerges?.[key] : null;
+  if (cached) {
+    verifyHistoryReceipt(cwd, key, cached);
+    requireValue(git.refId(ctx.root, `refs/pr-graph/${journal.id}/history-merges/${key}`) === cached.head,
+      "History merge lost its operation pin.");
+    git.checkoutClean(cwd, cached.head);
+    return cached.head;
+  }
+  requireValue(!journal.pendingHistoryMerge, "History merge outcome is uncertain; inspect and abort/replan.");
+  journal.pendingHistoryMerge = { key, recipe, worktree: cwd };
+  saveJournal(ctx, journal);
+  return step(`Joining append-only ancestry: ${title}`, () => {
+    const head = joinHistory(cwd, other, message);
+    const receipt = { recipe, head, message: git.out(cwd, ["show", "-s", "--format=%B", head]) };
+    verifyHistoryReceipt(cwd, key, receipt);
+    git.pin(ctx.root, journal.id, `history-merges/${key}`, head);
+    journal.historyMerges ??= {};
+    journal.historyMerges[key] = receipt;
+    journal.pendingHistoryMerge = null;
+    saveJournal(ctx, journal);
+    return head;
+  });
+}
+
 function ownedApply(ctx, journal) {
   let lastExecution;
   const apply = (cwd, change, title) => applyOwned(ctx, journal, cwd, change, title,
     (recipe) => { lastExecution = recipe?.execution; });
+  apply.history = (cwd, other, title) => ownedHistoryJoin(ctx, journal, cwd, other, title);
   if (ctx.compositionPrefixes === false) return apply;
   apply.composition = compositionCache(journal, {
     fingerprint: executionFingerprint,
@@ -1121,6 +1272,9 @@ function writeLocal(ctx, graph, plan, journal) {
     if (node.baseBranch !== graph.target) values.set(node.baseBranch, node.base);
   }
   for (const [branch, sha] of values) {
+    requireFastForward(ctx.root, graph, branch, journal.local[branch] ?? plan.facts.local[branch], sha);
+  }
+  for (const [branch, sha] of values) {
     const node = graph.nodes.find((n) => n.branch === branch || n.baseBranch === branch);
     step(`Updating local branch ${branch}`, () => {
       git.writeBranch(ctx.root, branch, sha, journal.local[branch] ?? plan.facts.local[branch] ?? null);
@@ -1135,6 +1289,9 @@ function push(ctx, graph, entries, plan, journal) {
   requireValue(graph.repository.remote, "Publishing requires a remote.");
   const pending = entries.filter(([branch, sha]) => (journal.remote[branch] ?? plan.facts.remote[branch] ?? null) !== sha);
   if (!pending.length) return;
+  for (const [branch, sha] of pending) {
+    requireFastForward(ctx.root, graph, branch, journal.remote[branch] ?? plan.facts.remote[branch], sha);
+  }
   checkOutbound(ctx, plan, graph);
   assertOutbound(ctx, effectivePolicy(ctx, graph.id, graph), pending.map(([branch, sha]) => ({
     route: `ref:${branch}`, roots: [sha], nodes: [], metadata: [branch],
@@ -1455,9 +1612,24 @@ function graphPins(ctx, graph) {
 
 export function applyPlan(ctx, plan, approval, yes) {
   verifyApproval(plan, approval, yes);
+  requireAppendOnlyAction(plan.graph, plan.action);
+  const policyGraphId = plan.graph?.id ?? plan.graphId;
+  if (policyGraphId) {
+    const current = state.load(ctx, policyGraphId, true);
+    requireAppendOnlyAction(current, plan.action);
+    requireValue(current?.historyPolicy !== "append-only" || !plan.graph ||
+      plan.graph.historyPolicy === "append-only", "Append-only history policy cannot be removed.");
+  }
+  requireValue(plan.extendByMs === undefined || plan.action === "extend-freshness",
+    "Freshness extensions require their own approved extend-freshness action.");
+  requireValue(plan.sourceRepairs === undefined || (plan.action === "sync" && plan.localOnly === true &&
+    Array.isArray(plan.sourceRepairs) && plan.sourceRepairs.length > 0),
+  "Approved source repairs require local-only sync.");
   requireValue(plan.deferValidation === undefined ||
     (DEFER_VALIDATION.has(plan.action) && plan.deferValidation === true),
   "Invalid approved validation deferral.");
+  for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(plan[key] === undefined ||
+    (plan.action === "validate" && plan[key] === true), "Invalid approved validation preparation flag.");
   if (plan.selection) {
     requireValue(plan.action === "publish" && plan.selection.evidence?.graph === plan.previousDigest &&
       plan.selection.evidence?.facts === digest(plan.facts) &&
@@ -1513,9 +1685,14 @@ export function applyPlan(ctx, plan, approval, yes) {
         assertOutbound(ctx, effectivePolicy(ctx, policyGraph, plan.graph), expectedScope);
       }
     }
+    if (plan.action === "extend-freshness") return applyFreshnessPlan(ctx, plan, verifyFreshnessInputs);
     if (plan.action === "publication-policy") return applyPolicyPlan(ctx, plan);
     if (plan.action === "review-freeze") return applyFreezePlan(ctx, plan, validationIO(ctx));
-    if (plan.action === "validate") return applyValidationPlan(ctx, plan, validationIO(ctx));
+    if (plan.action === "validate") {
+      const journal = state.readJson(state.journalFile(ctx, plan.approval), true);
+      const validationContext = { ...ctx, operationFreshness: journal ? operationFreshness(ctx, journal) : null };
+      return applyValidationPlan(validationContext, plan, validationIO(validationContext));
+    }
     if (["export-history", "import-history"].includes(plan.action)) return applyHistoryTransferPlan(ctx, plan);
     if (plan.action === "import-graph") return step("Importing approved local DAG snapshot", () => applyImportPlan(ctx, plan));
     if (plan.action === "adopt") return step("Recovering approved external graph identities", () => applyAdoptionPlan(ctx, plan));
@@ -1544,10 +1721,13 @@ export function applyPlan(ctx, plan, approval, yes) {
     if (journal?.status === "done") {
       requireValue(state.load(ctx, plan.graph.id).lastOperation === journal.id, "Completed operation is no longer current.");
       const graph = state.load(ctx, plan.graph.id);
+      const extension = operationFreshness(ctx, journal);
       return { graph, operation: journal.id, alreadyDone: true,
+        ...(extension ? { freshnessExtension: extension } : {}),
         freshness: freshnessReport(ctx, graph, observe(ctx, graph, getProvider(ctx, graph))) };
     }
     requireValue(!journal || !["aborted", "superseded"].includes(journal.status), "Operation was aborted or superseded.");
+    ctx = { ...ctx, operationFreshness: journal ? operationFreshness(ctx, journal) : null };
     const other = state.journals(ctx, ({ id, status }) => ({ id, status }))
       .filter((j) => j.id !== plan.approval && j.status === "running");
     requireValue(!other.length, `Interrupted operation ${other[0]?.id} must be continued or explicitly aborted first.`);
@@ -1564,10 +1744,13 @@ export function applyPlan(ctx, plan, approval, yes) {
       const configured = git.remoteConfig(ctx.root, graph.repository.remote);
       requireValue(configured.url === graph.repository.url, "Remote URL changed after planning.");
       const facts = verifyFacts(ctx, plan, provider, journal);
+      requireValue(!journal.pendingHistoryMerge,
+        "A previous history merge has an uncertain outcome; inspect its worktree and explicitly abort/replan, never retry it.");
       requireValue(!journal.pendingChange || journal.commits[journal.pendingChange.key],
         `Operation has a pending change in ${journal.pendingChange?.worktree}; inspect it and approve resolve, or abort.`);
       for (const sha of [...new Set([
         ...Object.values(plan.facts.local), ...graph.nodes.flatMap((n) => [n.change.base, n.change.head]),
+        ...(plan.sourceRepairs ?? []).flatMap((repair) => [repair.change.base, repair.change.head]),
         ...(plan.absorption ? [plan.absorption.followUp.base, plan.absorption.followUp.head, plan.source.head] : []),
       ].filter(Boolean))]) git.pin(ctx.root, journal.id, `original/${sha}`, sha);
       fetchRemote(ctx, graph, journal);
@@ -1600,8 +1783,18 @@ export function applyPlan(ctx, plan, approval, yes) {
         graph.combined = verifyComposition(cwd, graph, target, null, apply);
       }
       if (SHAPE.has(plan.action) || ["sync", "publish", "retarget"].includes(plan.action)) {
-        if (["deps", "split-node", "fold", "retarget", "absorb"].includes(plan.action)) {
+        if (plan.sourceRepairs || ["deps", "split-node", "fold", "retarget", "absorb"].includes(plan.action)) {
           journal.beforeCombined ??= verifyComposition(cwd, previous, target, null, apply);
+          if (plan.sourceRepairs) git.pin(ctx.root, journal.id, "beforeCombined", journal.beforeCombined);
+          saveJournal(ctx, journal);
+        }
+        if (plan.sourceRepairs && !journal.repairedCombined) {
+          git.checkoutClean(cwd, journal.beforeCombined);
+          for (const repair of plan.sourceRepairs) {
+            apply(cwd, repair.change, `Repair source for ${repair.node}: ${repair.reason}`);
+          }
+          journal.repairedCombined = git.commitId(cwd, "HEAD");
+          git.pin(ctx.root, journal.id, "repairedCombined", journal.repairedCombined);
           saveJournal(ctx, journal);
         }
         if (plan.action === "absorb") {
@@ -1613,11 +1806,19 @@ export function applyPlan(ctx, plan, approval, yes) {
           git.pin(ctx.root, journal.id, `nodes/${node.id}`, node.head);
         }, apply);
         graph.combined = verifyComposition(cwd, graph, target,
-          plan.action === "absorb" ? plan.source.head : journal.beforeCombined ?? plan.source?.head, apply);
+          plan.action === "absorb" ? plan.source.head : journal.repairedCombined ?? journal.beforeCombined ?? plan.source?.head, apply);
         if (plan.source) requireValue(git.tree(cwd, graph.combined) === git.tree(cwd, plan.source.head),
           "Graph is not lossless: reconstructed tree differs from the approved source.");
         graph.targetSha = target;
         assertFreezes(previous, graph);
+        if (plan.sourceRepairs) {
+          for (const node of graph.nodes.filter((n) => !n.landing && !n.retired)) {
+            const validated = journal.validated?.[node.id];
+            node.validation = validated?.head === node.head && validated.commands === digest(node.validations)
+              ? validated : null;
+            node.ready = false;
+          }
+        }
         validateNodes(ctx, graph, journal, cwd);
         if (plan.publishNodes) {
           for (const node of graph.nodes.filter((n) => !plan.publishNodes.includes(n.id))) {
@@ -1731,6 +1932,7 @@ export function applyPlan(ctx, plan, approval, yes) {
         saveJournal(ctx, journal);
       });
       return { graph, operation: journal.id, freshness,
+        ...(ctx.operationFreshness ? { freshnessExtension: ctx.operationFreshness } : {}),
         eligible: graph.nodes.filter((n) => eligible(graph, n)).map((n) => n.id),
         worktree: cwd, cleanup: "Retained; cleanup requires its own approved plan." };
     } catch (error) {
@@ -1820,6 +2022,32 @@ function retainedPublication(ctx, journal, graph) {
   return current;
 }
 
+function reconciledPublication(ctx, journal, graph, observedPrs) {
+  requireValue(["publish", "sync", "retarget"].includes(journal.plan.action) &&
+    journal.outboundScope && !journal.plan.selection,
+  "Observed metadata acceptance requires an interrupted full publication with a pinned outbound scope.");
+  const candidate = structuredClone(graph);
+  requireValue(candidate.target === journal.plan.graph.target &&
+    candidate.helperBranchPrefix === journal.plan.graph.helperBranchPrefix,
+  "Observed metadata acceptance cannot change integration or helper branches.");
+  for (const node of candidate.nodes) {
+    const approved = journal.plan.graph.nodes.find((item) => item.id === node.id);
+    requireValue(approved && node.branch === approved.branch &&
+      digest(node.dependencies) === digest(approved.dependencies) &&
+      node.title === approved.title && node.description === approved.description,
+      `Authored metadata changed for ${node.id}; observed PR text cannot authorize local edits.`);
+    if (observedPrs[node.id]) node.pr = observedPrs[node.id];
+  }
+  const scope = outboundScope(journal.plan, candidate);
+  const sourceIdentities = (scopes) => scopes.filter((item) => /^(?:product|helper):/.test(item.route))
+    .map(({ metadata, ...identity }) => identity.route.startsWith("helper:") ? { ...identity, metadata } : identity);
+  requireValue(digest(sourceIdentities(scope)) === digest(sourceIdentities(journal.outboundScope)),
+    "Observed metadata acceptance cannot change published source identities or dependencies.");
+  checkOutbound(ctx, journal.plan, candidate);
+  return { outboundScope: scope, outboundPrs: Object.fromEntries(candidate.nodes.map((node) =>
+    [node.id, node.pr ? { url: node.pr.url, body: node.pr.body } : null])) };
+}
+
 function recoveryPlan(ctx, action, options) {
   requireValue(!options.retainPublishedRefs || action === "abort", "--retain-published-refs is only valid for abort.");
   const journal = state.readJson(state.journalFile(ctx, options.operation));
@@ -1831,6 +2059,7 @@ function recoveryPlan(ctx, action, options) {
   const cwd = worktreePath(ctx, journal);
   if (action === "reconcile") {
     requireValue(journal.status === "running", "Only running operations can be reconciled.");
+    ctx = { ...ctx, operationFreshness: operationFreshness(ctx, journal) };
     const candidate = journal.candidate ?? journal.plan.graph;
     const provider = getProvider(ctx, candidate);
     const current = observe(ctx, candidate, provider, Boolean(journal.plan.selection));
@@ -1841,11 +2070,15 @@ function recoveryPlan(ctx, action, options) {
         if (found) discovered[node.id] = found;
       }
     }
+    const publicationReconciliation = options.acceptObservedMetadata
+      ? reconciledPublication(ctx, journal, candidate, { ...current.prs, ...discovered }) : null;
     return seal({ version: VERSION, action, repository: ctx.root, common: ctx.common,
       operation: journal.id, journalDigest: digest(journal), current, discovered,
+      ...(publicationReconciliation ? { publicationReconciliation } : {}),
       freshness: freshnessReport(ctx, candidate, current),
       ...(permitsForwardTarget(ctx, journal.plan) ? { forwardTarget: candidate.target } : {}),
       effects: ["Accept only observable effects consistent with the original approved candidate; preserve newly observed human PR text. No content or dependency changes are authorized.",
+        ...(publicationReconciliation ? ["Explicitly approve the complete observed hosted metadata in publicationReconciliation and repin only that metadata for continuation; preserve source roots, node ownership, dependencies, publication policy and the original plan."] : []),
         ...(permitsForwardTarget(ctx, journal.plan) ? [
           "Allow subsequent remote integration fast-forwards only; keep the approved local observation fixed and require it to remain on the remote integration history.",
           "An integration-target PR's preview base may advance only with that history and preserve its authored merge base; all other PR facts remain exact.",
@@ -1945,6 +2178,7 @@ function applyRecovery(ctx, plan) {
   }
   const cwd = worktreePath(ctx, journal);
   if (plan.action === "reconcile") {
+    ctx = { ...ctx, operationFreshness: operationFreshness(ctx, journal) };
     const candidate = structuredClone(journal.candidate ?? journal.plan.graph);
     const provider = getProvider(ctx, candidate);
     const current = observe(ctx, candidate, provider, Boolean(journal.plan.selection));
@@ -1959,7 +2193,11 @@ function applyRecovery(ctx, plan) {
       }
     }
     requireValue(digest(comparison) === digest(plan.current), "Observed state changed after reconciliation approval.");
-    const observedPrs = { ...current.prs, ...plan.discovered };
+    const discovered = plan.publicationReconciliation ? Object.fromEntries(Object.entries(plan.discovered)
+      .map(([id, pr]) => [id, provider.get(pr.id)])) : plan.discovered;
+    requireValue(!plan.publicationReconciliation || digest(discovered) === digest(plan.discovered),
+      "Discovered PR metadata changed after reconciliation approval.");
+    const observedPrs = { ...current.prs, ...discovered };
     if (journal.plan.selection) {
       for (const id of Object.keys(journal.plan.facts.prs)) {
         requireValue(observedPrs[id], `Selection PR ${id} disappeared; create a fresh plan.`);
@@ -2005,7 +2243,8 @@ function applyRecovery(ctx, plan) {
       }
     }
     for (const [id, actual] of Object.entries(observedPrs)) {
-      const node = nodeById(candidate, id);
+      const node = candidate.nodes.find((item) => item.id === id);
+      requireValue(node, `Unknown graph node: ${id}`);
       const baseline = journal.prs[id] ?? journal.plan.facts.prs[id];
       if (journal.plan.selection && digest(baseline ?? null) !== digest(actual)) {
         requireValue(journal.plan.publishNodes.includes(id),
@@ -2038,6 +2277,13 @@ function applyRecovery(ctx, plan) {
       }
       journal.prs[id] = actual;
       node.pr = actual;
+    }
+    if (plan.publicationReconciliation) {
+      const publication = reconciledPublication(ctx, journal, candidate, observedPrs);
+      requireValue(digest(publication) === digest(plan.publicationReconciliation),
+        "Observed publication metadata changed after its separate reconciliation approval.");
+      journal.outboundScope = publication.outboundScope;
+      journal.outboundPrs = publication.outboundPrs;
     }
     journal.candidate = candidate;
     journal.error = null;
@@ -2174,23 +2420,28 @@ export function inspect(ctx, id, { offline = false } = {}) {
 }
 
 function operationDiagnostics(ctx, id, offline = false) {
-  return state.journals(ctx, (j) => j.plan.graph?.id === id ? ({
-    id: j.id, status: j.status, error: j.error, pending: j.pendingChange,
-    ...(j.plan.action === "validate" ? {
-      worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
-        j.validationResults.filter((r) => r.worktree).map((r) => r.worktree),
-      validationResults: j.validationResults, pendingValidation: j.pendingValidation ?? null,
-      ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
-      pendingValidationWorktree: j.pendingValidationWorktree ?? null,
-    } : { worktree: worktreePath(ctx, j) }),
-    ...(j.reconstruction ? { reconstruction: j.reconstruction } : {}),
-    ...(j.resolutionReceipts ? { resolutionReceipts: j.resolutionReceipts.length } : {}),
-    ...(j.worktreeReusedBy ? { worktreeReusedBy: j.worktreeReusedBy } : {}),
-    ...(!offline && j.status === "running" ? {
-      freshness: freshnessReport(ctx, j.candidate ?? j.plan.graph,
-        observe(ctx, j.candidate ?? j.plan.graph, getProvider(ctx, j.candidate ?? j.plan.graph))),
-    } : {}),
-  }) : null).filter(Boolean);
+  const journals = state.journals(ctx);
+  return journals.filter((j) => j.plan.graph?.id === id).map((j) => {
+    const extension = offline ? null : operationFreshness(ctx, j, journals);
+    return {
+      id: j.id, status: j.status, error: j.error, pending: j.pendingChange,
+      ...(extension ? { freshnessExtension: extension } : {}),
+      ...(j.plan.action === "validate" ? {
+        worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
+          j.validationResults.filter((r) => r.worktree).map((r) => r.worktree),
+        validationResults: j.validationResults, pendingValidation: j.pendingValidation ?? null,
+        ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
+        pendingValidationWorktree: j.pendingValidationWorktree ?? null,
+      } : { worktree: worktreePath(ctx, j) }),
+      ...(j.reconstruction ? { reconstruction: j.reconstruction } : {}),
+      ...(j.resolutionReceipts ? { resolutionReceipts: j.resolutionReceipts.length } : {}),
+      ...(j.worktreeReusedBy ? { worktreeReusedBy: j.worktreeReusedBy } : {}),
+      ...(!offline && j.status === "running" ? {
+        freshness: freshnessReport({ ...ctx, operationFreshness: extension }, j.candidate ?? j.plan.graph,
+          observe(ctx, j.candidate ?? j.plan.graph, getProvider(ctx, j.candidate ?? j.plan.graph))),
+      } : {}),
+    };
+  });
 }
 
 function assertDeadOwner(owner) {

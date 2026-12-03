@@ -5,8 +5,9 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fixture, git, cli } from "./fixtures.mjs";
 import { tree, context } from "../lib/git.mjs";
-import { load, lock, save } from "../lib/state.mjs";
-import { createPlan, applyPlan } from "../lib/operations.mjs";
+import { load, lock, save, journalFile, readJson } from "../lib/state.mjs";
+import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
+import { digest, MAIN_FRESHNESS_MS } from "../lib/graph.mjs";
 import { history, interdiff } from "../lib/history.mjs";
 
 test("skill approval modes never become helper flags or bypass exact approval", (t) => {
@@ -295,6 +296,338 @@ test("CLI pins the fetch-start observation in the approved plan rather than rere
   const applied = cli(f.root, "apply", "--plan", planPath, "--yes", "--approve", plan.approval);
   assert.equal(applied.status, 0, applied.stderr);
   assert.equal(JSON.parse(applied.stdout).graph.nodes[0].integration.verifiedAt, startedAt);
+});
+
+function interruptedFreshness(t, { target = "main", fetchEvidence = true,
+  startedAt = Date.UTC(2026, 9, 21), directEvidence = true } = {}) {
+  const f = fixture({ remote: true, names: ["a"] });
+  t.after(() => f.dispose());
+  let clock = startedAt + 1000;
+  f.ctx.now = () => clock;
+  if (target !== "trunk") {
+    git(f.root, "branch", target, f.base);
+    git(f.root, "push", "-q", "upstream", target);
+  }
+  f.spec.target = target;
+  const fetchObservation = fetchEvidence ? { target, sha: f.base, startedAt } : undefined;
+  const graph = f.apply("split", { spec: f.spec, fetchObservation }).graph;
+  const allow = path.join(f.dir, "allow-validation");
+  const log = path.join(f.dir, "validation.log");
+  const sync = createPlan(f.ctx, "sync", { graph: graph.id, localOnly: true,
+    ...(directEvidence ? { fetchObservation } : {}),
+    spec: { id: graph.id, validations: { a: [{ command: process.execPath, args: ["-e",
+      `const fs=require('node:fs'); fs.appendFileSync(${JSON.stringify(log)}, 'check\\n'); if (!fs.existsSync(${JSON.stringify(allow)})) process.exit(7);`] }] } } });
+  assert.throws(() => applyPlan(f.ctx, sync, sync.approval, true), /Validation failed/);
+  const advanced = git(f.root, "commit-tree", `${f.base}^{tree}`, "-p", f.base, "-m", "Target advanced");
+  git(f.root, "push", "-q", "upstream", `${advanced}:refs/heads/${target}`);
+  clock = startedAt + MAIN_FRESHNESS_MS + 1800000;
+  return { ...f, graph, sync, startedAt, allow, log, advanced,
+    setClock(value) { clock = value; },
+    extend(extendBy = "1h", options = {}) {
+      return createPlan(f.ctx, "extend-freshness", { operation: sync.approval, extendBy, ...options });
+    } };
+}
+
+for (const target of ["main", "master"]) {
+  test(`${target} explicit extension resumes retained local-only sync without changing its plan, clock or graph default`, (t) => {
+    const f = interruptedFreshness(t, { target, directEvidence: false });
+    const originalPlan = structuredClone(f.sync);
+    const originalFile = journalFile(f.ctx, f.sync.approval);
+    const original = fs.readFileSync(originalFile, "utf8");
+    const retained = readJson(originalFile);
+    assert.ok(Object.keys(retained.commits).length > 0);
+    const refs = git(f.root, "for-each-ref", "--format=%(refname) %(objectname)");
+    const extension = f.extend();
+    assert.equal(extension.oldExpiresAt, f.startedAt + MAIN_FRESHNESS_MS);
+    assert.equal(extension.newExpiresAt, extension.oldExpiresAt + 3600000);
+    assert.equal(extension.basis.integration.verifiedAt, f.startedAt);
+    assert.notEqual(extension.basis.fetchProof.operation, f.sync.approval);
+    assert.throws(() => applyPlan(f.ctx, extension, f.sync.approval, true), /approval/);
+    const done = applyPlan(f.ctx, extension, extension.approval, true);
+    assert.equal(fs.readFileSync(originalFile, "utf8"), original);
+    assert.deepEqual(load(f.ctx, f.graph.id), f.graph);
+    assert.equal(git(f.root, "for-each-ref", "--format=%(refname) %(objectname)"), refs);
+    assert.equal(done.freshnessExtension.effectiveExpiresAt, extension.newExpiresAt);
+    assert.equal(applyPlan(f.ctx, extension, extension.approval, true).alreadyDone, true);
+    const status = inspect(f.ctx, f.graph.id);
+    assert.equal(status.freshness.a.integration.status, "stale");
+    assert.equal(status.freshness.a.integration.effectiveExpiresAt, undefined);
+    const pending = status.operations.find((o) => o.id === f.sync.approval);
+    assert.equal(pending.freshness.a.integration.status, "grace");
+    assert.equal(pending.freshness.a.integration.expiresAt, extension.oldExpiresAt);
+    assert.equal(pending.freshness.a.integration.effectiveExpiresAt, extension.newExpiresAt);
+    assert.equal(pending.freshness.a.validation, "missing");
+    const stored = fs.readFileSync(originalFile, "utf8");
+    const providerFactory = f.ctx.providerFactory;
+    f.ctx.providerFactory = () => { throw new Error("Offline extension diagnostics must not observe hosting"); };
+    const offline = inspect(f.ctx, f.graph.id, { offline: true });
+    f.ctx.providerFactory = providerFactory;
+    assert.equal(offline.verification.freshness, "unverified");
+    assert.ok(offline.operations.some((operation) => operation.id === f.sync.approval));
+    assert.equal(fs.readFileSync(originalFile, "utf8"), stored);
+    fs.writeFileSync(f.allow, "approved fixture prerequisite");
+    const resumed = applyPlan(f.ctx, f.sync, f.sync.approval, true);
+    const journal = readJson(originalFile);
+    assert.deepEqual(journal.plan, originalPlan);
+    assert.equal(journal.worktree, retained.worktree);
+    assert.deepEqual(journal.commits, retained.commits);
+    assert.equal(resumed.graph.integration.verifiedAt, f.startedAt);
+    assert.equal(resumed.freshness.a.integration.status, "grace");
+    assert.equal(resumed.freshnessExtension.receipt, extension.approval);
+    assert.equal(fs.readFileSync(f.log, "utf8"), "check\ncheck\n");
+    assert.equal(inspect(f.ctx, f.graph.id).freshness.a.integration.status, "stale");
+    const alreadyDone = applyPlan(f.ctx, f.sync, f.sync.approval, true);
+    assert.equal(alreadyDone.alreadyDone, true);
+    assert.equal(alreadyDone.freshnessExtension.receipt, extension.approval);
+    assert.equal(alreadyDone.freshness.a.integration.effectiveExpiresAt, undefined);
+    const ready = createPlan(f.ctx, "ready", { graph: f.graph.id, node: "a" });
+    assert.equal(ready.freshness.a.integration.effectiveExpiresAt, undefined);
+    assert.throws(() => applyPlan(f.ctx, ready, ready.approval, true), /Sync onto/);
+    assert.throws(() => f.extend(), /current interrupted operation/);
+  });
+}
+
+test("reconciliation checks the original operation's approved extension without renewing or transferring its window", (t) => {
+  const f = interruptedFreshness(t);
+  const extension = f.extend();
+  applyPlan(f.ctx, extension, extension.approval, true);
+  const before = load(f.ctx, f.graph.id);
+  const plan = createPlan(f.ctx, "reconcile", { operation: f.sync.approval });
+  assert.equal(plan.forwardTarget, "main");
+  assert.equal(plan.freshness.a.integration.status, "grace");
+  assert.equal(plan.freshness.a.integration.effectiveExpiresAt, extension.newExpiresAt);
+  applyPlan(f.ctx, plan, plan.approval, true);
+  assert.deepEqual(load(f.ctx, f.graph.id), before);
+  assert.deepEqual(readJson(journalFile(f.ctx, f.sync.approval)).plan, f.sync);
+  fs.writeFileSync(f.allow, "approved fixture prerequisite");
+  const result = applyPlan(f.ctx, f.sync, f.sync.approval, true);
+  assert.equal(result.freshnessExtension.receipt, extension.approval);
+  assert.equal(result.graph.integration.verifiedAt, f.startedAt);
+});
+
+test("CLI extension needs its own exact approval and continue retains the original approval", (t) => {
+  const f = interruptedFreshness(t, { startedAt: Date.now() - MAIN_FRESHNESS_MS - 300000 });
+  const file = path.join(f.dir, "extension.json");
+  const planned = cli(f.root, "plan", "extend-freshness", "--operation", f.sync.approval,
+    "--extend-by", "1h", "--out", file, "--quiet");
+  assert.equal(planned.status, 0, planned.stderr);
+  const extension = JSON.parse(planned.stdout);
+  const refused = cli(f.root, "apply", "--plan", file, "--yes", "--approve", f.sync.approval, "--quiet");
+  assert.notEqual(refused.status, 0);
+  const applied = cli(f.root, "apply", "--plan", file, "--yes", "--approve", extension.approval, "--quiet");
+  assert.equal(applied.status, 0, applied.stderr);
+  const replayed = cli(f.root, "continue", "--operation", extension.approval, "--yes",
+    "--approve", extension.approval, "--quiet");
+  assert.equal(replayed.status, 0, replayed.stderr);
+  assert.equal(JSON.parse(replayed.stdout).alreadyDone, true);
+  assert.equal(JSON.parse(replayed.stdout).freshnessExtension.effectiveExpiresAt, extension.newExpiresAt);
+  for (const command of [["continue", "--operation", f.sync.approval], ["apply", "--plan", file],
+    ["status", "--graph", f.graph.id], ["plan", "sync", "--graph", f.graph.id]]) {
+    const invalid = cli(f.root, ...command, "--extend-by", "1h", "--quiet");
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /only with plan extend-freshness/);
+  }
+  fs.writeFileSync(f.allow, "approved fixture prerequisite");
+  const continued = cli(f.root, "continue", "--operation", f.sync.approval, "--yes",
+    "--approve", f.sync.approval, "--quiet");
+  assert.equal(continued.status, 0, continued.stderr);
+  assert.equal(JSON.parse(continued.stdout).graph.integration.verifiedAt, f.startedAt);
+});
+
+test("repeated extensions add to expiry, reject stale concurrent plans and enforce a cumulative cap", (t) => {
+  const f = interruptedFreshness(t);
+  const first = f.extend();
+  const concurrent = f.extend("45m");
+  assert.equal(f.extend().approval, first.approval);
+  lock(f.ctx, () => assert.throws(() => applyPlan(f.ctx, first, first.approval, true), /locked/));
+  applyPlan(f.ctx, first, first.approval, true);
+  assert.throws(() => applyPlan(f.ctx, concurrent, concurrent.approval, true), /outdated/);
+  const second = f.extend("1h");
+  assert.equal(second.priorReceipt, first.approval);
+  assert.equal(second.oldExpiresAt, first.newExpiresAt);
+  assert.equal(second.newExpiresAt, f.startedAt + MAIN_FRESHNESS_MS + 7200000);
+  applyPlan(f.ctx, second, second.approval, true);
+  assert.throws(() => f.extend("24h"), /unbounded/);
+  const capped = f.extend("22h");
+  applyPlan(f.ctx, capped, capped.approval, true);
+  assert.throws(() => f.extend("1ms"), /unbounded/);
+  assert.deepEqual(inspect(f.ctx, f.graph.id).operations.find((o) => o.id === f.sync.approval)
+    .freshnessExtension.receipts, [first.approval, second.approval, capped.approval]);
+});
+
+test("expiry is exclusive, including extension approval latency, and never resets the original clock", (t) => {
+  const f = interruptedFreshness(t);
+  f.setClock(f.startedAt + MAIN_FRESHNESS_MS + 3600000);
+  assert.throws(() => f.extend(), /already expired|unbounded/);
+  f.setClock(f.startedAt + MAIN_FRESHNESS_MS + 3599999);
+  const extension = f.extend();
+  f.setClock(extension.newExpiresAt);
+  assert.throws(() => applyPlan(f.ctx, extension, extension.approval, true), /already expired/);
+  f.setClock(extension.newExpiresAt - 1);
+  applyPlan(f.ctx, extension, extension.approval, true);
+  f.setClock(extension.newExpiresAt);
+  assert.equal(inspect(f.ctx, f.graph.id).operations.find((o) => o.id === f.sync.approval)
+    .freshness.a.integration.status, "stale");
+  assert.throws(() => applyPlan(f.ctx, f.sync, f.sync.approval, true), /freshness expired|Remote ref changed/);
+  const second = f.extend();
+  assert.equal(second.newExpiresAt, f.startedAt + MAIN_FRESHNESS_MS + 7200000);
+});
+
+test("extensions reject invalid durations, missing/future evidence and mismatched graph or target", (t) => {
+  const f = interruptedFreshness(t);
+  for (const invalid of [undefined, null, "", "0h", "-1h", "1.5h", "Infinityh", "NaNh", "1e3ms",
+    "9007199254740992ms", "25h", "1", 3600000, "1h "]) {
+    assert.throws(() => f.extend(invalid, { extendBy: invalid }), /duration/);
+  }
+  assert.throws(() => f.extend("1h", { graph: "other" }), /graph mismatch/);
+  assert.throws(() => f.extend("1h", { operation: "0".repeat(64) }), /Cannot read/);
+  assert.throws(() => f.extend("1h", { fetchObservation: {} }), /accepts only/);
+  assert.throws(() => createPlan(f.ctx, "sync", { graph: f.graph.id, extendBy: "1h" }), /only by/);
+  f.setClock(f.startedAt - 1);
+  assert.throws(() => f.extend(), /non-future/);
+  const missing = interruptedFreshness(t, { fetchEvidence: false });
+  assert.throws(() => missing.extend(), /Missing original verified fetch-start/);
+  const trunk = interruptedFreshness(t, { target: "trunk", fetchEvidence: false });
+  assert.throws(() => trunk.extend(), /main\/master/);
+});
+
+test("extension rechecks original journal, graph, local refs, remote identity and forward live target", (t) => {
+  const f = interruptedFreshness(t);
+  const plan = f.extend();
+  const original = journalFile(f.ctx, f.sync.approval);
+  const bytes = fs.readFileSync(original, "utf8");
+  const changed = readJson(original);
+  changed.error = "Concurrent operation update";
+  fs.writeFileSync(original, JSON.stringify(changed));
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /inputs changed/);
+  fs.writeFileSync(original, bytes);
+  const graph = load(f.ctx, f.graph.id);
+  save(f.ctx, { ...graph, revision: graph.revision + 1 });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /graph state changed/);
+  save(f.ctx, graph);
+  git(f.root, "update-ref", `refs/heads/${graph.nodes[0].branch}`, f.head, graph.nodes[0].head);
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /Local ref changed/);
+  git(f.root, "update-ref", `refs/heads/${graph.nodes[0].branch}`, graph.nodes[0].head, f.head);
+  git(f.root, "remote", "set-url", "upstream", `${f.bare}/`);
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /Remote URL changed/);
+  git(f.root, "remote", "set-url", "upstream", f.bare);
+  const later = git(f.root, "commit-tree", `${f.base}^{tree}`, "-p", f.advanced, "-m", "Later target");
+  git(f.root, "push", "-q", "upstream", `${later}:refs/heads/main`);
+  const fresh = f.extend();
+  git(f.root, "push", "-q", "--force", "upstream", `${f.base}:refs/heads/main`);
+  assert.throws(() => applyPlan(f.ctx, fresh, fresh.approval, true), /rewound|live inputs changed/);
+  const unrelated = git(f.root, "commit-tree", `${f.base}^{tree}`, "-m", "Unrelated target");
+  git(f.root, "push", "-q", "--force", "upstream", `${unrelated}:refs/heads/main`);
+  assert.throws(() => f.extend(), /rewound or rewritten/);
+  git(f.root, "push", "-q", "--force", "upstream", `${later}:refs/heads/main`);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.freshnessExtension.effectiveExpiresAt, plan.newExpiresAt);
+  assert.equal(result.freshnessExtension.integration.verifiedAt, plan.basis.integration.verifiedAt);
+});
+
+test("forged/tampered extension receipts cannot resume or grant validation and readiness", (t) => {
+  const f = interruptedFreshness(t);
+  const plan = f.extend();
+  const forgedFile = journalFile(f.ctx, plan.approval);
+  fs.writeFileSync(forgedFile, JSON.stringify({ id: plan.approval, plan, status: "done",
+    freshnessReceipt: { operation: f.sync.approval, newExpiresAt: plan.newExpiresAt } }));
+  assert.throws(() => applyPlan(f.ctx, f.sync, f.sync.approval, true), /receipt/);
+  fs.unlinkSync(forgedFile);
+  applyPlan(f.ctx, plan, plan.approval, true);
+  const entry = readJson(forgedFile);
+  for (const mutate of [
+    (e) => { e.freshnessReceipt.newExpiresAt++; },
+    (e) => { e.freshnessReceipt.recordedAt = plan.newExpiresAt; },
+    (e) => { e.freshnessReceipt.operation = "0".repeat(64); },
+    (e) => { e.plan.basis.integration.verifiedAt++; },
+    (e) => { e.plan.graphId = "other"; },
+    (e) => { e.status = "running"; },
+  ]) {
+    const altered = structuredClone(entry);
+    mutate(altered);
+    fs.writeFileSync(forgedFile, JSON.stringify(altered));
+    assert.throws(() => applyPlan(f.ctx, f.sync, f.sync.approval, true), /receipt|scope/);
+  }
+  fs.writeFileSync(forgedFile, JSON.stringify(entry));
+  const renamed = journalFile(f.ctx, "0".repeat(64));
+  fs.renameSync(forgedFile, renamed);
+  assert.throws(() => applyPlan(f.ctx, f.sync, f.sync.approval, true), /storage identity changed/);
+  fs.renameSync(renamed, forgedFile);
+  assert.throws(() => applyPlan(f.ctx, f.sync, f.sync.approval, true), /Validation failed/);
+  assert.equal(load(f.ctx, f.graph.id).nodes[0].ready, false);
+  assert.equal(readJson(journalFile(f.ctx, f.sync.approval)).plan.approval, f.sync.approval);
+});
+
+test("extension rejects separately reapproved payloads with wrong pinned target, snapshot or graph revision", (t) => {
+  const f = interruptedFreshness(t);
+  const extension = f.extend();
+  for (const mutate of [
+    (p) => { p.basis.target = "master"; },
+    (p) => { p.basis.integration.sha = f.advanced; },
+    (p) => { p.basis.integration.verifiedAt++; },
+    (p) => { p.basis.graphRevision++; },
+    (p) => { p.graphId = "other"; },
+    (p) => { p.newExpiresAt++; },
+    (p) => { p.plannedAt = extension.newExpiresAt; },
+  ]) {
+    const changed = structuredClone(extension);
+    delete changed.approval;
+    mutate(changed);
+    const plan = { ...changed, approval: digest(changed) };
+    assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /inputs changed|graph mismatch|unbounded/);
+  }
+});
+
+test("server-side live ancestry permits extension and continuation without fetching a missing moving target", (t) => {
+  const f = interruptedFreshness(t);
+  const missing = git(f.root, `--git-dir=${f.bare}`, "commit-tree", `${f.base}^{tree}`,
+    "-p", f.advanced, "-m", "Remote-only target");
+  git(f.root, `--git-dir=${f.bare}`, "update-ref", "refs/heads/main", missing, f.advanced);
+  const refs = git(f.root, "for-each-ref", "--format=%(refname) %(objectname)");
+  const missingLocally = () => assert.throws(() => git(f.root, "cat-file", "-e", `${missing}^{commit}`));
+  assert.throws(() => f.extend());
+  assert.equal(git(f.root, "for-each-ref", "--format=%(refname) %(objectname)"), refs);
+  missingLocally();
+  f.ctx.providerFactory = () => ({ kind: "local", mergeBase: (before, after) =>
+    git(f.root, `--git-dir=${f.bare}`, "merge-base", before, after) });
+  missingLocally();
+  const extension = f.extend();
+  applyPlan(f.ctx, extension, extension.approval, true);
+  assert.equal(git(f.root, "for-each-ref", "--format=%(refname) %(objectname)"), refs);
+  missingLocally();
+  fs.writeFileSync(f.allow, "approved fixture prerequisite");
+  assert.equal(applyPlan(f.ctx, f.sync, f.sync.approval, true).freshness.a.integration.status, "grace");
+  missingLocally();
+});
+
+test("extension scope cannot be copied to another operation and merge remains strictly current-target", (t) => {
+  const f = fixture({ remote: true, names: ["a"] });
+  t.after(() => f.dispose());
+  const startedAt = Date.UTC(2026, 9, 21);
+  f.ctx.now = () => startedAt + 1000;
+  git(f.root, "branch", "main", f.base);
+  git(f.root, "push", "-q", "upstream", "main");
+  f.spec.target = "main";
+  const fetchObservation = { target: "main", sha: f.base, startedAt };
+  const graph = f.apply("split", { spec: f.spec, fetchObservation }).graph;
+  f.apply("ready", { graph: graph.id, node: "a" });
+  const merge = createPlan(f.ctx, "merge", { graph: graph.id, node: "a", strategy: "merge", fetchObservation });
+  const advanced = git(f.root, "commit-tree", `${f.base}^{tree}`, "-p", f.base, "-m", "Target advanced");
+  git(f.root, "push", "-q", "upstream", `${advanced}:refs/heads/main`);
+  assert.throws(() => applyPlan(f.ctx, merge, merge.approval, true), /Remote ref changed/);
+  assert.throws(() => createPlan(f.ctx, "extend-freshness", { operation: merge.approval, extendBy: "1h" }), /never merge/);
+  assert.equal(git(f.root, "ls-remote", "upstream", "refs/heads/main").split(/\s/)[0], advanced);
+  const other = interruptedFreshness(t);
+  const extension = other.extend();
+  applyPlan(other.ctx, extension, extension.approval, true);
+  const raw = { ...other.sync, extendByMs: 3600000 };
+  delete raw.approval;
+  const invalid = { ...raw, approval: digest(raw) };
+  assert.throws(() => applyPlan(other.ctx, invalid, invalid.approval, true), /own approved/);
+  const wrong = { ...extension, operation: merge.approval };
+  delete wrong.approval;
+  const wrongPlan = { ...wrong, approval: digest(wrong) };
+  assert.throws(() => applyPlan(other.ctx, wrongPlan, wrongPlan.approval, true), /Cannot read/);
 });
 
 test("custom helper prefixes reject invalid refs and product branch collisions", (t) => {

@@ -380,6 +380,100 @@ test("freshness grace is rechecked without renewing integration or silently sync
   assert.equal(git(f.root, "rev-parse", "main"), f.base);
 });
 
+function extensionFixture(t, names = ["a"]) {
+  const f = fixture({ remote: true, names });
+  t.after(() => f.dispose());
+  const startedAt = Date.UTC(2026, 10, 18);
+  let clock = startedAt + 1000;
+  f.ctx.now = () => clock;
+  git(f.root, "branch", "main", f.base);
+  git(f.root, "push", "upstream", "main");
+  f.spec.target = "main";
+  f.apply("split", { spec: f.spec, fetchObservation: { target: "main", sha: f.base, startedAt } });
+  const log = path.join(f.dir, "checks.log");
+  const graph = configure(f, Object.fromEntries(names.map((id) => [id, [command(
+    `require('node:fs').appendFileSync(${JSON.stringify(log)}, '${id}\\n')`)] ])));
+  const advance = (parent = f.base) => {
+    const tip = git(f.root, "commit-tree", `${f.base}^{tree}`, "-p", parent, "-m", "Forward target");
+    git(f.root, "push", "upstream", `${tip}:refs/heads/main`);
+    return tip;
+  };
+  advance();
+  clock = startedAt + 12600000;
+  const plan = createPlan(f.ctx, "validate", { graph: "example", selector: "eligible",
+    awaitFreshnessExtension: true, pauseBeforeChecks: true });
+  assert.throws(() => apply(f, plan), /awaits a separately approved/);
+  assert.ok(journal(f, plan).validationResults.every((r) => !r.worktree && !r.checks.length));
+  return { ...f, graph, plan, log, advance, setClock(value) { clock = value; },
+    extend() { return createPlan(f.ctx, "extend-freshness", { operation: plan.approval, extendBy: "1h" }); } };
+}
+
+test("validation extensions preserve exact plans/clocks and pause each owned worktree without repeating completed checks", (t) => {
+  const f = extensionFixture(t, ["a", "b"]);
+  const before = productState(f);
+  const original = fs.readFileSync(state.journalFile(f.ctx, f.plan.approval), "utf8");
+  const extension = f.extend();
+  assert.equal(extension.newExpiresAt - extension.oldExpiresAt, 3600000);
+  assert.equal(extension.basis.integration.verifiedAt, f.graph.integration.verifiedAt);
+  assert.notEqual(extension.basis.fetchProof.operation, f.plan.approval);
+  apply(f, extension);
+  assert.equal(fs.readFileSync(state.journalFile(f.ctx, f.plan.approval), "utf8"), original);
+  assert.deepEqual(productState(f), before);
+  assert.throws(() => apply(f, f.plan), /prerequisite checkpoint: a/);
+  assert.ok(!fs.existsSync(f.log));
+  assert.throws(() => apply(f, f.plan), /prerequisite checkpoint: b/);
+  assert.equal(fs.readFileSync(f.log, "utf8"), "a\n");
+  const firstWorktree = journal(f, f.plan).validationResults[0].worktree;
+  const tip = git(f.root, "ls-remote", "upstream", "refs/heads/main").split(/\s/)[0];
+  f.advance(tip);
+  const afterAdvance = productState(f);
+  const done = apply(f, f.plan);
+  assert.equal(done.validation.success, true);
+  assert.equal(done.freshnessExtension.effectiveExpiresAt, extension.newExpiresAt);
+  assert.equal(fs.readFileSync(f.log, "utf8"), "a\nb\n");
+  assert.equal(done.validation.results[0].worktree, firstWorktree);
+  assert.equal(done.validation.results[0].checks[0].source, "retained-operation");
+  assert.deepEqual(done.graph.integration, f.graph.integration);
+  assert.deepEqual(journal(f, f.plan).plan, f.plan);
+  assert.deepEqual(productState(f), afterAdvance);
+  assert.equal(apply(f, f.plan).alreadyDone, true);
+  assert.equal(apply(f, f.plan).freshnessExtension.receipt, extension.approval);
+  assert.equal(fs.readFileSync(f.log, "utf8"), "a\nb\n");
+  const next = createPlan(f.ctx, "validate", { graph: "example", selector: "eligible", awaitFreshnessExtension: true });
+  assert.throws(() => apply(f, next), /awaits a separately approved/);
+  assert.ok(journal(f, next).validationResults.every((r) => !r.worktree && !r.checks.length));
+});
+
+test("validation extension never relaxes node-ref identity or its exclusive expiry", (t) => {
+  for (const drift of ["ref", "expiry"]) {
+    const f = extensionFixture(t);
+    const extension = f.extend();
+    apply(f, extension);
+    if (drift === "ref") git(f.root, "update-ref", `refs/heads/${f.graph.nodes[0].branch}`, f.base);
+    else f.setClock(extension.newExpiresAt);
+    assert.throws(() => apply(f, f.plan), /Local ref changed|Integration freshness expired|Remote ref changed/);
+    assert.ok(!fs.existsSync(f.log));
+    assert.ok(journal(f, f.plan).validationResults.every((r) => !r.worktree && !r.checks.length));
+  }
+});
+
+test("validation prerequisite checkpoints require explicit flags and do not install or skip checks", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  f.apply("split", { spec: f.spec });
+  configure(f, { a: [command("console.log('configured check')")] });
+  const plan = createPlan(f.ctx, "validate", { graph: "example", selector: "eligible", pauseBeforeChecks: true });
+  assert.throws(() => apply(f, plan), /prerequisite checkpoint/);
+  const result = apply(f, plan);
+  assert.equal(result.validation.success, true);
+  assert.match(result.validation.results[0].checks[0].stdout, /configured check/);
+  for (const flag of ["--await-freshness-extension", "--pause-before-checks"]) {
+    const invalid = cli(f.root, "plan", "publish", "--graph", "example", flag);
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /only with plan validate/);
+  }
+});
+
 test("unsafe command ref changes stop unrelated checks and retain exact command diagnostics", (t) => {
   const f = fixture({ names: ["a", "b"] });
   t.after(() => f.dispose());

@@ -70,9 +70,15 @@ characters; descriptions at or above that length always require full `show`
 readback. Long-description ADO graphs and sparse/old graphs may therefore use
 more calls, not fewer. No latency improvement is assumed for those workloads.
 
-All pages must succeed. Malformed results, repeated page identities,
-authorization failures and rate limits fail the whole boundary; retain native
-diagnostics and do not retry, switch credentials, or consume a partial set.
+All pages must succeed. Malformed results, invalid identities, duplicate IDs
+within a page, authorization failures and rate limits fail the whole boundary;
+retain native diagnostics and do not retry, switch credentials, or consume a
+partial set. Valid IDs overlapping across different pages can reflect moving
+pagination. Discard the entire accumulated collection in that case, then use
+the existing exact read for every requested PR ID and complete branch-filtered
+discovery for every requested source branch. No listing row or inferred absence
+survives that fallback; missing, mismatched or failed exact evidence still fails
+the whole boundary. Validate every ID in the overlapping page before fallback.
 Pages, remote refs and PR reads are not an atomic snapshot. Existing rechecks,
 expected identities, leases, freshness and uncertain-write recovery remain
 mandatory. Observations are never cached across boundaries, persisted as a

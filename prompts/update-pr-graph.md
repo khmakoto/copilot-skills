@@ -38,6 +38,13 @@ sync. Under YOLO, review and approve a separate exact unfreeze only when necessa
 for this task and not contrary to a preserve-review instruction, then replan.
 Never silently relax a freeze or bypass freshness to complete the update.
 
+Preserve any append-only history policy. Use approved local-only source repairs
+only for requested corrections to exact recorded owners, with complete-tree
+proof. Do not fall back to rewriting history for an unsupported operation.
+Freshness extensions require a specifically requested, separate exact plan;
+never infer one merely from YOLO or an expiring operation. They do not relax
+review freezes or permit merge grace.
+
 For checks that do not require reconstruction, use a separately approved
 `plan validate --select <selector>`. Proactively prefer warm workers whenever
 safe, supported reuse is possible. This prompt requests warm worker and artifact

@@ -1,0 +1,177 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fixture, git, cli } from "./fixtures.mjs";
+import { ancestor, tree } from "../lib/git.mjs";
+import { createPlan, applyPlan } from "../lib/operations.mjs";
+import { load, save, journalFile, readJson } from "../lib/state.mjs";
+import { joinHistory, requireFastForward } from "../lib/append-only.mjs";
+
+test("append-only repair preserves source/helper ancestry, exact trees and selective publication", (t) => {
+  const f = fixture({ remote: true, names: ["a", "b", "c"] });
+  t.after(() => f.dispose());
+  f.spec.nodes[1].dependencies = ["a"];
+  f.spec.nodes[2].dependencies = [];
+  const before = f.apply("split", { spec: f.spec }).graph;
+  f.apply("publish", { graph: "example" });
+  const owner = before.nodes.find((n) => n.id === "b");
+  git(f.root, "checkout", "-qb", "repair", owner.head);
+  fs.writeFileSync(path.join(f.root, "repair.txt"), "owner b correction\n");
+  git(f.root, "add", "repair.txt");
+  git(f.root, "commit", "-qm", "correct b");
+  const patch = git(f.root, "diff", "--binary", "--full-index", owner.head, "HEAD") + "\n";
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "upstream.txt"), "fresh target\n");
+  git(f.root, "add", "upstream.txt");
+  git(f.root, "commit", "-qm", "advance target");
+  git(f.root, "push", "-q", "upstream", "trunk");
+  git(f.root, "checkout", "source");
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    historyPolicy: "append-only", spec: { id: "example", sourceRepairs: [
+      { node: "b", base: owner.head, patch, reason: "Correct only owner b." },
+    ] }, commitTrailers: ["Co-authored-by: Fixture <fixture@example.invalid>"] });
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.graph.historyPolicy, "append-only");
+  for (const old of before.nodes) {
+    const node = result.graph.nodes.find((n) => n.id === old.id);
+    assert.ok(ancestor(f.root, old.head, node.head), old.id);
+    assert.equal(git(f.root, "show", `${node.head}:upstream.txt`), "fresh target");
+    if (old.baseBranch !== before.target) assert.ok(ancestor(f.root, old.base, node.base));
+  }
+  assert.throws(() => git(f.root, "show", `${result.graph.nodes[0].head}:repair.txt`));
+  assert.equal(git(f.root, "show", `${result.graph.nodes[1].head}:repair.txt`), "owner b correction");
+  const journal = readJson(journalFile(f.ctx, plan.approval));
+  assert.equal(tree(f.root, result.graph.combined), tree(f.root, journal.repairedCombined));
+  assert.ok(Object.keys(journal.historyMerges).length >= 3);
+  for (const receipt of Object.values(journal.historyMerges)) {
+    assert.match(receipt.message, /Co-authored-by: Fixture/);
+    assert.equal(git(f.root, "show", "-s", "--format=%P", receipt.head),
+      `${receipt.recipe.before} ${receipt.recipe.other}`);
+  }
+  const selected = f.apply("publish", { graph: "example", publishNodes: ["a", "b"] }).graph;
+  assert.equal(selected.historyPolicy, "append-only");
+  for (const old of before.nodes) {
+    const remote = git(f.root, "ls-remote", "upstream", `refs/heads/${old.branch}`).split(/\s/)[0];
+    assert.equal(remote, old.id === "c" ? old.head : selected.nodes.find((n) => n.id === old.id).head);
+    assert.ok(ancestor(f.root, old.head, remote));
+  }
+  assert.throws(() => createPlan(f.ctx, "add", { graph: "example", spec: f.spec }), /Append-only history currently/);
+});
+
+test("identical-tree history joins run hooks without skipping the ancestry-only commit", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const marker = path.join(f.dir, "hook-ran");
+  const hook = path.join(f.root, ".git", "hooks", "pre-commit");
+  fs.writeFileSync(hook, `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran');\n`, { mode: 0o755 });
+  const before = git(f.root, "rev-parse", "HEAD");
+  const head = joinHistory(f.root, f.changes.a.head, "join identical trees");
+  assert.equal(fs.readFileSync(marker, "utf8"), "ran");
+  assert.equal(tree(f.root, head), tree(f.root, before));
+  assert.equal(git(f.root, "show", "-s", "--format=%P", head), `${before} ${f.changes.a.head}`);
+  assert.ok(ancestor(f.root, before, head));
+  assert.ok(ancestor(f.root, f.changes.a.head, head));
+  assert.equal(joinHistory(f.root, f.changes.a.head, "already joined"), head);
+});
+
+test("history merge hook changes stop the operation and an uncertain merge is never retried", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const before = f.apply("split", { spec: f.spec }).graph;
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "target.txt"), "fresh target\n");
+  git(f.root, "add", "target.txt");
+  git(f.root, "commit", "-qm", "advance target");
+  git(f.root, "checkout", "source");
+  const marker = path.join(f.dir, "merge-hook-calls");
+  const hook = path.join(f.root, ".git", "hooks", "pre-commit");
+  fs.writeFileSync(hook, `#!/usr/bin/env node
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const merge = execFileSync('git', ['rev-parse', '--git-path', 'MERGE_HEAD'], { encoding: 'utf8' }).trim();
+if (fs.existsSync(merge)) {
+  fs.appendFileSync(${JSON.stringify(marker)}, 'merge\\n');
+  fs.writeFileSync('hook-output.txt', 'unexpected tree change\\n');
+  execFileSync('git', ['add', 'hook-output.txt']);
+}
+`, { mode: 0o755 });
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true, historyPolicy: "append-only" });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /History merge hooks changed/);
+  const journal = readJson(journalFile(f.ctx, plan.approval));
+  assert.ok(journal.pendingHistoryMerge);
+  assert.equal(git(f.root, "rev-parse", before.nodes[0].branch), before.nodes[0].head);
+  const calls = fs.readFileSync(marker, "utf8");
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /uncertain outcome/);
+  assert.equal(fs.readFileSync(marker, "utf8"), calls);
+  assert.equal(load(f.ctx, "example").historyPolicy, undefined);
+});
+
+test("append-only guards reject non-ancestor writes and invalid or unpinned CLI modes", (t) => {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  f.apply("split", { spec: f.spec });
+  assert.throws(() => requireFastForward(f.root, { historyPolicy: "append-only" }, "a",
+    f.changes.a.head, f.changes.b.head), /non-fast-forward/);
+  assert.throws(() => joinHistory(f.root, f.changes.a.head, "different trees"), /identical approved trees/);
+  assert.throws(() => createPlan(f.ctx, "sync", { graph: "example", historyPolicy: "replace" }), /History policy/);
+  assert.throws(() => createPlan(f.ctx, "publish", { graph: "example", historyPolicy: "append-only" }), /History policy/);
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true, historyPolicy: "append-only" });
+  const tampered = structuredClone(plan);
+  delete tampered.graph.historyPolicy;
+  assert.throws(() => applyPlan(f.ctx, tampered, plan.approval, true), /approval/);
+  assert.equal(cli(f.root, "plan", "sync", "--graph", "example", "--history-policy", "append-only").status, 0);
+  assert.equal(cli(f.root, "plan", "publish", "--graph", "example", "--history-policy", "append-only").status, 1);
+  assert.equal(cli(f.root, "apply", "--history-policy", "append-only").status, 1);
+});
+
+test("successful append-only joins with nested hook dependencies resume without repeating commit hooks", (t) => {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  f.spec.nodes[1].dependencies = ["a"];
+  f.apply("split", { spec: f.spec });
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "target.txt"), "fresh target\n");
+  git(f.root, "add", "target.txt");
+  git(f.root, "commit", "-qm", "advance target");
+  git(f.root, "checkout", "source");
+  const hooks = path.join(f.dir, "commit-hook-calls");
+  const scripts = path.join(f.root, ".git", "hooks", "scripts");
+  fs.mkdirSync(scripts);
+  fs.writeFileSync(path.join(scripts, "pre-commit.cjs"),
+    `require('node:fs').appendFileSync(${JSON.stringify(hooks)}, 'hook\\n');\n`);
+  fs.writeFileSync(path.join(f.root, ".git", "hooks", "pre-commit"),
+    "#!/usr/bin/env node\nrequire('./scripts/pre-commit.cjs');\n", { mode: 0o755 });
+  const ready = path.join(f.dir, "validation-ready");
+  const checks = [{ command: process.execPath,
+    args: ["-e", `process.exit(require('node:fs').existsSync(${JSON.stringify(ready)}) ? 0 : 7)`] }];
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    historyPolicy: "append-only", spec: { id: "example", validations: { a: checks, b: checks } } });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /Validation failed/);
+  const prior = readJson(journalFile(f.ctx, plan.approval));
+  assert.ok(Object.keys(prior.historyMerges).length >= 2);
+  const calls = fs.readFileSync(hooks, "utf8");
+  fs.writeFileSync(ready, "ready");
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.ok(result.graph.nodes.every((n) => n.validation?.head === n.head));
+  assert.equal(fs.readFileSync(hooks, "utf8"), calls);
+  assert.deepEqual(readJson(journalFile(f.ctx, plan.approval)).historyMerges, prior.historyMerges);
+});
+
+test("append-only sync refuses a recorded source tree that is not its retained owned change", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const before = f.apply("split", { spec: f.spec }).graph;
+  const node = before.nodes[0];
+  git(f.root, "checkout", node.branch);
+  fs.writeFileSync(path.join(f.root, "unaccounted.txt"), "must not be discarded\n");
+  git(f.root, "add", "unaccounted.txt");
+  git(f.root, "commit", "-qm", "unaccounted source");
+  node.head = git(f.root, "rev-parse", "HEAD");
+  git(f.root, "checkout", "source");
+  save(f.ctx, before);
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true, historyPolicy: "append-only" });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /Original owned tree differs/);
+  assert.equal(git(f.root, "rev-parse", node.branch), node.head);
+  assert.equal(git(f.root, "show", `${node.branch}:unaccounted.txt`), "must not be discarded");
+});

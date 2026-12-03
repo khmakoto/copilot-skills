@@ -2,13 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { performance } from "node:perf_hooks";
 import { fixture, git } from "./fixtures.mjs";
 import { localBranches, refId, out, readObjects, withObjectView } from "../lib/git.mjs";
 import { digest, prerequisites, topological } from "../lib/graph.mjs";
 import { reference } from "./generated.mjs";
 import { history } from "../lib/history.mjs";
-import { inspect } from "../lib/operations.mjs";
+import { createPlan, inspect } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
 
 let sequence = 0;
@@ -38,6 +40,63 @@ function graphFor(shape, size) {
         : ["n000"] : [],
   }));
   return { nodes };
+}
+
+test("validation object verification shares one exhaustive current-tree walk across selected heads", (t) => {
+  const f = fixture({ names: ["a", "b", "c", "d", "e", "f", "g", "h"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const ancestorBlob = git(f.root, "rev-parse", `${f.base}:shared.txt`);
+  fs.unlinkSync(path.join(f.root, ".git", "objects", ancestorBlob.slice(0, 2), ancestorBlob.slice(2)));
+  const observed = measure(f, () => createPlan(f.ctx, "validate", { graph: graph.id, selector: "unpublished" }));
+  assert.deepEqual(observed.value.validationInputs.map((n) => n.head), graph.nodes.map((n) => n.head));
+  assert.ok(observed.value.validationInputs.every((n) => n.input.status === "current"));
+  const walks = observed.commands.filter((args) => args[0] === "rev-list" && args.includes("--missing=print"));
+  assert.equal(walks.length, 1);
+  assert.ok(walks[0].includes("--stdin"));
+});
+
+test("validation object verification detects later missing blobs without marking unrelated heads unavailable", (t) => {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const options = { graph: graph.id, selector: "unpublished" };
+  assert.ok(createPlan(f.ctx, "validate", options).validationInputs.every((n) => n.input.status === "current"));
+  const blob = git(f.root, "rev-parse", `${graph.nodes[0].head}:shared.txt`);
+  fs.unlinkSync(path.join(f.root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+  const observed = measure(f, () => createPlan(f.ctx, "validate", options));
+  assert.deepEqual(observed.value.validationInputs.map((n) => n.input.status), ["unavailable", "current"]);
+  assert.match(observed.value.validationInputs[0].input.reason, /objects are unavailable locally; no implicit fetch/);
+  const walks = observed.commands.filter((args) => args[0] === "rev-list" && args.includes("--missing=print"));
+  assert.equal(walks.length, 3);
+});
+
+for (const code of ["ENOBUFS", "EIO"]) {
+  test(`validation object verification ${code === "ENOBUFS" ? "falls back on oversized unions" : "propagates other spawn errors"}`, (t) => {
+    const f = fixture({ names: ["a", "b"] });
+    t.after(() => f.dispose());
+    const { graph } = f.apply("split", { spec: f.spec });
+    const spawn = childProcess.spawnSync;
+    let attempts = 0;
+    const mocked = t.mock.method(childProcess, "spawnSync", function(command, args, options) {
+      if (command === "git" && args[0] === "rev-list" && args.includes("--missing=print") &&
+        typeof options.input === "string" && options.input.trim().split("\n").length > 1) {
+        attempts++;
+        return { status: null, error: Object.assign(new Error("injected union failure"), { code }) };
+      }
+      return spawn.call(this, command, args, options);
+    });
+    syncBuiltinESMExports();
+    try {
+      const action = () => createPlan(f.ctx, "validate", { graph: graph.id, selector: "unpublished" });
+      if (code === "ENOBUFS") assert.ok(action().validationInputs.every((n) => n.input.status === "current"));
+      else assert.throws(action, /Cannot run git: injected union failure/);
+      assert.equal(attempts, 1);
+    } finally {
+      mocked.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
 }
 
 for (const shape of ["chain", "diamond", "wide"]) {

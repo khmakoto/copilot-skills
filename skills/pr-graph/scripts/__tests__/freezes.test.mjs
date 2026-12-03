@@ -90,6 +90,29 @@ test("authored freezes allow prerequisite reconstruction; exact snapshots block 
   }
 });
 
+test("append-only sync retains freeze policy and exact snapshots recognize unchanged reconstruction recipes", (t) => {
+  const f = fixture({ names: ["a", "b", "c"] });
+  t.after(() => f.dispose());
+  f.apply("split", { spec: f.spec });
+  f.apply("sync", { graph: "example", localOnly: true, historyPolicy: "append-only" });
+  freeze(f, "c", "exact-review-snapshot");
+  const before = state.load(f.ctx, "example").nodes[2];
+  const unchanged = f.apply("sync", { graph: "example", localOnly: true }).graph;
+  assert.equal(unchanged.nodes[2].head, before.head);
+  advance(f);
+  const branches = refs(f);
+  assert.throws(() => createPlan(f.ctx, "sync", { graph: "example", localOnly: true }),
+    /freeze blocks c.*indirect prerequisite reconstruction/);
+  assert.equal(refs(f), branches);
+  unfreeze(f, "c");
+  freeze(f, "c");
+  const rebuilt = f.apply("sync", { graph: "example", localOnly: true }).graph;
+  assert.equal(rebuilt.historyPolicy, "append-only");
+  assert.deepEqual(rebuilt.nodes[2].change, before.change);
+  assert.equal(git(f.root, "merge-base", before.head, rebuilt.nodes[2].head), before.head);
+  assert.equal(rebuilt.reviewFreezes.records[1].release, null);
+});
+
 test("dependency edits and same-target prerequisite edits distinguish content from exact review snapshots", (t) => {
   const f = fixture({ names: ["a", "b", "c"] });
   t.after(() => f.dispose());

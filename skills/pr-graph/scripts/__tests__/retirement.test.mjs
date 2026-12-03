@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fixture, git } from "./fixtures.mjs";
+import { fixture, git, cli } from "./fixtures.mjs";
 import { createPlan, applyPlan } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
 import { history } from "../lib/history.mjs";
@@ -102,4 +102,84 @@ test("retired removal resumes after graph persistence without repeating mutation
   state.save(f.ctx, graph);
   assert.equal(applyPlan(f.ctx, plan, plan.approval, true).alreadyDone, true);
   assert.equal(state.readJson(state.journalFile(f.ctx, plan.approval)).status, "done");
+});
+
+function hostedFixture(t) {
+  const f = retiredFixture(t, true);
+  const node = f.graph.nodes.find((n) => n.id === "b");
+  const pr = { id: 17, branch: node.branch, head: f.base, baseBranch: "trunk",
+    base: f.base, state: "open", draft: true, title: "Superseded", body: "Live diagram" };
+  node.pr = { ...pr, body: "Historical cached diagram" };
+  state.save(f.ctx, f.graph);
+  git(f.root, "push", "-q", "upstream", `${pr.head}:refs/heads/${node.branch}`);
+  f.ctx.providerFactory = () => ({ kind: "github", get: () => structuredClone(pr) });
+  return { ...f, node, pr, detach: () => createPlan(f.ctx, "remove-retired",
+    { graph: f.graph.id, node: node.id, detachHosted: true }) };
+}
+
+test("explicit hosted detachment preserves PR, published divergence, refs and dirty work", (t) => {
+  const f = hostedFixture(t);
+  fs.appendFileSync(path.join(f.root, "shared.txt"), "staged\n");
+  git(f.root, "add", "shared.txt");
+  fs.appendFileSync(path.join(f.root, "shared.txt"), "unstaged\n");
+  const snapshot = () => ({ refs: git(f.root, "show-ref"), index: git(f.root, "diff", "--cached"),
+    work: git(f.root, "diff"), remote: git(f.root, "ls-remote", "upstream"), pr: structuredClone(f.pr) });
+  const before = snapshot();
+  assert.throws(f.plan, /retired unpublished/);
+  const plan = f.detach();
+  assert.equal(plan.detachHosted, true);
+  assert.deepEqual(plan.facts.pr, f.pr);
+  assert.notEqual(plan.facts.local, plan.facts.remote);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.deepEqual(result.graph.nodes, [{ ...f.graph.nodes[0], supersedes: [] }]);
+  assert.deepEqual(snapshot(), before);
+  assert.deepEqual(state.readJson(state.journalFile(f.ctx, plan.approval)).plan.previous, f.graph);
+  const event = history(f.ctx, "example", "b").events.find((e) => e.operation === plan.approval && e.node === "b");
+  assert.equal(event.persisted, true);
+  assert.equal(event.after, null);
+  assert.equal(applyPlan(f.ctx, plan, plan.approval, true).alreadyDone, true);
+});
+
+test("hosted detachment rejects PR/source drift and unavailable observations without graph writes", (t) => {
+  const f = hostedFixture(t);
+  const plan = f.detach();
+  for (const [key, value] of Object.entries({ id: 18, head: f.node.head, branch: "other",
+    body: "Edited", title: "Edited", draft: false, state: "merged", baseBranch: "other", base: f.head })) {
+    const old = f.pr[key];
+    f.pr[key] = value;
+    assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /changed|superseded/);
+    assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
+    f.pr[key] = old;
+  }
+  f.ctx.providerFactory = () => ({ kind: "github", get: () => { throw new Error("Unavailable PR"); } });
+  assert.throws(f.detach, /Unavailable PR/);
+  assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
+});
+
+test("hosted detachment keeps inactive, dependency, provider and explicit-mode gates", (t) => {
+  const f = hostedFixture(t);
+  f.pr.draft = false;
+  assert.throws(f.detach, /superseded PR/);
+  f.pr.state = "closed";
+  assert.equal(f.detach().facts.pr.state, "closed");
+  f.pr.state = "open";
+  f.pr.draft = true;
+  f.pr.landing = { commit: f.base };
+  assert.throws(f.detach, /without a landing/);
+  delete f.pr.landing;
+  f.node.landing = { commit: f.base };
+  state.save(f.ctx, f.graph);
+  assert.throws(f.detach, /without a landing/);
+  delete f.node.landing;
+  f.graph.nodes[0].dependencies = [f.node.id];
+  state.save(f.ctx, f.graph);
+  assert.throws(f.detach, /dependents/);
+  f.graph.nodes[0].dependencies = [];
+  state.save(f.ctx, f.graph);
+  f.ctx.providerFactory = () => ({ kind: "local" });
+  assert.throws(f.detach, /authoritative/);
+  assert.throws(() => createPlan(f.ctx, "describe", { detachHosted: true }), /only with remove-retired/);
+  const invalid = cli(f.root, "plan", "validate", "--detach-hosted");
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /only with plan remove-retired/);
 });

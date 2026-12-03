@@ -69,10 +69,11 @@ test("corrupt reconstruction receipts cannot be transferred as valid cached resu
   assert.equal(git(f.root, "status", "--porcelain"), "");
 });
 
-test("unknown hook layouts disable inherited caching without disabling local reconstruction", (t) => {
+test("oversized hook layouts disable inherited caching without disabling local reconstruction", (t) => {
   const f = fixture({ names: ["a"] });
   t.after(() => f.dispose());
-  fs.mkdirSync(path.join(f.ctx.common, "hooks", "external-tooling"));
+  fs.writeFileSync(path.join(f.ctx.common, "hooks", "external-tooling"),
+    Buffer.alloc(16 * 1024 * 1024 + 1));
   const original = f.apply("split", { spec: f.spec });
   const source = readJson(journalFile(f.ctx, original.operation));
   assert.ok(Object.values(source.reconstructionReceipts).every((receipt) =>

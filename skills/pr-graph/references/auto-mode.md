@@ -144,6 +144,13 @@ grace, retain the existing snapshot as documented. Inspection and metadata-only
 tasks do not trigger unnecessary source reconstruction. Merge remains strictly
 current-target.
 
+An explicitly requested `extend-freshness` operation is **not** a routine or
+conditional auto approval. Prepare its separate exact plan and obtain human
+approval under the [extension contract](recovery-commands.md#explicit-operation-only-freshness-extension).
+Its operation-scoped receipt does not change the default auto policy or renew
+the fetch clock. Explicit YOLO, when authorized, delegates only the separate
+in-scope approval with all checks retained.
+
 Before expensive reconstruction or continuation, compare the remaining grace
 with measured durations of comparable steps and a margin for hooks/validation.
 If there is insufficient headroom, refresh and replan before starting under

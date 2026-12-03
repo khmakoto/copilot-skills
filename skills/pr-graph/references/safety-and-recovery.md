@@ -176,7 +176,9 @@ integration branch, and existing local `main`/`master` branches against freshly
 fetched remote tips before any graph/change inspection or mutation. Before graph
 creation, check the source and intended integration branches instead.
 The integration branch alone may remain behind within the documented 3-hour
-main/master grace outside merging. Report that status explicitly, keep
+main/master default grace outside merging, or a separately approved
+[operation-only extension](recovery-commands.md#explicit-operation-only-freshness-extension)
+for that interrupted operation. Report that status explicitly, keep
 checking live history, and do not repeatedly fast-forward it during grace.
 Record the live target SHA and the start time of the successful fetch for the
 latest tip, then pass `--fetch-observation` when planning. A slow fetch consumes
@@ -222,7 +224,15 @@ gate.
 
 ## Failed or interrupted operations
 
-### Removing retired unpublished metadata
+### Removing retired metadata
+
+Explicit `--detach-hosted` extends the operation below only for requested
+metadata-only detachment of a retired, unlanded, dependency-free draft or closed
+PR. It pins and rechecks the full live PR and local/remote source heads, retaining
+the previous manifest and all PRs, refs, files and worktrees. It never closes a
+PR or cleans resources. Recover/abort pending operations first, then replan
+validation and separately refresh remaining diagrams. See the
+[hosted detachment contract](recovery-commands.md#other-backup-and-recovery-actions).
 
 `plan remove-retired --graph <id> --node <id>` removes only a retired node
 without a PR, landing, remote product branch, or dependents, along with historical
@@ -328,6 +338,14 @@ After the freshness preflight, run `status` first. If an interrupted operation
 prevents safe fast-forwarding, limit initial reads to its journal, refs, and
 worktree safety facts and resolve that blocker explicitly. A running journal
 prevents unrelated mutations.
+
+Append-only sync journals identical-tree history joins separately from ordinary
+single-parent patch commits. A pending history join has an uncertain outcome:
+inspect its retained worktree and explicitly abort/replan; do not retry it or
+use ordinary single-parent `resolve` to accept it. Successful same-operation
+joins are reusable only with their exact parents, tree, message, execution
+fingerprint and retained operation pin. An aborted operation with a pending
+history join cannot transfer its worktree through normal reuse.
 
 - Fix a transient failure only when the approved plan's inputs remain valid,
   then `continue` using that operation's original approval digest.
@@ -462,8 +480,12 @@ fast-forwards during their recorded 3-hour freshness grace. Reconciliation
 does not renew that clock or change the authored snapshot; apply/continue
 recheck expiry. Source/helper refs, PR content, and validation identities remain
 guarded. A stale readiness/source plan must be aborted or otherwise safely
-resolved and replanned after an explicitly approved sync; extending its
-timestamp by editing state is not recovery. Merge has no grace exception.
+resolved and replanned after an explicitly approved sync, unless a separately
+requested exact-approved `extend-freshness` plan records an operation-only
+receipt after verifying its original evidence and live ancestry. Minimal
+pinned recovery reads for that action may precede freshness restoration;
+do not move its refs or rebuild candidates to renew a clock. Extending a
+timestamp by editing state is never recovery. Merge has no grace exception.
 
 ## Cleanup
 

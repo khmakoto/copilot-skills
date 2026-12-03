@@ -633,6 +633,46 @@ test("CLI pins selective publication and rejects unsupported selections", (t) =>
   assert.notEqual(cli(f.root, "plan", "publish", "--graph", "example", "--nodes", "a,").status, 0);
 });
 
+test("explicit metadata reconciliation preserves an approved hosted diagram without changing source or the original plan", (t) => {
+  const f = fixture({ remote: true, names: ["a", "b"] });
+  t.after(() => f.dispose());
+  const host = hostedFixture(f);
+  f.apply("split", { spec: f.spec });
+  const plan = createPlan(f.ctx, "publish", { graph: "example" });
+  const original = structuredClone(plan);
+  host.loseResponse();
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /response was lost/);
+  const diagram = "\n<!-- pr-graph:diagram:begin -->\n![Full DAG; THIS PR: a.](https://host.invalid/diagram.png)\n<!-- pr-graph:diagram:end -->";
+  host.records.get(1).body += diagram;
+  const journalPath = state.journalFile(f.ctx, plan.approval);
+  const interrupted = state.readJson(journalPath);
+  for (const field of ["title", "head", "dependencies"]) {
+    const changed = structuredClone(interrupted);
+    const node = changed.candidate.nodes[0];
+    node[field] = field === "title" ? "Unapproved local title" : field === "head" ? f.base : ["b"];
+    state.atomicJson(journalPath, changed);
+    assert.throws(() => createPlan(f.ctx, "reconcile", { operation: plan.approval, acceptObservedMetadata: true }),
+      /Authored metadata changed|cannot change published source identities/);
+    state.atomicJson(journalPath, interrupted);
+  }
+  const recovery = createPlan(f.ctx, "reconcile", { operation: plan.approval, acceptObservedMetadata: true });
+  assert.ok(recovery.publicationReconciliation.outboundScope
+    .find((scope) => scope.route === "product:a").metadata[1].endsWith(diagram));
+  const approvedBody = host.records.get(1).body;
+  host.records.get(1).body += "\nConcurrent human edit";
+  assert.throws(() => applyPlan(f.ctx, recovery, recovery.approval, true), /changed after reconciliation approval/);
+  host.records.get(1).body = approvedBody;
+  const refs = git(f.root, "show-ref");
+  const records = structuredClone([...host.records]);
+  applyPlan(f.ctx, recovery, recovery.approval, true);
+  assert.equal(git(f.root, "show-ref"), refs);
+  assert.deepEqual([...host.records], records);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.graph.nodes[0].pr.body.endsWith(diagram), true);
+  assert.equal(tree(f.root, result.graph.combined), tree(f.root, f.head));
+  assert.deepEqual(state.readJson(state.journalFile(f.ctx, plan.approval)).plan, original);
+});
+
 test("reconciled publication rejects metadata drift beyond verified dependency links", (t) => {
   for (const drift of ["title", "description", "receipt-body"]) {
     const f = fixture({ remote: true, names: ["a", "b", "c"] });
@@ -1705,7 +1745,7 @@ test("seeded interrupted publication sequences retain ambiguity while readback i
   }
 });
 
-test("published folds preserve old PRs as superseded drafts until separately approved cleanup", (t) => {
+test("published folds preserve superseded drafts through interrupted publication recovery until separately approved cleanup", (t) => {
   const f = fixture({ remote: true, names: ["a", "b"] });
   t.after(() => f.dispose());
   const host = hostedFixture(f);
@@ -1720,7 +1760,12 @@ test("published folds preserve old PRs as superseded drafts until separately app
   } });
   const retired = folded.graph.nodes.filter((n) => n.retired);
   assert.ok(retired.every((n) => host.p.get(n.pr.id).draft));
-  const published = f.apply("publish", { graph: "example" });
+  const plan = createPlan(f.ctx, "publish", { graph: "example" });
+  host.loseResponse();
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /response was lost/);
+  const recovery = createPlan(f.ctx, "reconcile", { operation: plan.approval, acceptObservedMetadata: true });
+  applyPlan(f.ctx, recovery, recovery.approval, true);
+  const published = applyPlan(f.ctx, plan, plan.approval, true);
   assert.equal(host.records.size, 3);
   const cleanup = f.apply("cleanup", { operation: published.operation,
     spec: { branches: [], remoteBranches: retired.map((n) => n.branch), closeRetired: retired.map((n) => n.id), worktree: true } });

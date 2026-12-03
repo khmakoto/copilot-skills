@@ -27,10 +27,21 @@ export function batchPullRequests({ ids, branches }, transport) {
     const { values, more } = transport.page(page);
     requireValue(Array.isArray(values) && values.length <= 100 && typeof more === "boolean",
       "Invalid provider PR observation page.");
+    const pageIds = new Set();
+    let overlap = false;
     for (const value of values) {
       const id = transport.id(value);
-      requireValue(Number.isSafeInteger(id) && id > 0 && !rows.has(id),
+      requireValue(Number.isSafeInteger(id) && id > 0 && !pageIds.has(id),
         "Invalid or repeated PR identity during observation; replan.");
+      pageIds.add(id);
+      overlap ||= rows.has(id);
+    }
+    if (overlap) {
+      rows.clear();
+      break;
+    }
+    for (const value of values) {
+      const id = transport.id(value);
       rows.set(id, value);
     }
     complete = !more;

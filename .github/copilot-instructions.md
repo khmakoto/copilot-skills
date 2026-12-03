@@ -185,6 +185,14 @@ Fixture coverage is not live provider certification.
   observations do not renew it; record the latest-tip fetch start with
   `--fetch-observation`, not fetch completion. Merge always requires the current target.
   Freshness fetches/fast-forwards are a skill preflight, not automatic CLI behavior.
+  Explicitly requested interrupted-operation extensions require separate exact
+  `extend-freshness` approval (human under ordinary auto), original verified
+  fetch evidence and live ancestry/identity checks, with a 24-hour cumulative
+  cap. They never renew graph-wide freshness or permit merge grace.
+- Preserve persistent append-only history policies across sync/publication.
+  Local-only `sourceRepairs` pin exact owner heads/patches and require original
+  and corrected full-tree proof. Both retain review freezes, hooks, validation,
+  leases and normal recovery; unsupported append-only operations must fail.
 - Preserve the user's branch, dirty files, index, occupied worktrees, hooks, and
   signing configuration. Mutations use retained operation worktrees and journals;
   new or unverifiable conflicts and uncertain remote effects require explicit recovery, not blind

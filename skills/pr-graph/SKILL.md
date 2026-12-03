@@ -313,14 +313,15 @@ dependency eligibility and draft/readiness state. Use `status`, `view`, and
 the freshness reports in plans and operation results; show interrupted
 candidate freshness separately from persisted graph state.
 
-Only an integration branch named exactly `main` or `master` gets a 3-hour
+Only an integration branch named exactly `main` or `master` gets a default 3-hour
 grace period outside merging. The clock starts immediately before the last
 successful fetch for the latest tip started, using the recorded live target SHA
 and fetch-start time supplied through `--fetch-observation`. It never starts at
 fetch completion, planning, application, or a commit timestamp. Direct helper
 callers without fetch evidence retain the last recorded exact-target
 observation as a compatibility fallback, not a remotely verified fetch time.
-The age must be **less than 3 hours** and
+Without a separate operation-only receipt described below, the age must be
+**less than 3 hours** and
 the observed target must be a verified descendant. During grace, report that
 the node is behind but within grace; do not repeatedly fast-forward the local
 integration branch or sync/rewrite nodes just because the target advanced.
@@ -337,11 +338,28 @@ explicit verified fetch-start observation can supply this bounded integration
 exception.
 
 At expiry, source-changing operations that retain an older snapshot and
-`ready` require a separately approved sync/replan; metadata-only descriptions
+`ready` require a separately approved sync/replan, or the explicit operation-only
+extension below; metadata-only descriptions
 can still be updated without pretending the node is fresh. **Merge never
 uses grace:** fetch/check the actual current target, sync if needed, rerun
 validation, and explicitly ready again before merging. Do not fast-forward an
 occupied branch or silently broaden an approval to achieve this.
+
+For a specifically requested extension of an interrupted operation, use only
+`plan extend-freshness --operation <original-digest> --extend-by 1h`, then
+separately approve and apply that exact extension plan before continuing with
+the **original** approval. Read the
+[extension contract](references/recovery-commands.md#explicit-operation-only-freshness-extension).
+The receipt adds to the old absolute expiry, preserves the original verified
+fetch-start, leaves the original plan/journal untouched when recording the receipt,
+and requires current live ancestry and
+unchanged pinned inputs. It does not change the default or persisted graph
+freshness, grant validation/readiness, apply to another operation/import/restore,
+or permit merge grace. Ordinary auto mode cannot approve extensions; explicit
+YOLO delegates only their separate in-scope exact approval. An expired base
+window may be extended only when the approved new expiry is still in the future
+and every original identity/ancestry gate succeeds. Never refetch or rebuild
+retained candidates merely to renew their clock, or edit timestamps by hand.
 
 Perform this gate before each subsequent operation, not just once per session.
 Fast-forwarding does not authorize changing graph ownership, adopting external
@@ -666,10 +684,23 @@ To configure checks for recovered nodes during sync, use an id/validations-only
 `--spec` mapping active, unlanded node IDs to nonempty executable-plus-argv checks.
 Only named checks change; changed checks invalidate validation/readiness and are
 pinned in the approved plan. See [lifecycle commands](references/lifecycle-commands.md).
+Explicit owner source corrections use that reference's local-only `sourceRepairs`
+extension: pin the exact recorded owner heads and patches, reconstruct the original
+and corrected combined trees, and preserve the full-tree proof and normal recovery.
+It composes with explicit `--defer-validation` without dropping check definitions.
 When publication is not authorized, use an approved `sync --local-only` plan.
 It reconstructs and validates local branches without pushes, PR updates,
 draft changes, hosted footer refreshes, or backup uploads. Hosting identities
 and backup configuration remain intact, and publication stays pending.
+
+If repository rules forbid rewriting published history, enable the separately
+planned `sync --history-policy append-only` mode instead of normal replay and
+replacement. It preserves product and helper ancestry through hooked tree
+synchronization and identical-tree merge commits, persists the history policy
+for publication, and retains full-tree proof, freshness and validation gates.
+Read the [append-only contract](references/lifecycle-commands.md#append-only-source-repair-and-sync)
+before using it; unsupported reshape/adoption/import/restore/retarget operations
+are refused, and uncertain history joins require explicit abort/replanning.
 Preserve the live draft/non-draft state of eligible existing PRs, whether changed
 by the graph or manually, even when sync reconstructs their branches. Return
 blocked or superseded PRs to draft; never infer freshness or validation from
@@ -755,6 +786,16 @@ user's requested removal of that identified metadata. It refuses PRs, landings,
 published product branches and dependent nodes, retains the previous manifest
 in its journal, and preserves all Git refs, commits, files and worktrees. This
 is not source removal or cleanup; see [recovery commands](references/recovery-commands.md).
+
+For explicitly requested removal of a superseded hosted node, separately approve
+`remove-retired --node <id> --detach-hosted`. This opt-in permits only retired,
+unlanded nodes without dependents whose live PR is draft or closed. The plan pins
+the complete live PR and exact local/remote source identities, including recorded
+retained publication divergence; apply rechecks them. It detaches metadata only,
+retaining the previous manifest and every PR, branch, commit and worktree. Do not
+close the PR or delete resources implicitly. Abort pending operations first and
+replan validation afterward; refresh remaining hosted diagrams separately. The
+detached PR's existing diagram becomes historical.
 
 ## 6. Recovery and portability
 

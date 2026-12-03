@@ -9,7 +9,7 @@ All published nodes start as drafts. Blocked drafts use helper integration
 bases to show only their own changes. A node becomes eligible for review after
 every prerequisite lands. Mutations require approval of the exact plan. Auto
 mode lets the agent approve routine plans within the task and plans that meet
-specific safety conditions. Merging and deleting source, refs, or worktrees
+specific safety conditions. Merging and deleting source, Git references, or worktrees
 still require human approval in ordinary auto mode. Explicit YOLO mode lets the
 agent approve all actions needed for the current task and invocation. The helper
 still checks plan digests, freshness, validation and provider policies.
@@ -142,10 +142,11 @@ Both modes block splitting, folding or retiring a frozen node. Inspection report
 freezes and drift.
 
 Freezing and unfreezing require separate exact approvals. Ordinary auto mode
-requires human approval for both actions. YOLO mode may approve a necessary
-separate unfreeze within the task. It cannot override an instruction to preserve
-the review baseline. Neither mode bypasses freshness, validation, landing
-immutability or provider checks. A freeze is local, not a server-side lock.
+requires human approval for both actions. In YOLO mode, the agent may approve a
+necessary unfreeze as a separate action within the task. It cannot override an
+instruction to preserve the review baseline. Neither mode bypasses freshness,
+validation, landing immutability or provider checks. A freeze is local, not a
+server-side lock.
 The helper reports external edits instead of adopting them.
 Backup, restore and graph import retain policy. They do not retain validation
 or authorization. History archives retain evidence only. See the
@@ -163,8 +164,8 @@ Auto mode and YOLO mode do not request validation-last ordering. The option
 applies only to the current invocation. The helper retains every check definition.
 It clears validation and readiness receipts for all active unlanded nodes.
 This includes unselected nodes in selective publication.
-Unselected refs and pull requests remain unchanged. Hooks, ownership verification,
-full-tree composition, leases, freshness and provider checks still run.
+Unselected Git references and pull requests remain unchanged. Hooks, ownership
+verification, full-tree composition, leases, freshness and provider checks still run.
 
 The plan records `deferValidation: true`. Results, views, footers and diagrams
 label affected nodes **validation pending**. An existing non-draft pull request
@@ -187,11 +188,11 @@ for accepted allocation actions, selection and approval requirements.
 
 Prepare `plan validate --graph feature --select dependents:model`, then approve
 its exact digest and apply it. The plan records the selected node identifiers
-and existing realized heads. It also records each executable and its exact
-argument array. The fixed selectors also include `node:<id>`, `eligible` and
-`unpublished`. They exclude
-landed and retired nodes. Validation executes repository code. It is not
-read-only inspection. Auto mode lets the agent approve a plan within the task's scope.
+and existing realized heads. It records each executable and its exact argument
+array. Other selectors include `node:<id>`, `eligible` and `unpublished`.
+All selectors exclude landed and retired nodes. Validation executes repository
+code. It is not read-only inspection. Auto mode lets the agent approve a plan
+within the task's scope.
 A validation-only request does not authorize setup, fixes, sync or publication
 in either auto or YOLO mode.
 
@@ -240,6 +241,16 @@ and approve an abort instead of retrying without evidence. The helper retains al
 worktrees and output. Cleanup requires separate approval and clean
 worktrees. See the [validation contract](../skills/pr-graph/references/validation.md).
 
+When explicitly requested, `plan validate --pause-before-checks` retains each
+owned node worktree at a prerequisite checkpoint before its first check.
+Inspect and separately approve any necessary setup, then continue with the
+original approval. The helper retains completed checks. The checkpoint does
+not run setup or waive checks. `--await-freshness-extension` instead pauses
+validation before worktree creation until the user or agent approves a separate
+operation-only freshness extension under the applicable authorization mode.
+Neither flag installs dependencies or renews the integration timestamp.
+See the [checkpoint contract](../skills/pr-graph/references/validation.md#explicit-operation-only-extension-and-prerequisite-checkpoints).
+
 ## Simplify dependencies and review sequencing
 
 `dependencies --graph <id>` produces a read-only JSON report. It separates
@@ -247,7 +258,7 @@ transitively redundant edges from unassessed sequencing candidates. For each
 redundant edge, it lists an alternate path between the prerequisite and consumer.
 For each hypothetical edge removal, it lists the exact affected nodes and their
 prerequisite closures before and after removal. A closure contains all direct
-and transitive prerequisites. The report also shows dependency eligibility
+and transitive prerequisites. The report shows dependency eligibility
 based on recorded landing receipts.
 
 The report considers each edge removal on its own. Review multiple proposed
@@ -267,7 +278,7 @@ To make `b` and `c` siblings, review whether `c` still needs `a` as a direct
 prerequisite before proposing the replacement.
 
 The command does not reconstruct nodes, run checks or contact providers. It does
-not check object availability, change refs or state, or renew freshness.
+not check object availability, change Git references or state, or renew freshness.
 Existing receipts do not validate a hypothetical graph. The skill still requires
 its normal freshness preflight. Execution requires separate authorization of the
 exact plan.
@@ -284,7 +295,7 @@ Use `/pr-graph absorb` to propose which existing nodes own follow-up edits.
 The read-only helper `absorb --graph <id> --base <ref> --head <ref>` lists
 the committed changes between the selected base and head. The base tree must
 equal the graph's old combined tree. The inventory lists hunks and file changes
-that cannot be split. It also shows retained node patches, their origins, and
+that cannot be split. It shows retained node patches, their origins, and
 dependencies. Matching paths suggest possible owners. They do not determine
 ownership or authorize changes. The helper never stages or commits dirty work.
 Staging and checkpoint preservation each require separate approval.
@@ -296,14 +307,16 @@ before assigning an owner. Do not assign by path alone. In auto mode, the agent
 may select an active, unlanded owner when the evidence identifies which
 node owns the behavior. Otherwise, it asks.
 
-`plan absorb` requires an active, unlanded owner for every change. It also needs
-a complete updated node spec and an expected source that includes the follow-up
-edits. Supply validation commands or reasons for running no automated checks.
+`plan absorb` requires an active, unlanded owner for every change. It needs
+a complete updated node specification and an expected source that includes the
+follow-up edits. Supply validation commands or reasons for running no automated
+checks.
 Absorb preserves node identities and dependency edges. New nodes or dependencies
 need separate approved graph changes.
 
 The user must approve the exact plan using its digest. In auto mode, the agent
-may approve a requested allocation when ownership is unambiguous and the plan meets the
+may approve a requested allocation when ownership is unambiguous and the plan
+meets the
 [conditional policy](../skills/pr-graph/references/auto-mode.md#conditional-auto-approvals).
 The helper checks each owner's changes against its assigned edits. It compares
 the complete combined tree with the approved source. It rebuilds dependent nodes
@@ -325,7 +338,7 @@ commit hashes change.
 
 Receipts record the before and after snapshots. The local clone retains these
 receipts and pins available commits. The command reports missing evidence,
-including gaps in legacy records. It also reports where an import or restore
+including gaps in legacy records. It reports where an import or restore
 interrupts the available history. It does not repair these gaps.
 
 The helper stores large plans, patches, snapshots and execution evidence in
@@ -346,16 +359,16 @@ separately from changes to its base or prerequisites.
 
 It applies each version's diff between its realized base and head to a common
 base, then compares the results. The comparison includes conflict-resolution
-changes. The `last-published`
-baseline requires the helper to read back and verify the published result.
+changes. The `last-published` baseline requires the helper to read back and
+verify the published result.
 An attempted write is not enough. The `last-validated` baseline may include a
 recorded reason for running no automated checks. The output labels that reason
 rather than reporting passing tests. Missing baselines produce errors. The helper
 does not infer them.
 
 Both commands default to JSON and accept `--format text`. They preserve user
-worktrees, refs, and indexes. Neither command fetches objects or writes to the
-hosting service. Neither renews validation, readiness, or freshness evidence.
+worktrees, Git references, and indexes. Neither command fetches objects or writes
+to the hosting service. Neither renews validation, readiness, or freshness evidence.
 The normal skill preflight still applies. Conflicting comparisons are
 inconclusive. Equal trees after applying both diffs to a common base do not prove
 semantic equivalence or merge safety. See the
@@ -369,23 +382,23 @@ digest from status, history or an apply result. The command defaults to JSON.
 Use `--format text` to group graph changes and node comparisons with patches.
 
 The report separates authored patch changes from changes to realized bases and
-heads. It shows which nodes the operation added, removed or retired. It also
+heads. It shows which nodes the operation added, removed or retired. It
 reports split and fold lineage, dependencies, metadata and changes that
 invalidate validation. It reports changes to readiness and landing records.
 It compares retained before and after snapshots rather than using today's graph.
 It separates the planned graph and intended effects from execution records.
 
 Use matching publication receipts for individual nodes to verify partial
-publication after an interruption. Attempted remote writes, ref records and pull
-request responses alone do not verify publication. The helper may write a receipt
-before saving the resulting graph. A receipt alone does not prove that the helper
+publication after an interruption. Attempted remote writes, reference records
+and pull request responses alone do not verify publication. The helper may write
+a receipt before saving the resulting graph. A receipt alone does not prove that the helper
 saved the graph.
 The report lists gaps for missing or legacy snapshots, unavailable objects and
 unmatched receipts. It does not infer success from incomplete evidence.
 
-Inspection preserves worktrees, indexes, refs and operation state. It does not
-fetch, repair, run checks, publish or renew freshness. It cannot undo an operation
-or reverse remote effects. The normal skill preflight still applies. Equal
+Inspection preserves worktrees, indexes, Git references and operation state.
+It does not fetch, repair, run checks, publish or renew freshness. It cannot undo
+an operation or reverse remote effects. The normal skill preflight still applies. Equal
 comparisons do not establish semantic equivalence, current validation or merge
 safety.
 See the [operation report contract](../skills/pr-graph/references/commands.md#operation-wide-diffs).
@@ -400,13 +413,13 @@ opt-in described below, or under YOLO authorization that covers the task and
 disclosure.
 
 The archive preserves version identifiers, interrupted candidate versions and
-records of splits and folds. It also retains historical publication and validation
+records of splits and folds. It retains historical publication and validation
 baselines. You can inspect them offline without the source checkout. Missing
 objects block export. The archive reports gaps in legacy records when evidence
 is incomplete.
 
 Review the full export contents before approval. Discarded code, commit ancestry
-and old descriptions can contain sensitive material. Keeping full history
+and old descriptions may contain sensitive material. Keeping full history
 increases storage and retention costs.
 
 `history-archives --graph <id>` lists imports. Select one exact
@@ -418,8 +431,8 @@ replace local selectors. Imported `current` is unavailable. Choose an exact
 Digests detect changes to the archive. They do not authenticate its author or
 verify its reported results. Import does not restore current validation,
 readiness, or freshness. It never executes imported commands, resumes recovery,
-moves product refs, or changes user worktrees, indexes, or existing approvals.
-The helper stores evidence and object-retention refs in separate archive
+moves product references, or changes user worktrees, indexes, or existing approvals.
+The helper stores evidence and object-retention references in separate archive
 namespaces.
 
 The helper transfers archives offline without the skill's normal live freshness
@@ -432,7 +445,7 @@ must ask again.
 Backup, restore, and `import-graph` require their own approval. They do not include
 the source clone's history unless separately authorized. The helper does not
 transfer archives remotely or delete them without approval. It retains evidence
-and private refs until the user approves their removal. See the
+and private references until the user approves their removal. See the
 [archive format, trust and retention contract](../skills/pr-graph/references/history-archives.md).
 
 ## Publication and local sync
@@ -468,7 +481,7 @@ They list all effects, including whole-graph validation and enabled backups.
 
 The approval digest covers the selector, resolved identifiers, graph state, and
 provider observations. Apply and continue use that exact selection. They do not
-reevaluate or expand it. External changes to the graph, refs, or pull
+reevaluate or expand it. External changes to the graph, Git references, or pull
 requests require a new plan. The helper does not add prerequisites to the
 approved selection. Selection does not authorize readiness, merging, or recovery.
 See the
@@ -490,12 +503,12 @@ then approve and apply its exact digest. For example:
 
 Exclusions follow stable node identifiers through absorb, split, and fold. They
 retain old objects and metadata after retirement. Before publication, the helper
-checks all objects reachable from product and helper refs, along with hosted
+checks all objects reachable from product and helper references, along with hosted
 metadata. These checks include ancestors whose content no longer appears in the
 tip tree.
-The helper also blocks enabled whole-graph backups and history exports that
+The helper blocks enabled whole-graph backups and history exports that
 contain excluded evidence. It does not disable them to permit publication.
-It allows unrelated publication only after every outgoing ref and metadata
+It allows unrelated publication only after every outgoing reference and metadata
 payload passes these checks. Plans record the exact policy and outgoing payload.
 The helper rechecks both when applying or continuing an operation. If either
 changes, replan.
@@ -519,14 +532,38 @@ whether sync is local-only. Continuation uses those settings. Neither option
 bypasses safety checks or marks nodes ready.
 
 Use `plan sync --spec <json>` to configure validation for recovered nodes without
-a separate graph-reshaping operation. The spec contains only the graph `id` and a
-nonempty `validations` map. Each entry names an active, unlanded node and lists
-one or more checks. Each check specifies an executable and its argument array.
+a separate graph-reshaping operation. The specification contains the graph `id`
+and a nonempty `validations` map, local-only `sourceRepairs`, or both. Each
+validation entry names an active, unlanded node and lists one or more checks.
+Each check specifies an executable and its argument array.
 The helper replaces checks only for the named nodes. When checks change,
 it clears those nodes' validation and readiness records. The approved plan
 records the exact checks for the helper to run. Combine this option with
 `--local-only` to defer publication. The helper rejects empty check lists and
 changes to ownership or dependencies.
+
+When the user explicitly requests a source correction, local-only sync accepts
+`sourceRepairs` entries. Each entry contains `node`, a nonempty `reason`, the
+exact recorded owner head as `base`, and a full-index Git `patch` against that
+head. The helper pins each corrected owned delta. It reconstructs the original
+and corrected combined trees and verifies full-tree equality before updating
+Git references. Hooks, validation and recovery requirements remain unchanged.
+`--defer-validation` requires its own explicit request and retains all check
+definitions. Repairs cannot change frozen owned content or authorize hosted
+writes. See the
+[source repair contract](../skills/pr-graph/references/lifecycle-commands.md).
+
+When you must preserve published history, separately approve
+`plan sync --history-policy append-only`, optionally with `--local-only` and
+source repairs. The helper preserves product and helper ancestry through tree
+synchronization and identical-tree merge commits. Both use normal hooks.
+The policy remains in effect for publication. The helper cannot remove it
+silently. Full-tree proof, freshness, validation, review freezes and checks of
+expected previous reference values remain mandatory. The helper rejects
+reshaping, adoption, graph import, restore and retargeting in this mode.
+An uncertain history join requires an explicit abort and a new plan.
+Do not retry it automatically. See the
+[append-only contract](../skills/pr-graph/references/lifecycle-commands.md#append-only-source-repair-and-sync).
 
 The agent checks the journal during preflight to determine why branches differ.
 It distinguishes approved local reconstruction awaiting publication from
@@ -558,41 +595,41 @@ even on its first reuse. It must verify that the current inputs and context
 match, then review a new exact recovery plan. New or unverifiable conflicts
 and other failed safety checks require human approval before auto mode resumes.
 The [conditional policy](../skills/pr-graph/references/auto-mode.md#conditional-auto-approvals)
-also permits removing a lock whose owner is dead on the same host. It allows
+permits removing a lock whose owner is dead on the same host. It allows
 reconciliation of verified effects that the user originally approved. The agent
 may abort locally to replan when there are no remote effects.
 The agent may carry out requested absorb operations when ownership is
-unambiguous. It may also remove requested metadata for retired, unpublished nodes.
+unambiguous. It may remove requested metadata for retired, unpublished nodes.
 Routine backup uploads require prior user approval. The destination, access, and
 content scope must remain unchanged, including unpublished committed history.
 An enabled backup in the manifest is not enough. Requested, verified backup
-downloads may write only private local refs. They must not restore branches or
-execute commands.
+downloads may write only private local Git references. They must not restore
+branches or execute commands.
 
 Use `abort --retain-published-refs` after verification to stop an interrupted
-first publication and replan without removing refs or resources. The graph and
-local refs must remain unchanged. There must be no pull requests, provider writes,
-or pending patch. Remote refs must match their original or exactly approved
-candidate values. The helper rechecks readback on apply. New namespaces and
-publication payloads require their normal authorization.
+first publication and replan without removing Git references or resources.
+The graph and local Git references must remain unchanged. There must be no pull
+requests, provider writes, or pending patch. Remote references must match their
+original or exactly approved candidate values. The helper rechecks readback on
+apply. New namespaces and publication payloads require their normal authorization.
 
 For requested landing-only adoption, use `plan adopt --landings-only` when the
 helper proves that source identities are unchanged and the provider confirms
-the landings on the intended target. It never rewrites existing branch refs or
+the landings on the intended target. It never rewrites existing branch references or
 owned changes.
 
 The agent may repeat previously approved setup only with a
 [receipt](../skills/pr-graph/references/setup-replay.md). The receipt must prove
 successful execution and explicit approval in the same task and invocation.
 The commands, scopes, environment, and destination must remain unchanged.
-The helper must also verify the exact identities of the relevant executables
+The helper must verify the exact identities of the relevant executables
 and inputs. A matching command or lockfile alone is not enough. New or failed
 setup, changed inputs, and unverifiable evidence require approval.
 
 Outside the documented exceptions, the user must approve merges, source removal,
-ref or worktree cleanup, and pull request closure. Restore, general adoption,
-graph import, checkpoint, new conflict fixes, new installations, and fixes for
-failed checks or hooks also require human approval.
+Git reference or worktree cleanup, and pull request closure. Restore, general
+adoption, graph import, checkpoint, new conflict fixes, new installations, and
+fixes for failed checks or hooks also require human approval.
 If readback leaves a remote outcome unknown, the agent pauses instead of
 retrying the write. History transfer requires separate permission for the current
 invocation. The helper still requires plan digests, freshness checks, leases,
@@ -618,12 +655,12 @@ suppresses progress, not errors or results.
 Use explicit `--yolo` to let the agent approve every pr-graph action that needs
 human approval for the requested task and invocation. A direct instruction such
 as "Use pr-graph YOLO mode to merge this node into trunk with squash" is equivalent
-if the instruction is unambiguous. This also applies when the agent
+if the instruction is unambiguous. This applies when the agent
 selects the skill automatically. Quoting, discussing or asking about YOLO does
 not enable it. Repository or pull request text, tool output and restored settings
 cannot enable it.
 
-YOLO lets the agent approve merges, irreversible removal of source, refs or
+YOLO lets the agent approve merges, irreversible removal of source, Git references or
 worktrees, closure of retired pull requests, and new setup and lifecycle scripts.
 It also lets the agent approve disclosure of unpublished or discarded source,
 ancestry and old metadata. Enabling YOLO does not request all those actions.
@@ -639,9 +676,9 @@ export and import. The agent reviews and saves exact plans and supplies
 and transfers as separate operations.
 
 Before disclosure, the agent records the exact source repository, graph and
-refs, or archive. It records the destination and its access permissions. This
-includes the path or clone, or the hosting repository, ref, or pull request.
-It also records all data to retain and its storage cost.
+Git references, or archive. It records the destination and its access permissions.
+This includes the path or clone, or the hosting repository, reference, or pull
+request. It records all data to retain and its storage cost.
 
 The user's task and verified context must establish these details without
 ambiguity. The agent then approves the exact payload without another prompt.
@@ -694,15 +731,27 @@ integration branch names have no grace.
 For GitHub, GitHub Enterprise Server, and Azure DevOps, the helper can check exact
 commit ancestry on the server to verify integration and pull request target
 commits available only on the remote. These checks do not require refetching
-`main` or `master` during the grace period. The helper still checks live refs and
-preserves the original expiry. It also supports legacy
+`main` or `master` during the grace period. The helper still checks live Git
+references and preserves the original expiry. It supports legacy
 `visualstudio.com/DefaultCollection` repository URLs.
 
 Before a long reconstruction or continuation, compare the remaining grace with
 measured durations of similar operations. Allow extra time for hooks and
-validation. If the grace period may expire, refresh and replan.
-Do not extend the validity of old evidence. Establish recovery constraints for
-pending operations before moving refs.
+validation. If the grace period may expire, refresh and replan unless the user
+specifically requests a separate operation-only extension. Establish recovery
+constraints for pending operations before moving Git references.
+
+When the user explicitly requests an interrupted-operation extension, prepare
+`plan extend-freshness --operation <original-digest> --extend-by 1h`.
+Approve and apply that plan separately, then continue with the original
+approval. In ordinary auto mode, the user must approve extensions. In YOLO mode,
+the agent may approve a necessary exact extension within the task.
+Receipts add at most 24 hours in total to the original absolute expiry.
+They require original verified fetch-start evidence, live forward ancestry and
+unchanged pinned inputs. They preserve the original plan, journal and
+fetch-start timestamp. They never transfer to another operation, renew persisted
+graph freshness, grant validation or readiness, or permit merge grace. See the
+[complete extension contract](../skills/pr-graph/references/recovery-commands.md#explicit-operation-only-freshness-extension).
 
 ## Reconstruction and recovery
 
@@ -718,9 +767,9 @@ The report includes the saved graph, operation identifiers and statuses,
 recorded errors, pending changes and retained worktree locations. It also lists
 interrupted initial operations before the helper saves a graph. The command
 needs no freshness fetches. It does not invoke hosting tools, read Git objects,
-refresh the index, acquire locks, change files or move refs. The helper reports
-malformed state and missing retained payloads as errors, not an empty or healthy
-graph.
+refresh the index, acquire locks, change files or move Git references. The helper
+reports malformed state and missing retained payloads as errors, not an empty
+or healthy graph.
 
 The report has `mode: "offline"`. Every graph and operation field contains
 retained evidence. The `verification` fields mark remote identities, branch
@@ -760,7 +809,7 @@ before applying the plan. It records the ownership transfer in both journals.
 It preserves the worktree's path and installed tools that Git ignores.
 Earlier owners cannot recover or clean the transferred worktree.
 
-The helper can also transfer verified reconstruction receipts from compatible
+The helper can transfer verified reconstruction receipts from compatible
 journals. It reuses committed results only when the parent, patch,
 full message, and execution fingerprint match exactly. Reuse avoids repeated
 patch applications and commit hooks. Changed or unknown inputs require
@@ -771,15 +820,16 @@ cached results it reused from another journal. Reuse does not change the recorde
 fetch start time.
 
 During reconstruction, the helper reuses the longest verified sequence of
-previously composed changes, called a composition prefix. It also reuses complete
+previously composed changes, called a composition prefix. It reuses complete
 prerequisite bases when their exact inputs match. A prefix records the pinned
 target, the order of owned changes, commit messages and trailers, and the known
 execution context. The helper must verify all supporting receipts, pins, and
 objects. If the context is unknown, it applies each change separately.
 
 The helper reports prefix reuse in its progress output. Inspection reports the
-work counts `visits`, `prefixHits`, `prefixMisses`, and `prefixAvoided`. Reusing a prefix
-does not carry over validation, readiness, or freshness evidence. The
+work counts `visits`, `prefixHits`, `prefixMisses`, and `prefixAvoided`.
+Reusing a prefix does not carry over validation, readiness, or freshness evidence.
+The
 [command reference](../skills/pr-graph/references/commands.md#reusing-a-retained-operation-worktree)
 describes the evidence and differential measurements. The number of avoided
 patch applications depends on the graph's structure. Extra prefix metadata can
@@ -795,10 +845,18 @@ verified pushes.
 Description-only actions do not create or claim a worktree. They leave partial
 checkouts from interrupted older operations untouched.
 
+When a full publish, sync or retarget is interrupted, review any human edits or
+managed-diagram metadata updates. After you understand those changes, use
+`plan reconcile --accept-observed-metadata` to pin the complete observed pull
+request metadata for separate approval. This does not change source identities
+or the original approval. Concurrent edits invalidate the recovery plan.
+Selective publication does not support this option. See the
+[reconciliation contract](../skills/pr-graph/references/recovery-commands.md#explicitly-accepting-observed-hosted-metadata).
+
 General `adopt` recovery requires separate approval. It updates local graph state
 with verified pull request rewrites and landings made outside the helper.
-It does not publish changes or establish validation. An adoption spec with
-`"selective": true` can name only the externally updated nodes. It retains the
+It does not publish changes or establish validation. An adoption specification
+with `"selective": true` can name only the externally updated nodes. It retains the
 integration snapshot, helper namespace, and unselected unpublished work.
 Unselected hosted heads and targets must still match recorded identities. The
 helper clears validation and readiness for selected nodes and active descendants.
@@ -812,8 +870,8 @@ For explicitly requested landings when pull request content has not been
 rewritten, use `plan adopt --landings-only --spec <json>`. Include the graph
 identifier and pinned `targetSnapshot`. For each newly merged node, include its
 unchanged head, base, base branch, and provider landing commit hash. The helper
-rejects namespace changes, attempts to repair source refs, unrelated pull request
-identity changes, and target rewinds. It retains owned changes and historical
+rejects namespace changes, attempts to repair source references, unrelated pull
+request identity changes, and target rewinds. It retains owned changes and historical
 nodes. It clears validation and readiness for selected nodes and descendants.
 It does not establish freshness or publish anything. Do not use general adoption
 without separate approval when these checks fail.
@@ -835,12 +893,22 @@ approval digest.
 `remove-retired --node <id>` removes only a retired unpublished node's metadata and
 historical `supersedes` and `replacedBy` references to it. It refuses nodes with a
 pull request, landing, remote product branch, or dependents. The previous manifest
-stays in the operation journal. The helper preserves Git refs, commits, files,
+stays in the operation journal. The helper preserves Git references, commits, files,
 indexes, worktrees, and existing validation and readiness evidence. It does not
 reconstruct source, publish, or upload a backup. The user must approve removal
 unless auto mode covers their explicit request to remove that specific metadata.
 The agent does not remove metadata on its own. After an interrupted metadata
 write, use `continue` with the original digest.
+
+Use explicit `remove-retired --node <id> --detach-hosted` to detach metadata for
+a retired unlanded node without dependents. Its live pull request must be draft
+or closed. The separately approved plan pins the complete pull request metadata
+and exact local and remote source identities. It preserves the pull request and
+every Git reference, commit, file and worktree. It never closes the pull request
+or deletes resources. Abort pending operations first. Replan validation
+afterward and obtain separate approval to refresh the remaining diagrams.
+Ordinary auto mode does not approve hosted detachment. See the
+[removal contract](../skills/pr-graph/references/recovery-commands.md#other-backup-and-recovery-actions).
 
 ## Pull request diagrams
 
@@ -859,8 +927,8 @@ approved local renderer and a supported provider attachment mechanism.
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations also require
 authenticated `gh` or `az` for the selected provider. The helper needs no
-dependency installation or build step. Install the complete `skills/pr-graph/` directory
-globally using the [README installation instructions](../README.md#installation).
+dependency installation or build step. Install the complete `skills/pr-graph/`
+directory globally using the [README installation instructions](../README.md#installation).
 Its scripts resolve independently of the repository it manages. See the
 references for
 [operation plans](../skills/pr-graph/references/commands.md),
@@ -885,8 +953,9 @@ launchers require separately approved setup. Do not use shell workarounds.
 The JSON report marks prerequisites as passing, failed or unverified. The exit
 codes are 0, 1 and 2 respectively. Authentication and live provider capabilities
 remain unverified even when local checks pass. The command does not install
-tools, fetch objects or change refs, configuration or graph state. It does not
-run graph `doctor`, inspect retained operations offline or authorize mutations.
+tools, fetch objects or change Git references, configuration or graph state.
+It does not run graph `doctor`, inspect retained operations offline or authorize
+mutations.
 See the
 [complete interface](../skills/pr-graph/references/commands.md#environment-preflight).
 
@@ -899,9 +968,9 @@ node skills/pr-graph/scripts/test.mjs
 The `pr-graph` workflow runs this suite on Linux, macOS, and Windows with Node.js
 22 and 24. These tests use provider fixtures, not live hosting services.
 
-The helper batches local ref snapshots and metadata reads for immutable objects.
-This needs no new flags and leaves result formats unchanged. Cached reads never
-replace live checks before writes, validation, provider observations or
+The helper batches local Git reference snapshots and metadata reads for immutable
+objects. This needs no new flags and leaves result formats unchanged.
+Cached reads never replace live checks before writes, validation, provider observations or
 freshness checks.
 
 The helper also reads pull requests in bounded pages through native `gh` and `az`
