@@ -17,8 +17,8 @@ const retainedWorktrees = (journal) => journal.validationWorkers ?
   journal.validationWorkers.map((worker, index) => ({ worker: index, worktree: worker.path })) :
   journal.validationResults.filter((result) => result.worktree);
 
-function noPending(ctx, operation) {
-  const pending = state.journals(ctx, ({ id, status }) => ({ id, status }))
+function noPending(ctx, operation, journals = state.journals(ctx)) {
+  const pending = journals
     .find((j) => j.status === "running" && j.id !== operation);
   requireValue(!pending, `Interrupted operation ${pending?.id} must be continued or explicitly aborted first.`);
 }
@@ -219,11 +219,11 @@ function report(journal, executed = new Set(), alreadyDone = false, extension = 
     cleanup: "Worktrees and output retained; cleanup requires its own approved plan." };
 }
 
-export function applyValidationPlan(ctx, plan, io) {
+export function applyValidationPlan(ctx, plan, io, journals) {
   requireValue(plan.previousDigest === digest(plan.graph) &&
     digest(selectNodes(plan.graph, plan.validationSelection?.selector, plan.facts)) === digest(plan.validationSelection),
   "Invalid pinned validation selection; create a fresh plan.");
-  noPending(ctx, plan.approval);
+  noPending(ctx, plan.approval, journals);
   let journal = state.readJson(state.journalFile(ctx, plan.approval), true);
   requireValue(!journal || (journal.id === plan.approval && digest(journal.plan) === digest(plan)),
     "Validation operation journal identity mismatch.");

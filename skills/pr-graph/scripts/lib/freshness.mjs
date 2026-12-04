@@ -97,13 +97,39 @@ function verifyReceipt(ctx, entry, basis) {
   "Forged or tampered freshness extension receipt.");
 }
 
-export function operationFreshness(ctx, journal, journals = state.journals(ctx)) {
-  const entries = journals.filter((entry) =>
-    (entry.plan?.action === ACTION && entry.plan.operation === journal.id) ||
-    entry.freshnessReceipt?.operation === journal.id);
+export function freshnessReader(ctx, journals = state.journals(ctx)) {
+  const extensions = new Map();
+  const fetches = new Map();
+  const append = (index, key, entry) => {
+    if (!index.has(key)) index.set(key, []);
+    index.get(key).push(entry);
+  };
+  const fetchKey = (graph, observation) => JSON.stringify([
+    graph?.id, observation?.target, observation?.sha, observation?.startedAt,
+  ]);
+  for (const entry of journals) {
+    const plan = entry.plan;
+    if (plan?.fetchObservation) append(fetches, fetchKey(plan.graph, plan.fetchObservation), entry);
+    // Keep both claims so malformed evidence cannot hide from either operation.
+    const operations = new Set([plan?.action === ACTION ? plan.operation : undefined,
+      entry.freshnessReceipt?.operation]);
+    for (const operation of operations) {
+      if (operation === undefined) continue;
+      append(extensions, operation, entry);
+    }
+  }
+  return (journal) => verifyOperationFreshness(ctx, journal, extensions.get(journal.id) ?? [], (graph) =>
+    fetches.get(fetchKey(graph, { ...graph.integration, startedAt: graph.integration.verifiedAt })) ?? []);
+}
+
+export function operationFreshness(ctx, journal, journals) {
+  return freshnessReader(ctx, journals)(journal);
+}
+
+function verifyOperationFreshness(ctx, journal, entries, fetchJournals) {
   if (!entries.length) return null;
   const verified = original(ctx, journal.id);
-  const basis = identity(ctx, verified, journals);
+  const basis = identity(ctx, verified, fetchJournals(verified.plan.graph));
   for (const entry of entries) verifyReceipt(ctx, entry, basis);
   const originalExpiresAt = basis.integration.verifiedAt + MAIN_FRESHNESS_MS;
   let effectiveExpiresAt = originalExpiresAt;
@@ -128,19 +154,20 @@ function currentBasis(ctx, operation, graphId) {
   requireValue(journal.status === "running" && !journal.finalizing && !journal.worktreeReusedBy,
     "Freshness extension requires a current interrupted operation with retained ownership.");
   requireValue(graphId === undefined || graphId === journal.plan.graph.id, "Freshness extension graph mismatch.");
-  requireValue(!state.journals(ctx).some((entry) => entry.status === "running" && entry.id !== operation),
+  const journals = state.journals(ctx);
+  requireValue(!journals.some((entry) => entry.status === "running" && entry.id !== operation),
     "Another interrupted operation must be recovered first.");
   const graph = state.load(ctx, journal.plan.graph.id, true);
   requireValue((graph ? digest(graph) : null) === journal.plan.previousDigest,
     "Freshness extension graph state changed; do not extend an outdated operation.");
-  return { journal, basis: identity(ctx, journal), journalDigest: digest(journal),
+  return { journal, journals, basis: identity(ctx, journal, journals), journalDigest: digest(journal),
     journalStatus: journal.status, graphDigest: graph ? digest(graph) : null };
 }
 
 export function createFreshnessPlan(ctx, options, verify) {
   const extendByMs = extensionDuration(options.extendBy);
   const input = currentBasis(ctx, options.operation, options.graph);
-  const previous = operationFreshness(ctx, input.journal);
+  const previous = operationFreshness(ctx, input.journal, input.journals);
   const oldExpiresAt = previous?.effectiveExpiresAt ?? input.basis.integration.verifiedAt + MAIN_FRESHNESS_MS;
   const plan = { version: VERSION, action: ACTION, repository: ctx.root, common: ctx.common,
     operation: input.journal.id, graphId: input.basis.graphId, basis: input.basis,
@@ -179,7 +206,7 @@ export function applyFreshnessPlan(ctx, plan, verify) {
   requireValue(digest(input.basis) === digest(plan.basis) && input.journalDigest === plan.journalDigest &&
     input.journalStatus === plan.journalStatus && input.graphDigest === plan.graphDigest,
   "Freshness extension inputs changed; create a fresh extension plan.");
-  const previous = operationFreshness(ctx, input.journal);
+  const previous = operationFreshness(ctx, input.journal, input.journals);
   requireValue((previous?.receipt ?? null) === plan.priorReceipt &&
     (previous?.effectiveExpiresAt ?? input.basis.integration.verifiedAt + MAIN_FRESHNESS_MS) === plan.oldExpiresAt,
   "Conflicting or outdated freshness extension; replan.");

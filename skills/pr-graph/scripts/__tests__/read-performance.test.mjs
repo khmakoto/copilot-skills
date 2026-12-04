@@ -10,7 +10,8 @@ import { localBranches, refId, out, readObjects, withObjectView } from "../lib/g
 import { digest, prerequisites, topological } from "../lib/graph.mjs";
 import { reference } from "./generated.mjs";
 import { history } from "../lib/history.mjs";
-import { createPlan, inspect } from "../lib/operations.mjs";
+import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
+import { freshnessReader, operationFreshness } from "../lib/freshness.mjs";
 import * as state from "../lib/state.mjs";
 
 let sequence = 0;
@@ -191,4 +192,130 @@ test("freshness inspection reuses full-ID ancestry only within each live observa
   const next = measure(f, () => inspect(f.ctx, graph.id));
   assert.ok(Object.values(next.value.freshness).every((f) => f.integration.status === "stale"));
   assert.equal(next.commands.filter((args) => args[0] === "merge-base").length, 1);
+});
+
+test("freshness diagnostics group growing multi-graph histories once, including zero receipts", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const parse = JSON.parse;
+  const read = fs.readFileSync;
+  const list = fs.readdirSync;
+  let counts;
+  t.mock.method(JSON, "parse", function (...args) {
+    const value = parse.apply(this, args);
+    if (!value?.plan?.graph) return value;
+    counts.decodedJournals++;
+    return new Proxy(value, { get(target, key, receiver) {
+      if (key === "freshnessReceipt") counts.lookupVisits++;
+      return Reflect.get(target, key, receiver);
+    } });
+  });
+  t.mock.method(fs, "readFileSync", function (file, ...args) {
+    const value = read.call(this, file, ...args);
+    if (path.dirname(String(file)) === path.join(f.ctx.dir, "operations")) {
+      counts.journalReads++;
+      counts.journalBytes += Buffer.byteLength(value);
+    }
+    return value;
+  });
+  t.mock.method(fs, "readdirSync", function (dir, ...args) {
+    if (String(dir) === path.join(f.ctx.dir, "operations")) counts.scans++;
+    return list.call(this, dir, ...args);
+  });
+  let written = 0;
+  for (const size of [16, 32, 64]) {
+    for (; written < size; written++) {
+      const id = digest({ operation: written });
+      state.atomicJson(state.journalFile(f.ctx, id), { id, status: "done",
+        plan: { action: "sync", graph: { id: written % 2 ? "other" : "example" } } });
+    }
+    counts = { scans: 0, journalReads: 0, journalBytes: 0, decodedJournals: 0, lookupVisits: 0 };
+    const report = inspect(f.ctx, "example");
+    assert.equal(report.operations.length, size / 2);
+    assert.ok(report.operations.every((op) => op.status === "done" && !Object.hasOwn(op, "freshnessExtension")));
+    assert.equal(counts.scans, 1);
+    assert.equal(counts.journalReads, size);
+    assert.equal(counts.decodedJournals, size);
+    assert.equal(counts.lookupVisits, size);
+    t.diagnostic(`${size} journals, ${size / 2} selected: ${JSON.stringify(counts)}; ` +
+      `previous filtering visited ${size * size / 2} entries.`);
+    counts.lookupVisits = 0;
+    assert.deepEqual(inspect(f.ctx, "example", { offline: true }).operations, report.operations);
+    assert.equal(counts.lookupVisits, 0);
+  }
+});
+
+test("one freshness read boundary avoids repeated journal and shared-payload decoding", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const patch = "retained patch\n".repeat(1024);
+  for (let i = 0; i < 16; i++) {
+    const id = digest({ operation: i });
+    state.saveJournal(f.ctx, { id, status: "done", plan: { action: "sync",
+      graph: { id: i % 2 ? "other" : "example", nodes: Array.from({ length: 16 }, (_, n) => ({
+        id: `n${n}`, description: "retained description ".repeat(32), change: { patch },
+      })) } } });
+  }
+  const read = fs.readFileSync;
+  const parse = JSON.parse;
+  let counts;
+  t.mock.method(fs, "readFileSync", function (file, ...args) {
+    const value = read.call(this, file, ...args);
+    const kind = path.basename(path.dirname(String(file)));
+    if (["operations", "payloads"].includes(kind)) {
+      counts[kind].reads++;
+      counts[kind].bytes += Buffer.byteLength(value);
+    }
+    return value;
+  });
+  t.mock.method(JSON, "parse", function (...args) {
+    const value = parse.apply(this, args);
+    if (Array.isArray(value)) counts.payloadDecodes++;
+    return value;
+  });
+  const measureRead = (action) => {
+    counts = { operations: { reads: 0, bytes: 0 }, payloads: { reads: 0, bytes: 0 }, payloadDecodes: 0 };
+    return { value: action(), counts };
+  };
+  const baseline = measureRead(() => {
+    const journals = state.journals(f.ctx);
+    const result = journals.map((journal) => operationFreshness(f.ctx, journal, journals));
+    state.journals(f.ctx, ({ id, status }) => ({ id, status }));
+    return result;
+  });
+  const shared = measureRead(() => {
+    const journals = state.journals(f.ctx);
+    const freshness = freshnessReader(f.ctx, journals);
+    const result = journals.map(freshness);
+    journals.map(({ id, status }) => ({ id, status }));
+    return result;
+  });
+  assert.deepEqual(shared.value, baseline.value);
+  assert.equal(shared.counts.operations.reads, 16);
+  assert.equal(baseline.counts.operations.reads, shared.counts.operations.reads * 2);
+  assert.ok(shared.counts.payloads.reads > 0);
+  assert.ok(shared.counts.payloadDecodes > 0);
+  for (const kind of ["operations", "payloads"]) {
+    assert.equal(baseline.counts[kind].bytes, shared.counts[kind].bytes * 2);
+  }
+  assert.equal(baseline.counts.payloadDecodes, shared.counts.payloadDecodes * 2);
+  t.diagnostic(JSON.stringify({ repeatedBoundary: baseline.counts, sharedBoundary: shared.counts }));
+});
+
+test("completed validation readback shares its freshness and pending-operation journal scan", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const plan = createPlan(f.ctx, "validate", { graph: graph.id, selector: "node:a" });
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  const list = fs.readdirSync;
+  let scans = 0;
+  t.mock.method(fs, "readdirSync", function (dir, ...args) {
+    if (String(dir) === path.join(f.ctx.dir, "operations")) scans++;
+    return list.call(this, dir, ...args);
+  });
+  const replay = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(replay.alreadyDone, true);
+  assert.deepEqual(replay.validation, result.validation);
+  assert.equal(scans, 1);
 });

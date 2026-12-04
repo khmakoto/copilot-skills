@@ -76,6 +76,16 @@ rebuilding. Storage tests measure serialized/written bytes, durable writes,
 retained size, and history-read work without elapsed-time thresholds. A future
 index needs separate measured justification and must remain rebuildable.
 
+Online operation diagnostics group freshness-extension evidence by original
+operation once per read boundary, including entries identified by either their
+plan or receipt. Fetch-proof candidates are grouped by graph and exact fetch
+observation, then checked against the complete original evidence as before.
+Continuation and extension checks share the journal collection
+within that boundary. These in-memory lookups are not persisted or reused after
+mutations, fetches, or revalidation. Full journal/payload decoding, approval and
+receipt verification, and live observations remain required; offline diagnostics
+still do not verify freshness. Receipt-chain traversal is unchanged.
+
 ## Bounded measurements
 
 `scripts/__tests__/storage.test.mjs` compares real inline writes with shared
@@ -93,6 +103,16 @@ opens increased from 41 to 62. This is not evidence that a secondary lookup inde
 would improve latency; no index is introduced. Tests gate logical equivalence,
 byte/work reductions, complete reference integrity and crash recovery, not
 wall-clock thresholds.
+
+The read-performance fixtures cover growing multi-graph histories with no
+extension receipts: for 16, 32, and 64 journals with half selected, freshness
+grouping visits 16, 32, and 64 entries instead of 128, 512, and 2048 repeated
+filter visits. They separately measure journal reads/bytes, shared-payload
+reads/bytes, and payload decoding when two checks share one journal collection
+instead of loading it twice. Sparse-receipt regressions retain exact verification
+and detect changed receipts and corrupt unselected payloads at the next boundary.
+These are bounded work-count measurements, not disk-latency or end-to-end speedup
+claims.
 
 The growing-evidence fixture starts with 512 receipts in both a map and an
 array, then updates/adds receipts across 12 transitions. It checks that written
