@@ -22,7 +22,7 @@ import { planAbsorb, verifyAbsorb } from "./absorb.mjs";
 import { createValidationPlan, applyValidationPlan, validationRecoveryPlan, applyValidationRecovery } from "./validation.mjs";
 import { createFreezePlan, applyFreezePlan, checkFreezePlan, assertFreezes,
   assertFrozenObservations, freezeReport, mergeFreezes } from "./freezes.mjs";
-import { createFreshnessPlan, applyFreshnessPlan, operationFreshness } from "./freshness.mjs";
+import { createFreshnessPlan, applyFreshnessPlan, operationFreshness, freshnessReader } from "./freshness.mjs";
 import {
   loadPolicy, effectivePolicy, createPolicyPlan, applyPolicyPlan, outboundScope,
   assertOutbound, checkOutbound, mergePolicies,
@@ -1694,8 +1694,9 @@ export function applyPlan(ctx, plan, approval, yes) {
     if (plan.action === "review-freeze") return applyFreezePlan(ctx, plan, validationIO(ctx));
     if (plan.action === "validate") {
       const journal = state.readJson(state.journalFile(ctx, plan.approval), true);
-      const validationContext = { ...ctx, operationFreshness: journal ? operationFreshness(ctx, journal) : null };
-      return applyValidationPlan(validationContext, plan, validationIO(validationContext));
+      const journals = state.journals(ctx);
+      const validationContext = { ...ctx, operationFreshness: journal ? operationFreshness(ctx, journal, journals) : null };
+      return applyValidationPlan(validationContext, plan, validationIO(validationContext), journals);
     }
     if (["export-history", "import-history"].includes(plan.action)) return applyHistoryTransferPlan(ctx, plan);
     if (plan.action === "import-graph") return step("Importing approved local DAG snapshot", () => applyImportPlan(ctx, plan));
@@ -1731,8 +1732,9 @@ export function applyPlan(ctx, plan, approval, yes) {
         freshness: freshnessReport(ctx, graph, observe(ctx, graph, getProvider(ctx, graph))) };
     }
     requireValue(!journal || !["aborted", "superseded"].includes(journal.status), "Operation was aborted or superseded.");
-    ctx = { ...ctx, operationFreshness: journal ? operationFreshness(ctx, journal) : null };
-    const other = state.journals(ctx, ({ id, status }) => ({ id, status }))
+    const journals = state.journals(ctx);
+    ctx = { ...ctx, operationFreshness: journal ? operationFreshness(ctx, journal, journals) : null };
+    const other = journals
       .filter((j) => j.id !== plan.approval && j.status === "running");
     requireValue(!other.length, `Interrupted operation ${other[0]?.id} must be continued or explicitly aborted first.`);
     journal ??= {
@@ -2425,8 +2427,9 @@ export function inspect(ctx, id, { offline = false } = {}) {
 
 function operationDiagnostics(ctx, id, offline = false) {
   const journals = state.journals(ctx);
+  const freshness = offline ? null : freshnessReader(ctx, journals);
   return journals.filter((j) => j.plan.graph?.id === id).map((j) => {
-    const extension = offline ? null : operationFreshness(ctx, j, journals);
+    const extension = freshness ? freshness(j) : null;
     return {
       id: j.id, status: j.status, error: j.error, pending: j.pendingChange,
       ...(extension ? { freshnessExtension: extension } : {}),

@@ -5,8 +5,9 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fixture, git, cli } from "./fixtures.mjs";
 import { tree, context } from "../lib/git.mjs";
-import { load, lock, save, journalFile, readJson } from "../lib/state.mjs";
+import { load, lock, save, journalFile, readJson, saveJournal, journals } from "../lib/state.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
+import { freshnessReader } from "../lib/freshness.mjs";
 import { digest, MAIN_FRESHNESS_MS } from "../lib/graph.mjs";
 import { history, interdiff } from "../lib/history.mjs";
 
@@ -328,6 +329,86 @@ function interruptedFreshness(t, { target = "main", fetchEvidence = true,
     } };
 }
 
+test("freshness lookup groups sparse receipts without revisiting unrelated graph histories", (t) => {
+  const f = interruptedFreshness(t, { directEvidence: false });
+  const extension = f.extend();
+  const expected = applyPlan(f.ctx, extension, extension.approval, true).freshnessExtension;
+  let written = 0;
+  for (const size of [8, 16, 32]) {
+    for (; written < size; written++) {
+      const id = digest({ unrelatedOperation: written });
+      saveJournal(f.ctx, { id, status: "done", plan: { action: "sync",
+        graph: { id: written % 2 ? "other" : f.graph.id }, evidence: "retained evidence\n".repeat(512) } });
+    }
+    const snapshot = journals(f.ctx);
+    const visits = new Map();
+    const planVisits = new Map();
+    const freshness = freshnessReader(f.ctx, snapshot.map((entry) => new Proxy(entry, {
+      get(target, key, receiver) {
+        if (key === "freshnessReceipt") visits.set(target.id, (visits.get(target.id) ?? 0) + 1);
+        if (key === "plan") planVisits.set(target.id, (planVisits.get(target.id) ?? 0) + 1);
+        return Reflect.get(target, key, receiver);
+      },
+    })));
+    assert.equal([...visits.values()].reduce((a, b) => a + b, 0), snapshot.length);
+    for (const entry of snapshot) {
+      assert.deepEqual(freshness(entry), entry.id === f.sync.approval ? expected : null);
+    }
+    assert.ok(snapshot.filter((entry) => entry.id !== extension.approval).every((entry) => visits.get(entry.id) === 1));
+    assert.ok(snapshot.filter((entry) => entry.plan.evidence).every((entry) => planVisits.get(entry.id) === 1));
+    const report = inspect(f.ctx, f.graph.id);
+    assert.deepEqual(report.operations.find((op) => op.id === f.sync.approval).freshnessExtension, expected);
+    assert.equal(report.operations.filter((op) => op.freshnessExtension).length, 1);
+  }
+  const second = f.extend();
+  applyPlan(f.ctx, second, second.approval, true);
+  assert.deepEqual(inspect(f.ctx, f.graph.id).operations.find((op) => op.id === f.sync.approval)
+    .freshnessExtension.receipts, [extension.approval, second.approval]);
+  const file = journalFile(f.ctx, second.approval);
+  const bytes = fs.readFileSync(file);
+  const changed = readJson(file);
+  changed.freshnessReceipt.newExpiresAt++;
+  fs.writeFileSync(file, JSON.stringify(changed));
+  assert.throws(() => inspect(f.ctx, f.graph.id), /tampered freshness extension receipt/);
+  fs.writeFileSync(file, bytes);
+  assert.equal(inspect(f.ctx, f.graph.id).operations.find((op) => op.id === f.sync.approval)
+    .freshnessExtension.receipt, second.approval);
+  const unrelated = path.join(f.ctx.dir, "payloads");
+  const payload = fs.readdirSync(unrelated).find((name) =>
+    fs.readFileSync(path.join(unrelated, name), "utf8") === "retained evidence\n".repeat(512));
+  assert.ok(payload);
+  fs.writeFileSync(path.join(unrelated, payload), "corrupt unselected graph evidence after a read boundary");
+  assert.throws(() => inspect(f.ctx, f.graph.id), /Corrupt retained payload/);
+  assert.throws(() => inspect(f.ctx, f.graph.id, { offline: true }), /Corrupt retained payload/);
+});
+
+test("extension planning and continuation share journal reads only until the next mutation", (t) => {
+  const f = interruptedFreshness(t, { directEvidence: false });
+  const list = fs.readdirSync;
+  let scans = 0;
+  t.mock.method(fs, "readdirSync", function (dir, ...args) {
+    if (String(dir) === path.join(f.ctx.dir, "operations")) scans++;
+    return list.call(this, dir, ...args);
+  });
+  const extension = f.extend();
+  assert.equal(scans, 1);
+  let beforeWrite;
+  f.ctx.storageEvent = (event) => {
+    if (event.phase === "before-record" && event.file === journalFile(f.ctx, extension.approval)) beforeWrite = scans;
+  };
+  scans = 0;
+  applyPlan(f.ctx, extension, extension.approval, true);
+  assert.equal(beforeWrite, 1);
+  assert.equal(scans, 2, "receipt readback must use a new collection after persisting the extension");
+  beforeWrite = undefined;
+  f.ctx.storageEvent = (event) => {
+    if (event.phase === "before-record" && event.file === journalFile(f.ctx, f.sync.approval)) beforeWrite ??= scans;
+  };
+  scans = 0;
+  assert.throws(() => applyPlan(f.ctx, f.sync, f.sync.approval, true), /Validation failed/);
+  assert.equal(beforeWrite, 1);
+});
+
 for (const target of ["main", "master"]) {
   test(`${target} explicit extension resumes retained local-only sync without changing its plan, clock or graph default`, (t) => {
     const f = interruptedFreshness(t, { target, directEvidence: false });
@@ -539,6 +620,7 @@ test("forged/tampered extension receipts cannot resume or grant validation and r
     (e) => { e.freshnessReceipt.newExpiresAt++; },
     (e) => { e.freshnessReceipt.recordedAt = plan.newExpiresAt; },
     (e) => { e.freshnessReceipt.operation = "0".repeat(64); },
+    (e) => { e.plan.operation = "0".repeat(64); },
     (e) => { e.plan.basis.integration.verifiedAt++; },
     (e) => { e.plan.graphId = "other"; },
     (e) => { e.status = "running"; },
