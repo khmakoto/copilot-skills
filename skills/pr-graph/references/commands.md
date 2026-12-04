@@ -62,6 +62,84 @@ and exit nonzero. Errors include the retained operation ID when applicable.
 `history`, `interdiff`, and `operation-diff` also accept `--format text`;
 their default is JSON.
 
+## Execution deadlines
+
+Existing commands remain unlimited unless explicitly configured. For read-only
+inspection or planning, pass `--execution-limits <json>` with a nonempty object
+containing any of `readMs`, `writeMs`, `validationMs`: positive integer milliseconds
+at most 2147473647. Omitted categories remain unlimited. Example:
+
+```json
+{ "readMs": 60000, "writeMs": 120000, "validationMs": 900000 }
+```
+
+```text
+node "<helper>" plan validate --repo "<repo>" --graph feature --select "node:api" --execution-limits "<limits.json>" --out "<new-plan.json>"
+node "<helper>" apply --repo "<repo>" --plan "<new-plan.json>" --yes --approve "<digest>"
+```
+
+Plans pin the complete `executionLimits` object in their full-payload digest.
+Apply/continue reject the flag and use only approved values, never rereading the
+limits file or an environment default. Different limits require a new plan and
+approval; first recover an interrupted operation. Repository discovery before
+loading a continuation plan is outside the approved execution boundary. Limits
+are per subprocess, not a whole-operation deadline. Repository checks use
+`validationMs` even when their executable is Git. Native provider observations
+use `readMs`, mutations use `writeMs`; recognized read-only Git commands use
+`readMs`, other Git commands conservatively use `writeMs` (including fetch,
+checkout, hooks and signing subprocesses). Neither progress nor a heartbeat
+extends a deadline or proves execution health.
+
+Configured commands run shell-free with explicit argv through a disposable
+Node supervisor. Intent and the exact operation plan precede launch. Output,
+PID/process-group evidence and outcomes are retained locally under
+`<git-common-dir>/pr-graph/executions/<id>/`; before repository discovery they
+use an owned OS temporary directory reported on failure. No credentials or
+environment dump is persisted. Input/argv/output can still contain sensitive
+repository data: preserve the complete directory and treat it like a plan.
+Each command retains at most 128 MiB of combined stdout/stderr; overflow also
+interrupts conservatively. Execution evidence is not automatically deleted.
+Interrupted temporary object views and commit-message directories are also
+retained at the exact paths referenced by the command intent, not removed while
+recovery context or child execution may still be needed.
+
+On POSIX, the child leads a new process group; timeout sends SIGKILL to that
+owned group and checks its disappearance. On Windows, timeout uses the native
+`taskkill.exe /PID <exact-owned-pid> /T /F` while the root is still owned and
+awaits termination evidence. If the Windows root exited before its inherited
+pipes close, its old PID is not killed or reused as a tree identity: termination
+remains unverified. The supervisor waits at most two additional seconds for
+termination; a separate outer watchdog bounds supervisor failure (deadline plus
+seven seconds, excluding normal process/filesystem scheduling overhead).
+Missing evidence, permission failures and lingering groups retain the mutation
+lock, even after the helper exits. Dead-owner unlock also checks child evidence;
+age, quiet output and a dead helper alone never establish safe unlock. Windows
+unverified tree outcomes require external process investigation; the helper
+cannot certify disappearance from a dead root PID and will not unlock them.
+
+These are execution controls, not a sandbox or universal process-containment
+mechanism. Tools that deliberately escape process groups/tree ownership, launch
+independent daemons or delegate external jobs are outside the termination model;
+do not use deadlines as proof those jobs stopped. Establish their ownership and
+termination separately before recovery. No timeout authorizes killing unrelated
+processes, deleting worktrees/output, installing dependencies or automatic retries.
+
+`status --offline` includes retained `executionTimeout`/`pendingExecution`
+diagnostics when present. A timed-out read is incomplete; a write or check may
+already have produced effects. Original apply/continue stops, including after a
+supervisor/helper interruption with pending execution intent. A per-operation
+execution ledger also blocks replay when a command has no normal operation journal;
+retain `executions/operations/` and the saved exact plans in `executions/plans/`
+alongside the command directories. Such evidence is not permission to fabricate
+a journal or force replay through an unsupported recovery path. A supported hosted
+write or Git push requires available readback and a separately approved exact
+`reconcile` plan before continuation; unavailable/inconsistent readback blocks.
+Other timed-out local/read/check commands require inspection and explicit
+abort/replanning or applicable existing resolution, not remote reconciliation.
+Validation timeouts retain pending checks and cannot grant pass/readiness receipts.
+Recovery never changes the original plan or treats a matching tree as proof that
+a timed-out hook, validation, signing process or provider request completed.
+
 ### Offline recovery diagnostics
 
 `status --graph <id> --offline` reads retained local state when hosting or

@@ -11,6 +11,7 @@ history/<graph-id>/<receipt-digest>.json
 payloads/<payload-digest>
 publication-policies/<graph-id>.json
 mutation.lock
+executions/<execution-id>/
 trees/<operation-id>/
 ```
 
@@ -75,6 +76,15 @@ Graph files are version-checked and atomically replaced. Corruption is an error,
 not an empty graph. Journals record intent before changes and individual write
 results afterward. The repository-wide mutation lock covers operations through
 their writes; it is not expired based on age.
+
+Opt-in [subprocess deadlines](commands.md#execution-deadlines) retain per-command
+intent, output and termination evidence. Approved plans pin separate read/write/
+validation limits. Timeouts and pending execution intent block blind continuation;
+potentially completed hosted writes need supported readback and separate exact
+reconciliation. Unverified child termination retains the mutation lock and blocks
+dead-owner unlock. Process-tree controls are not containment of detached daemons
+or external jobs; never infer those stopped from a timeout. No automatic cleanup,
+retry or dependency installation results from a deadline.
 
 Each plan includes a digest, exact changes/commands, local/remote observations,
 and provider payload inputs. The helper verifies approval and freshness.

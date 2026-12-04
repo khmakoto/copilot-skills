@@ -13,6 +13,7 @@ import { historyArchives } from "./lib/history-archive.mjs";
 import { inspectAbsorb } from "./lib/absorb.mjs";
 import { inspectDependencies } from "./lib/dependencies.mjs";
 import { preflight } from "./lib/preflight.mjs";
+import { executionLimits, setExecutionContext, withExecution } from "./lib/execution.mjs";
 
 const HELP = `pr-graph (Node.js 22+, Git 2.31+)
 
@@ -42,6 +43,7 @@ Prepare a concrete execution/mutation plan:
                              Separate exact approval; add to this interrupted operation's expiry only
   validate --select <selector>  Rerun configured checks at pinned heads; no reconstruction or publication
   --failed-checks <json>     Diagnostic-only rerun of named prior failures; no graph validation receipt
+  --execution-limits <json>  Opt-in readMs/writeMs/validationMs; plan pins limits for apply/continue
   --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate
   --await-freshness-extension  Pause plan validate until its separate operation-only extension is approved
   --pause-before-checks      Pause each validation worktree for separately approved prerequisite setup
@@ -99,7 +101,7 @@ function args(argv) {
   const known = new Set(["repo", "graph", "spec", "out", "node", "strategy", "remote",
     "backup-ref", "backup-branch", "operation", "body-file", "plan", "approve", "base", "head", "landing",
     "fetch-observation", "commit-trailers-file", "reuse-worktree", "nodes", "source-repo",
-    "from", "to", "format", "select", "archive", "validation-environment", "failed-checks", "extend-by", "history-policy", "provider"]);
+    "from", "to", "format", "select", "archive", "validation-environment", "failed-checks", "extend-by", "history-policy", "provider", "execution-limits"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { positional.push(a); continue; }
@@ -118,9 +120,13 @@ export function main(argv) {
   const { flags, positional } = args(argv);
   const [command, action] = positional;
   if (!command || command === "help") return process.stdout.write(HELP);
-  return step(command === "plan" ? `Planning ${action}` : command === "apply" || command === "continue"
+  requireValue(flags["execution-limits"] === undefined || !["apply", "continue"].includes(command),
+    "Apply/continue use approved execution limits; changing limits requires a new plan.");
+  const limits = flags["execution-limits"] === undefined ? undefined :
+    executionLimits(state.readJson(path.resolve(flags["execution-limits"])));
+  return withExecution(limits, { action: command }, () => step(command === "plan" ? `Planning ${action}` : command === "apply" || command === "continue"
     ? `${command === "continue" ? "Continuing" : "Applying"} approved operation` : `Inspecting ${command}`,
-  () => execute(flags, command, action));
+  () => execute(flags, command, action)));
 }
 
 function execute(flags, command, action) {
@@ -129,8 +135,8 @@ function execute(flags, command, action) {
   requireValue(flags.provider === undefined || command === "preflight", "Use --provider only with preflight.");
   if (command === "preflight") {
     requireValue(action === undefined && Object.keys(flags).every((key) =>
-      ["repo", "provider", "remote", "quiet"].includes(key)),
-    "Preflight accepts only --repo, --provider, --remote, and --quiet; no graph is required.");
+      ["repo", "provider", "remote", "quiet", "execution-limits"].includes(key)),
+    "Preflight accepts only --repo, --provider, --remote, --execution-limits, and --quiet; no graph is required.");
     const cwd = path.resolve(flags.repo ?? process.cwd());
     requireValue(fs.statSync(cwd).isDirectory(), "Preflight --repo must name an existing directory.");
     const report = preflight({ cwd, provider: flags.provider, remote: flags.remote });
@@ -177,6 +183,7 @@ function execute(flags, command, action) {
   requireValue(flags["landings-only"] === undefined || (command === "plan" && action === "adopt"),
     "Use --landings-only only when planning adopt; apply and continue use the approved plan's mode.");
   const ctx = step("Locating repository", () => git.context(flags.repo ?? process.cwd()));
+  setExecutionContext(ctx);
   let result;
   if (operationReport) {
     requireValue(flags.graph && flags.operation && flags.node === undefined,
@@ -188,8 +195,8 @@ function execute(flags, command, action) {
     result = historyArchives(ctx, flags.graph);
   } else if (command === "dependencies") {
     requireValue(flags.graph && action === undefined &&
-      Object.keys(flags).every((key) => ["repo", "graph", "quiet"].includes(key)),
-    "Dependencies requires --graph and accepts only --repo and --quiet; mutations use approved deps plans.");
+      Object.keys(flags).every((key) => ["repo", "graph", "quiet", "execution-limits"].includes(key)),
+    "Dependencies requires --graph and accepts only --repo, --execution-limits and --quiet; mutations use approved deps plans.");
     result = inspectDependencies(ctx, flags.graph);
   } else if (command === "absorb") {
     requireValue(flags.graph && flags.base && flags.head, "Absorb requires --graph, --base and --head.");
@@ -237,6 +244,7 @@ function execute(flags, command, action) {
     const spec = flags.spec ? state.readJson(path.resolve(flags.spec)) : undefined;
     result = createPlan(ctx, action, {
       graph: flags.graph, spec, node: flags.node, strategy: flags.strategy,
+      executionLimits: flags["execution-limits"] ? state.readJson(path.resolve(flags["execution-limits"])) : undefined,
       archive: flags.archive,
       sourceRepo: flags["source-repo"],
       publishNodes: flags.nodes === undefined ? undefined : flags.nodes.split(","),

@@ -22,6 +22,15 @@ The helper accepts `--repo <working-tree-path>`; the skill need not live there.
 Read [commands](references/commands.md) before the first operation and
 [graph and changes](references/graph-and-changes.md) before designing a split.
 
+When requested, configure opt-in helper `--execution-limits <json>` for separate
+read, write and validation deadlines. Include the exact limits in each approved
+plan; never override them on apply/continue. Omitted limits remain unlimited.
+Timeouts preserve output and uncertain effects, not failure proof or retry
+permission. Inspect retained evidence and use separately approved recovery;
+unverified child termination retains mutation ownership. Read the
+[deadline contract](references/commands.md#execution-deadlines), including its
+process-tree limitations. Do not retry commands or remove locks automatically.
+
 For installation or prerequisite diagnostics, use helper `preflight` before
 planning, without an existing graph. Select `--provider local|github|ado` or
 `--remote <name>` when repository resolution is ambiguous. It checks the running

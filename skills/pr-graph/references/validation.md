@@ -1,5 +1,12 @@
 # Standalone graph validation
 
+Optional `--execution-limits <json>` pins `validationMs` in the exact plan for
+both standalone and reconstruction validation. Omitted limits remain unlimited;
+apply/continue cannot override them. Timeout retains output and pending command
+evidence, grants no validation/readiness receipt, and blocks automatic reruns.
+Inspect before explicit abort/replanning; unresolved child execution also retains
+mutation ownership. See [execution deadlines](commands.md#execution-deadlines).
+
 ## Explicit publish-first, validate-last plans
 
 Validation-first remains the default. Only a direct request to run automated
