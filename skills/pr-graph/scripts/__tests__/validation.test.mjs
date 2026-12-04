@@ -104,7 +104,7 @@ test("failed-check diagnostics recheck source evidence before execution", (t) =>
   assert.ok(journal(f, plan).validationResults.every((r) => !r.worktree && !r.checks.length));
 });
 
-test("observed signal failures require abort before diagnostic replanning and never transfer validation", (t) => {
+test("self-termination diagnostics respect platform outcomes and never transfer validation", (t) => {
   const f = fixture({ names: ["a"] });
   t.after(() => f.dispose());
   const repaired = path.join(f.dir, "repaired");
@@ -112,11 +112,26 @@ test("observed signal failures require abort before diagnostic replanning and ne
     `if (!require('node:fs').existsSync(${JSON.stringify(repaired)})) process.kill(process.pid, 'SIGTERM')`)];
   f.apply("split", { spec: f.spec, deferValidation: true });
   const source = planValidation(f);
-  assert.throws(() => apply(f, source), /terminated by a signal/);
   const options = { graph: "example", selector: "node:a",
     failedChecks: { operation: source.approval, checks: [{ node: "a", index: 0 }] } };
-  assert.throws(() => createPlan(f.ctx, "validate", options), /Interrupted operation/);
-  f.apply("abort", { operation: source.approval });
+  if (process.platform === "win32") {
+    assert.equal(apply(f, source).validation.success, false);
+    const record = journal(f, source);
+    const check = record.validationResults[0].checks[0];
+    assert.equal(record.status, "done");
+    assert.equal(check.status, "failed");
+    assert.equal(check.signal, undefined);
+    assert.notEqual(check.exitCode, 0);
+    assert.ok(Number.isFinite(check.completedAt));
+  } else {
+    assert.throws(() => apply(f, source), /terminated by a signal/);
+    const check = journal(f, source).validationResults[0].checks[0];
+    assert.equal(check.status, "uncertain");
+    assert.equal(check.signal, "SIGTERM");
+    assert.throws(() => createPlan(f.ctx, "validate", options), /Interrupted operation/);
+    f.apply("abort", { operation: source.approval });
+  }
+  const historical = journal(f, source);
   fs.writeFileSync(repaired, "fixed prerequisite");
   const before = state.load(f.ctx, "example");
   const result = apply(f, createPlan(f.ctx, "validate", options));
@@ -124,6 +139,7 @@ test("observed signal failures require abort before diagnostic replanning and ne
   assert.equal(result.validation.diagnosticOnly, true);
   assert.deepEqual(result.graph, before);
   assert.deepEqual(state.load(f.ctx, "example"), before);
+  assert.deepEqual(journal(f, source), historical);
 });
 
 test("explicit deferred selective publication invalidates current receipts graph-wide without running checks", (t) => {
