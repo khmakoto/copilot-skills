@@ -19,8 +19,8 @@ export function extensionDuration(value) {
   return duration;
 }
 
-function original(ctx, operation) {
-  const journal = state.readJson(state.journalFile(ctx, operation));
+function original(ctx, operation, cache) {
+  const journal = state.readJson(state.journalFile(ctx, operation), false, cache);
   const plan = journal.plan;
   requireValue(journal.id === operation && plan?.approval === operation && sealed(plan) && plan.version === VERSION &&
     plan.repository === ctx.root && plan.common === ctx.common,
@@ -82,13 +82,13 @@ function receiptFor(plan, recordedAt) {
   return { ...receipt, digest: digest(receipt) };
 }
 
-function verifyReceipt(ctx, entry, basis) {
+function verifyReceipt(ctx, entry, basis, basisDigest, cache) {
   const p = entry.plan;
   requireValue(entry.id === p?.approval && sealed(p) && p.version === VERSION && p.action === ACTION && p.operation === basis.operation &&
     p.graphId === basis.graphId && p.repository === ctx.root && p.common === ctx.common &&
-    digest(p.basis) === digest(basis) && entry.status === "done",
+    digest(p.basis) === basisDigest && entry.status === "done",
   "Invalid freshness extension approval or operation scope.");
-  requireValue(digest(state.readJson(state.journalFile(ctx, entry.id), true)) === digest(entry),
+  requireValue(digest(state.readJson(state.journalFile(ctx, entry.id), true, cache)) === digest(entry),
     "Freshness extension journal storage identity changed.");
   const recordedAt = entry.freshnessReceipt?.recordedAt;
   validateWindow(p, now(ctx));
@@ -128,21 +128,30 @@ export function operationFreshness(ctx, journal, journals) {
 
 function verifyOperationFreshness(ctx, journal, entries, fetchJournals) {
   if (!entries.length) return null;
-  const verified = original(ctx, journal.id);
+  const cache = new Map();
+  const verified = original(ctx, journal.id, cache);
   const basis = identity(ctx, verified, fetchJournals(verified.plan.graph));
-  for (const entry of entries) verifyReceipt(ctx, entry, basis);
+  const basisDigest = digest(basis);
+  const successors = new Map();
+  const conflict = "Conflicting or disconnected freshness extension receipts; inspect and recover explicitly.";
+  for (const entry of entries) verifyReceipt(ctx, entry, basis, basisDigest, cache);
+  for (const entry of entries) {
+    const predecessor = entry.plan.priorReceipt;
+    requireValue(!successors.has(predecessor), conflict);
+    successors.set(predecessor, entry);
+  }
   const originalExpiresAt = basis.integration.verifiedAt + MAIN_FRESHNESS_MS;
   let effectiveExpiresAt = originalExpiresAt;
   let priorReceipt = null;
   const receipts = [];
+  const visited = new Set();
   while (receipts.length < entries.length) {
-    const next = entries.filter((entry) => entry.plan.priorReceipt === priorReceipt);
-    requireValue(next.length === 1 && !receipts.includes(next[0].id),
-      "Conflicting or disconnected freshness extension receipts; inspect and recover explicitly.");
-    const entry = next[0];
+    const entry = successors.get(priorReceipt);
+    requireValue(entry && !visited.has(entry.id), conflict);
     requireValue(entry.plan.oldExpiresAt === effectiveExpiresAt,
       "Outdated freshness extension expiry; replan from the current receipt.");
     receipts.push(entry.id);
+    visited.add(entry.id);
     priorReceipt = entry.id;
     effectiveExpiresAt = entry.plan.newExpiresAt;
   }

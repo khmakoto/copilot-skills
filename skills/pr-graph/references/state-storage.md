@@ -84,7 +84,17 @@ Continuation and extension checks share the journal collection
 within that boundary. These in-memory lookups are not persisted or reused after
 mutations, fetches, or revalidation. Full journal/payload decoding, approval and
 receipt verification, and live observations remain required; offline diagnostics
-still do not verify freshness. Receipt-chain traversal is unchanged.
+still do not verify freshness.
+
+Each operation's complete receipt set is verified before building a predecessor
+lookup and walking the chain with a visited set. Grouping and traversal are linear
+in the number of receipts, not repeated scans of the receipt set or growing
+output array. Forks, cycles, disconnected evidence and outdated expiry links
+remain errors. Every receipt's complete logical plan and stored journal identity
+are checked. Only the common basis digest and verified immutable payload bytes
+are reused within that operation's verification call; a subsequent call rereads
+the original journal and receipts with a fresh payload cache. No verification
+result or live observation is cached, and no receipt-count limit is introduced.
 
 ## Bounded measurements
 
@@ -113,6 +123,16 @@ instead of loading it twice. Sparse-receipt regressions retain exact verificatio
 and detect changed receipts and corrupt unselected payloads at the next boundary.
 These are bounded work-count measurements, not disk-latency or end-to-end speedup
 claims.
+
+`scripts/__tests__/freshness-chain.test.mjs` measures valid chains of 8, 16, 32
+and 64 receipts, including shared approval text. Predecessor-property visits
+are 32, 64, 128 and 256, with no growing-array membership scans. Each measurement
+rereads all receipt journals plus the original operation, but reads each of two
+shared payload blocks only once. SHA-256 calls grow from 67 to 459 and hashed
+bytes from about 292 KB to 2.14 MB across those bounds: complete logical approval
+hashing remains required and linear in the evidence size, not eliminated by
+storage deduplication. Regressions reject changed journals and corrupt shared
+approval payloads on the next verification, as well as invalid chain evidence.
 
 The growing-evidence fixture starts with 512 receipts in both a map and an
 array, then updates/adds receipts across 12 transitions. It checks that written
