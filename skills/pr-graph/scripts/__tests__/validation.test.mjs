@@ -36,6 +36,112 @@ function productState(f) {
   };
 }
 
+function diagnosticFixture(t) {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  const repaired = path.join(f.dir, "repaired");
+  const retry = command(`if (!require('node:fs').existsSync(${JSON.stringify(repaired)})) process.exit(3)`);
+  f.spec.nodes[0].validations = [command("console.log('unselected pass')"), retry];
+  f.spec.nodes[1].validations = [retry];
+  f.apply("split", { spec: f.spec, deferValidation: true });
+  const source = planValidation(f);
+  apply(f, source);
+  const failedChecks = { operation: source.approval,
+    checks: [{ node: "a", index: 1 }, { node: "b", index: 0 }] };
+  return { ...f, source, repaired, failedChecks,
+    diagnostic: (request = failedChecks, selector = "unpublished") =>
+      createPlan(f.ctx, "validate", { graph: "example", selector, failedChecks: request }) };
+}
+
+test("CLI failed-check diagnostics execute only named failures without changing graph evidence or history", (t) => {
+  const f = diagnosticFixture(t);
+  fs.writeFileSync(f.repaired, "fixed prerequisite");
+  const request = path.join(f.dir, "failed-checks.json");
+  fs.writeFileSync(request, JSON.stringify(f.failedChecks));
+  const planned = cli(f.root, "plan", "validate", "--graph", "example",
+    "--select", "unpublished", "--failed-checks", request);
+  assert.equal(planned.status, 0, planned.stderr);
+  const plan = JSON.parse(planned.stdout);
+  const before = state.load(f.ctx, "example");
+  const source = journal(f, f.source);
+  const product = productState(f);
+  assert.throws(() => applyPlan(f.ctx, plan, "wrong", true), /approval/);
+  const result = apply(f, plan);
+  assert.equal(result.validation.diagnosticOnly, true);
+  assert.equal(result.validation.success, true);
+  assert.equal(result.validation.sourceOperation, f.source.approval);
+  assert.deepEqual(result.validation.results.map((r) => r.checks.map((c) => c.status)),
+    [["not-selected", "passed"], ["passed"]]);
+  assert.equal(result.validation.results[0].checks[0].source, "not-executed");
+  assert.deepEqual(state.load(f.ctx, "example"), before);
+  assert.deepEqual(journal(f, f.source), source);
+  assert.deepEqual(productState(f), product);
+  assert.equal(journal(f, plan).validated, undefined);
+  assert.equal(apply(f, plan).alreadyDone, true);
+});
+
+test("failed-check diagnostics reject passing, duplicate, out-of-scope and changed commands", (t) => {
+  const f = diagnosticFixture(t);
+  const request = (checks) => ({ operation: f.source.approval, checks });
+  assert.throws(() => f.diagnostic(request([{ node: "a", index: 0 }])), /recorded failed/);
+  assert.throws(() => f.diagnostic(request([{ node: "a", index: 1 }, { node: "a", index: 1 }])), /Duplicate/);
+  assert.throws(() => f.diagnostic(request([{ node: "b", index: 0 }]), "node:a"), /selected active node/);
+  assert.throws(() => f.diagnostic(request([])), /nonempty checks/);
+  assert.throws(() => f.diagnostic(request([{ node: "a", index: 99 }])), /recorded failed/);
+  const graph = state.load(f.ctx, "example");
+  graph.nodes[0].validations[1] = command("console.log('different command')");
+  state.save(f.ctx, graph);
+  assert.throws(() => f.diagnostic(), /configured command changed/);
+});
+
+test("failed-check diagnostics recheck source evidence before execution", (t) => {
+  const f = diagnosticFixture(t);
+  const plan = f.diagnostic();
+  const source = journal(f, f.source);
+  source.error = "Source journal changed after planning";
+  state.saveJournal(f.ctx, source);
+  assert.throws(() => apply(f, plan), /source evidence changed/);
+  assert.ok(journal(f, plan).validationResults.every((r) => !r.worktree && !r.checks.length));
+});
+
+test("self-termination diagnostics respect platform outcomes and never transfer validation", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const repaired = path.join(f.dir, "repaired");
+  f.spec.nodes[0].validations = [command(
+    `if (!require('node:fs').existsSync(${JSON.stringify(repaired)})) process.kill(process.pid, 'SIGTERM')`)];
+  f.apply("split", { spec: f.spec, deferValidation: true });
+  const source = planValidation(f);
+  const options = { graph: "example", selector: "node:a",
+    failedChecks: { operation: source.approval, checks: [{ node: "a", index: 0 }] } };
+  if (process.platform === "win32") {
+    assert.equal(apply(f, source).validation.success, false);
+    const record = journal(f, source);
+    const check = record.validationResults[0].checks[0];
+    assert.equal(record.status, "done");
+    assert.equal(check.status, "failed");
+    assert.equal(check.signal, undefined);
+    assert.notEqual(check.exitCode, 0);
+    assert.ok(Number.isFinite(check.completedAt));
+  } else {
+    assert.throws(() => apply(f, source), /terminated by a signal/);
+    const check = journal(f, source).validationResults[0].checks[0];
+    assert.equal(check.status, "uncertain");
+    assert.equal(check.signal, "SIGTERM");
+    assert.throws(() => createPlan(f.ctx, "validate", options), /Interrupted operation/);
+    f.apply("abort", { operation: source.approval });
+  }
+  const historical = journal(f, source);
+  fs.writeFileSync(repaired, "fixed prerequisite");
+  const before = state.load(f.ctx, "example");
+  const result = apply(f, createPlan(f.ctx, "validate", options));
+  assert.equal(result.validation.success, true);
+  assert.equal(result.validation.diagnosticOnly, true);
+  assert.deepEqual(result.graph, before);
+  assert.deepEqual(state.load(f.ctx, "example"), before);
+  assert.deepEqual(journal(f, source), historical);
+});
+
 test("explicit deferred selective publication invalidates current receipts graph-wide without running checks", (t) => {
   const f = fixture({ remote: true, names: ["a", "b"] });
   t.after(() => f.dispose());

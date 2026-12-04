@@ -64,6 +64,60 @@ Interactive mode requires human approval. Ordinary auto mode can approve an
 in-scope validation plan; YOLO uses its normal task-bound authorization. Neither
 mode permits fixes, setup, sync or publication merely because validation fails.
 
+## Diagnostic-only failed-check reruns
+
+Only an explicit request to rerun particular failures permits
+`plan validate --graph <id> --select <selector> --failed-checks <json>`.
+The JSON contains `operation`, the digest of a completed or explicitly aborted
+full validation operation in this repository and graph, and nonempty `checks`:
+`[{"node":"model","index":2}]`. Indices are zero-based original command positions.
+The node selector must include each requested active node; other selected nodes
+execute nothing. Commands run in normal node/command order, not request order.
+
+The helper pins the source journal digest, historical heads and outcomes,
+original command indices and executable/argv, current exact heads, complete
+configured commands and normal live observations. Only recorded failed or
+unavailable commands, or observed signal terminations with completion evidence,
+qualify. Unresolved in-flight commands, passing/skipped checks, duplicate entries,
+changed commands and diagnostic-operation chains are rejected. A changed head
+does not reuse the old pass: each requested diagnostic executes at the new
+plan's exact head. Source-evidence changes block execution and require replanning.
+
+Normal approval, freshness, ownership, isolation, dirty-output and uncertain-
+outcome gates remain. Fresh per-node worktrees are required; do not combine this
+mode with `--validation-environment`. Existing explicit prerequisite pauses and
+operation-only freshness-extension gates retain their normal contracts.
+
+Results are marked `diagnosticOnly` and retained in the new operation journal.
+Unselected checks/nodes are `not-selected`; no prior pass becomes current.
+The helper does not save graph state or update validation receipts, pending
+status, readiness or graph history, even if every diagnostic passes. Preserve
+historical results and separately approve complete configured validation before
+claiming full current validation. Ordinary validation still runs every check.
+No automatic setup, fixes, retries, publication or cleanup is authorized.
+
+## Build-runner task selection
+
+Before approving expensive monorepo validation, verify the build runner's
+selection semantics against repository guidance. Where a supported read-only
+task listing or dry run exists, inspect selected targets, prerequisite tasks,
+and downstream-consumer expansion. A dry-run label alone does not establish
+read-only behavior: discovery that executes repository configuration or scripts
+retains the normal command authorization and effect-review requirements.
+
+Choose the narrowest command that preserves required coverage and prerequisites;
+do not assume similarly named flags have equivalent semantics. Keep explicitly
+required consumer checks even when avoiding unintended consumer expansion.
+Do not remove prerequisites, substitute a smaller diagnostic, or weaken checks
+merely to reduce task counts. If no safe preview is available, state the
+uncertainty rather than inventing the task closure.
+
+This concerns tasks inside a configured validation command, not pr-graph node
+selection. Changes to approved command arrays require the existing separately
+approved check-configuration workflow and a new exact execution plan. This
+guidance does not mandate a dry run for every check or prescribe one runner's
+flags to another repository.
+
 ## Pinned scope and execution
 
 Use the [fixed selectors](commands.md#graph-relative-node-selection): `node:<id>`,
@@ -108,6 +162,51 @@ and ambiguous spawn/recording outcomes stop the operation. Repository commands
 are **not sandboxed**: arbitrary checks can access shared refs, configuration,
 network and files outside their working directory. Approval must review these
 effects; isolation is checkout separation, not a security guarantee.
+
+## Diagnosing source and runtime mismatches
+
+When validation contradicts the inspected source, check the executable, module
+path, package-local dependency links, and generated or built exports actually
+consumed by the failing command before proposing source or assertion changes.
+Use targeted diagnostics in that command's worker and resolution context;
+manifests and source declarations alone do not prove runtime availability.
+For example, missing enum members can make comparisons between undefined
+values match unexpectedly even when the source declarations look correct.
+
+If stale or missing prerequisites are demonstrated, obtain the required
+approval for scoped setup or rebuilding. Verify the resulting runtime artifacts
+and preservation of the pinned source, index and HEAD, then rerun the original
+check through its supported execution/recovery path. Preserve historical
+outcomes; a successful diagnostic does not replace required validation.
+Do not assume every failure is environmental, weaken assertions, or rebuild
+unrelated packages. This is targeted failure diagnosis, not a mandatory broad
+inspection or rebuild before every check.
+
+## Diagnosing stalled checks
+
+A heartbeat proves runner liveness, not check progress. When a check remains
+unusually quiet or the user questions its duration, identify the exact owned
+command and process tree. Compare available log changes, cumulative CPU time,
+I/O counters and child-process activity across separated observations, scoped
+to that operation. Do not inspect unrelated processes or launch another
+continuation while the original command remains active.
+
+Distinguish slow active work, suspected inactivity and an evidenced blocker.
+Elapsed time, a quiet log or one idle sample alone is insufficient to establish
+a stall or its cause. Report sustained inactivity promptly, with the observed
+interval and evidence limitations; do not keep presenting wrapper heartbeats
+as evidence that the check is progressing. If platform diagnostics are
+unavailable, state that uncertainty rather than inventing activity or failure.
+
+Preserve captured output, command identity and journal evidence. Respect
+explicit keep-alive instructions and the invocation's approval boundaries;
+request a decision when termination would conflict with them. Before any
+authorized termination, reverify the exact owned processes and target only
+those processes, never a name-based or shared-environment-wide kill.
+Observe exit and recorded outcome before recovery; termination is not a
+passing result or permission to restart. Signaled or uncertain outcomes retain
+the normal stop-and-recovery contract above. Do not silently add timeouts,
+weaken checks, discard historical results or blindly retry.
 
 ## Explicit operation-only extension and prerequisite checkpoints
 

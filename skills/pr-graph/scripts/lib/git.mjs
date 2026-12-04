@@ -177,9 +177,13 @@ export function context(cwd = process.cwd()) {
   return { root, common, dir: path.join(common, "pr-graph") };
 }
 
-export function remoteRefs(cwd, remote) {
+export function remoteRefs(cwd, remote, branches) {
   if (!remote) return {};
-  const output = out(cwd, ["ls-remote", "--heads", "--", remote]);
+  requireValue(branches === undefined || Array.isArray(branches), "Invalid branch selection.");
+  const refs = branches === undefined ? undefined :
+    [...new Set(branches.map((branch) => `refs/heads/${checkBranch(cwd, branch)}`))];
+  if (refs?.length === 0) return {};
+  const output = out(cwd, ["ls-remote", "--heads", "--", remote, ...(refs ?? [])]);
   return Object.fromEntries(output.split("\n").filter(Boolean).map((l) => {
     const [sha, ref] = l.split(/\s+/);
     return [ref, sha];

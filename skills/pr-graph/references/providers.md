@@ -141,6 +141,21 @@ environment with an approved auth broker/shim, follow that environment's
 instructions. A broken authentication bridge is a blocker, not permission to
 use another credential path.
 
+When native authentication fails, distinguish executable or transport failures
+from credential rejection before proposing login or configuration changes.
+Use bounded, non-secret diagnostics in the same execution context, following
+environment permissions. For a Windows-backed credential helper under WSL,
+a harmless Windows executable can help test interoperability independently of
+authentication. A failed interoperability probe is evidence of a transport
+problem, not proof that credentials are valid or that no other failure exists.
+
+After transport recovery, verify the original native read path before resuming
+through the normal workflow. One successful probe does not establish a permanent
+fix or replace required live observations. Do not borrow another session's
+transport, restart shared infrastructure, switch credential paths, or retry
+uncertain writes. This is targeted diagnosis when evidence indicates a launcher,
+broker or interoperability failure, not a mandatory probe for every auth error.
+
 The helper disables Azure CLI's dynamic extension installation. Install required
 tools separately with approval. Executable-plus-argv invocation never joins
 arguments into a shell command. Environments exposing only a `.cmd`/shell wrapper

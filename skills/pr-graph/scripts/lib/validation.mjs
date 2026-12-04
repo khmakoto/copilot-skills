@@ -79,6 +79,46 @@ function inputs(ctx, graph, selection, facts, freshness) {
     validationReason: node.validationReason ?? null, input: inputState(node, facts, freshness, available.get(node.head)) }));
 }
 
+function failedChecks(ctx, graph, selection, request) {
+  requireValue(request && Object.keys(request).every((key) => ["operation", "checks"].includes(key)) &&
+    /^[a-f0-9]{64}$/.test(request.operation ?? "") &&
+    Array.isArray(request.checks) && request.checks.length,
+  "Failed-check diagnostics require an operation digest and nonempty checks.");
+  const source = state.readJson(state.journalFile(ctx, request.operation));
+  const { approval, ...payload } = source.plan ?? {};
+  requireValue(source.id === request.operation && approval === source.id &&
+    digest(payload) === approval && source.plan.action === "validate" &&
+    !source.plan.failedChecks && source.plan.repository === ctx.root &&
+    source.plan.common === ctx.common && source.plan.graph.id === graph.id &&
+    ["done", "aborted"].includes(source.status),
+  "Diagnostic source must be a completed or aborted full validation operation in this repository and graph.");
+  const seen = new Set();
+  const checks = request.checks.map((entry) => {
+    requireValue(entry && Object.keys(entry).every((key) => ["node", "index"].includes(key)) &&
+      selection.nodes.includes(entry.node) && Number.isSafeInteger(entry.index) && entry.index >= 0,
+    "Diagnostic check must name a selected active node and zero-based command index.");
+    const key = `${entry.node}:${entry.index}`;
+    requireValue(!seen.has(key), "Duplicate diagnostic check.");
+    seen.add(key);
+    const input = source.plan.validationInputs.find((item) => item.id === entry.node);
+    const result = source.validationResults?.find((item) => item.id === entry.node);
+    const check = result?.checks.find((item) => item.index === entry.index);
+    const command = input?.commands[entry.index];
+    requireValue(command && result.head === input.head &&
+      digest(result.commands) === digest(input.commands) && check?.source === "executed" &&
+      Number.isFinite(check.completedAt) &&
+      (["failed", "unavailable"].includes(check.status) ||
+        (check.status === "uncertain" && typeof check.signal === "string")) &&
+      digest({ command: check.command, args: check.args }) === digest(command),
+    "Diagnostic source check must have a recorded failed, unavailable or observed signal outcome; uncertain in-flight commands cannot be retried.");
+    const node = graph.nodes.find((item) => item.id === entry.node);
+    requireValue(digest(node.validations?.[entry.index]) === digest(command),
+      "Diagnostic configured command changed; do not remap or replace historical checks.");
+    return { ...entry, sourceHead: input.head, status: check.status, command };
+  }).sort((a, b) => selection.nodes.indexOf(a.node) - selection.nodes.indexOf(b.node) || a.index - b.index);
+  return { operation: request.operation, journalDigest: digest(source), checks };
+}
+
 export function createValidationPlan(ctx, options, io) {
   requireValue(options.selector !== undefined && options.spec === undefined && options.node === undefined,
     "Validation requires --select and existing configured checks; configure checks separately.");
@@ -93,29 +133,40 @@ export function createValidationPlan(ctx, options, io) {
   requireValue(selection.nodes.length, "Selector resolved to no active nodes; preview exclusions and choose a new selection.");
   const freshness = io.freshness(graph, facts);
   const validationInputs = inputs(ctx, graph, selection, facts, freshness);
+  requireValue(options.failedChecks === undefined || options.validationEnvironment === undefined,
+    "Failed-check diagnostics use fresh per-node worktrees; managed worker reuse is not supported.");
+  const diagnostics = options.failedChecks === undefined ? undefined :
+    failedChecks(ctx, graph, selection, options.failedChecks);
   const validationEnvironment = options.validationEnvironment === undefined ? undefined :
     planWorkers(ctx, options.validationEnvironment, validationInputs, graph);
   return {
     version: VERSION, action: "validate", repository: ctx.root, common: ctx.common,
     graph, previousDigest: digest(graph), run: randomUUID(), facts, freshness,
     validationSelection: selection, validationInputs,
+    ...(diagnostics ? { failedChecks: diagnostics } : {}),
     ...(options.awaitFreshnessExtension ? { awaitFreshnessExtension: true } : {}),
     ...(options.pauseBeforeChecks ? { pauseBeforeChecks: true } : {}),
     ...(validationEnvironment ? { validationEnvironment } : {}),
     effects: [
       ...(options.awaitFreshnessExtension ? ["Pause before worktree creation or checks until a separate operation-scoped freshness extension is approved. Retain the original integration clock and all pinned heads/commands; no receipt transfers or default renewal."] : []),
       ...(options.pauseBeforeChecks ? ["Pause once per owned node worktree before its first configured check for separately approved prerequisite inspection/setup. Continuation rechecks all identities and freshness; this flag never installs dependencies, executes setup or marks checks successful."] : []),
-      "Rerun the exact configured commands serially at each selected pinned realized head, even if prior validation succeeded; do not reconstruct nodes.",
+      diagnostics ? "Run only the pinned prior failure commands at current pinned heads, in existing node/command order. Unselected commands and nodes are not executed. Historical passes are not reused as current evidence." :
+        "Rerun the exact configured commands serially at each selected pinned realized head, even if prior validation succeeded; do not reconstruct nodes.",
       validationEnvironment ? "Use only the exact approved managed worker/cache policy and ownership transfers. Execute serially within worker and cache-byte budgets; quarantine contamination and retain output. Never reuse test success or replay setup. Clean mode never reuses workers or artifacts."
         : "Create one owned detached operation worktree per node with checks. Retain all worktrees, outputs and command receipts; cleanup requires a separate approved plan.",
       "Aggregate clean command failures. Dirty output skips remaining checks for that node, not unrelated nodes. Unsafe identity changes or uncertain execution stop for explicit recovery without retrying commands.",
-      "Update only local validation evidence after rechecking pinned graph, refs, PRs, policy, objects and integration freshness. Clear selected unsuccessful validation receipts; preserve readiness intent.",
+      diagnostics ? "Record diagnostic results only in this operation journal. Do not write graph state, validation receipts, validation-pending status or readiness, even when every diagnostic passes." :
+        "Update only local validation evidence after rechecking pinned graph, refs, PRs, policy, objects and integration freshness. Clear selected unsuccessful validation receipts; preserve readiness intent.",
       "The helper does not change source checkout/index, product/helper refs, PRs or integration snapshots, install dependencies, replay setup, publish, upload backups, promote readiness or merge. Repository commands are not sandboxed; review their effects explicitly.",
     ],
   };
 }
 
 function verifyInputs(ctx, plan, io) {
+  if (plan.failedChecks) requireValue(digest(failedChecks(ctx, plan.graph, plan.validationSelection, {
+    operation: plan.failedChecks.operation,
+    checks: plan.failedChecks.checks.map(({ node, index }) => ({ node, index })),
+  })) === digest(plan.failedChecks), "Diagnostic source evidence changed; create a fresh plan.");
   requireValue(digest(state.load(ctx, plan.graph.id)) === plan.previousDigest,
     "Graph state changed; create a fresh validation plan.");
   requireValue(digest(loadPolicy(ctx, plan.graph.id)) === plan.publicationPolicyDigest,
@@ -161,7 +212,9 @@ function report(journal, executed = new Set(), alreadyDone = false, extension = 
   }
   return { graph: journal.candidate, operation: journal.id, ...(alreadyDone ? { alreadyDone: true } : {}),
     ...(extension ? { freshnessExtension: extension } : {}),
-    validation: { success: results.every((r) => ["passed", "no-check"].includes(r.status)), results,
+    validation: { success: results.filter((r) => r.status !== "not-selected")
+      .every((r) => ["passed", "no-check"].includes(r.status)), results,
+      ...(journal.plan.failedChecks ? { diagnosticOnly: true, sourceOperation: journal.plan.failedChecks.operation } : {}),
       ...(journal.validationWorkers ? { workers: structuredClone(journal.validationWorkers), concurrency: 1 } : {}) },
     cleanup: "Worktrees and output retained; cleanup requires its own approved plan." };
 }
@@ -204,6 +257,12 @@ export function applyValidationPlan(ctx, plan, io) {
     for (const result of journal.validationResults) {
       if (result.status !== "pending") continue;
       verifyInputs(ctx, plan, io);
+      if (plan.failedChecks && !plan.failedChecks.checks.some((check) => check.node === result.id)) {
+        result.status = "not-selected";
+        result.reason = "No diagnostic checks selected for this node.";
+        save(ctx, journal);
+        continue;
+      }
       if (result.input.status !== "current" && !(plan.awaitFreshnessExtension && ctx.operationFreshness && integrationStale(result.input))) {
         result.status = result.input.status;
         result.reason = result.input.reason;
@@ -250,6 +309,13 @@ export function applyValidationPlan(ctx, plan, io) {
         throw new Error(`Validation prerequisite checkpoint: ${result.id} at ${result.worktree}. Inspect and separately approve any required setup, then continue the unchanged plan.`);
       }
       for (let index = result.checks.length; index < result.commands.length; index++) {
+        if (plan.failedChecks && !plan.failedChecks.checks.some((check) =>
+          check.node === result.id && check.index === index)) {
+          result.checks.push({ index, ...result.commands[index], status: "not-selected",
+            source: "not-executed", reason: "Not selected by the approved diagnostic plan." });
+          save(ctx, journal);
+          continue;
+        }
         verifyInputs(ctx, plan, io);
         requireValue(!inspectWorktree(ctx, journal, result).dirty, "Validation worktree changed before the next check.");
         const command = result.commands[index];
@@ -290,7 +356,8 @@ export function applyValidationPlan(ctx, plan, io) {
         save(ctx, journal);
         if (after.dirty) break;
       }
-      if (result.status === "pending") result.status = result.checks.every((c) => c.status === "passed") ? "passed" : "failed";
+      if (result.status === "pending") result.status = result.checks
+        .every((c) => ["passed", "not-selected"].includes(c.status)) ? "passed" : "failed";
       if (plan.validationEnvironment && result.status !== "passed") journal.validationWorkers[result.worker].quarantined = true;
       save(ctx, journal);
     }
@@ -306,6 +373,14 @@ export function applyValidationPlan(ctx, plan, io) {
         "A previously successful validation worktree changed; preserve evidence and abort before replanning.");
     }
     const graph = structuredClone(plan.graph);
+    if (plan.failedChecks) {
+      journal.candidate = graph;
+      journal.freshness = freshness;
+      journal.status = "done";
+      journal.error = null;
+      save(ctx, journal);
+      return report(journal, executed, false, ctx.operationFreshness);
+    }
     journal.validated = {};
     for (const result of journal.validationResults) {
       const node = graph.nodes.find((n) => n.id === result.id);

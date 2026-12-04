@@ -5,7 +5,17 @@ import path from "node:path";
 import { fixture, git, cli } from "./fixtures.mjs";
 import { createPlan, applyPlan } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
-import { refId } from "../lib/git.mjs";
+import { refId, remoteRefs } from "../lib/git.mjs";
+
+test("selected remote observations exclude unrelated refs and preserve absence", (t) => {
+  const f = fixture({ remote: true, names: ["a"] });
+  t.after(() => f.dispose());
+  git(f.root, "push", "-q", "upstream", `${f.head}:refs/heads/nested/trunk`);
+  assert.deepEqual(remoteRefs(f.root, "upstream", ["trunk", "missing", "trunk"]),
+    { "refs/heads/trunk": f.base });
+  assert.deepEqual(remoteRefs(f.root, "nonexistent", []), {});
+  assert.throws(() => remoteRefs(f.root, "upstream", ["*"]), /check-ref-format/);
+});
 
 function adoptedFixture(t) {
   const f = fixture({ remote: true, names: ["a", "b"] });
@@ -36,6 +46,35 @@ function adoptedFixture(t) {
   return { ...f, graph, prs, spec, a, b, rewritten,
     plan: () => createPlan(f.ctx, "adopt", { graph: graph.id, spec }) };
 }
+
+test("adoption scopes remote observations throughout planning and application", (t) => {
+  const f = adoptedFixture(t);
+  git(f.root, "push", "-q", "upstream", `${f.head}:refs/heads/unrelated`);
+  const file = path.join(f.dir, "adoption-trace.jsonl");
+  const previous = process.env.GIT_TRACE2_EVENT;
+  let plan;
+  process.env.GIT_TRACE2_EVENT = file;
+  try {
+    plan = f.plan();
+    applyPlan(f.ctx, plan, plan.approval, true);
+  } finally {
+    if (previous === undefined) delete process.env.GIT_TRACE2_EVENT;
+    else process.env.GIT_TRACE2_EVENT = previous;
+  }
+  const commands = fs.readFileSync(file, "utf8").split("\n").filter(Boolean)
+    .map((line) => JSON.parse(line)).filter((event) => event.event === "start")
+    .map((event) => event.argv.slice(1)).filter((args) => args[0] === "ls-remote");
+  const observations = commands.filter((args) => !args.includes("--symref"));
+  assert.ok(observations.length >= 2);
+  const refs = Object.keys(plan.facts.remote).map((branch) => `refs/heads/${branch}`);
+  for (const args of observations) {
+    assert.deepEqual(args, ["ls-remote", "--heads", "--", "upstream", ...refs]);
+  }
+  for (const args of commands.filter((args) => args.includes("--symref"))) {
+    assert.deepEqual(args, ["ls-remote", "--symref", "--", "upstream", "HEAD"]);
+  }
+  assert.ok(Object.values(plan.facts.remote).includes(null));
+});
 
 test("adoption pins old state and updates rewritten branches without touching dirty work or hosting", (t) => {
   const f = adoptedFixture(t);
