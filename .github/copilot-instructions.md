@@ -95,7 +95,9 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
   own-change patches, composes prerequisite closures, realizes branches, and
   checks lossless reconstruction through complete Git-tree equality.
 - `lib/git.mjs` handles explicit-argv subprocesses, refs, hooks, and detached
-  operation worktrees. `lib/state.mjs` stores atomic JSON, locks, and recovery
+  operation worktrees. `lib/execution.mjs` scopes opt-in plan-pinned subprocess
+  deadlines; `lib/execution-worker.mjs` supervises owned process groups/trees and
+  retains output and termination evidence. `lib/state.mjs` stores atomic JSON, locks, and recovery
   journals under `<git-common-dir>/pr-graph`, shared by linked worktrees.
 - `lib/providers/` resolves local Git, GitHub/GHES, or Azure DevOps and adapts
   hosting operations through native `gh` or `az` commands.
@@ -168,6 +170,12 @@ Fixture coverage is not live provider certification.
   successful freshness checks, validation, or mutations; report completion only
   after the corresponding checks or readback succeed. Keep presentation details
   in `skills/pr-graph/SKILL.md` and its command reference.
+- Execution deadlines are opt-in. Preserve exact approved `executionLimits`
+  across apply/continue, separate read/write/validation limits, durable intent and
+  output, and interrupted-execution replay guards. Timeout is not no-effect
+  evidence: require supported readback and separate reconciliation for uncertain
+  hosted writes, and retain mutation ownership while child termination is
+  unverified. Process-tree controls do not certify detached daemons/external jobs.
 - Validation-first is the default. Only a direct validation-last request permits
   exact allocation/sync/publish plans with `--defer-validation`; retain every
   check definition and all hooks, ownership, composition, lease, freshness and

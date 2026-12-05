@@ -326,11 +326,18 @@ export function applyValidationPlan(ctx, plan, io, journals) {
         executed.add(`${result.id}:${index}`);
         try {
           step(`Validation ${JSON.stringify([command.command, ...command.args])}`, () => {
-            Object.assign(check, git.run(command.command, command.args, result.worktree));
+            Object.assign(check, git.runValidation(command.command, command.args, result.worktree));
             requireValue(check.status === 0 && !check.signal, `Validation command failed: ${result.id}, check ${index + 1}`);
           }, { ...details, success: "passed" });
         } catch (error) {
           check.error = error.message;
+          if (error.execution) {
+            check.execution = error.execution;
+            check.status = "uncertain";
+            check.completedAt = now(ctx);
+            save(ctx, journal);
+            throw error;
+          }
           if (check.status === undefined && !["ENOENT", "EACCES"].includes(error.cause?.code)) {
             save(ctx, journal);
             throw error;

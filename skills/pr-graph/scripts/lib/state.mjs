@@ -6,6 +6,7 @@ import * as git from "./git.mjs";
 import { retainPolicy } from "./publication.mjs";
 import { assertFreezes } from "./freezes.mjs";
 import { readJson, atomicJson, storedJson } from "./storage.mjs";
+import { assertExecutionActive, executionStopped, withExecutionOwner } from "./execution.mjs";
 
 export { readJson, atomicJson, storedJson };
 
@@ -21,6 +22,7 @@ export function load(ctx, id, optional = false, cache = new Map()) {
 }
 
 export function save(ctx, graph, plan) {
+  assertExecutionActive();
   validateGraph(graph);
   const before = load(ctx, graph.id, true);
   if (plan?.action !== "review-freeze") assertFreezes(before, graph);
@@ -69,20 +71,59 @@ export function lock(ctx, fn) {
   const file = path.join(ctx.dir, "mutation.lock");
   const token = digest({ pid: process.pid, host: os.hostname(), started: Date.now() });
   let fd;
+  let execution;
+  const timeouts = [];
+  const recordExecution = (record, failed = false) => {
+    const journal = record.operation && readJson(journalFile(ctx, record.operation), true);
+    if (!journal) return;
+    if (failed) journal.executionTimeout = record;
+    else if (record.termination) delete journal.pendingExecution;
+    else journal.pendingExecution = record;
+    saveJournal(ctx, journal);
+  };
+  const owner = { token, pid: process.pid, host: os.hostname() };
+  const updateOwner = () => {
+    requireValue(readJson(file).token === token, "Mutation lock ownership changed; preserve it and inspect explicitly.");
+    atomicJson(file, { ...owner, ...(execution ? { execution } : {}) });
+  };
   try {
     fd = fs.openSync(file, "wx", 0o600);
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
-    const owner = readJson(file);
-    throw new Error(`Repository locked: ${JSON.stringify(owner)}. Inspect the owner; explicit repair is required even for a stale lock.`);
+    const existing = readJson(file);
+    throw new Error(`Repository locked: ${JSON.stringify(existing)}. Inspect the owner; explicit repair is required even for a stale lock.`);
   }
   try {
-    fs.writeFileSync(fd, JSON.stringify({ token, pid: process.pid, host: os.hostname() }));
+    fs.writeFileSync(fd, JSON.stringify(owner));
     fs.fsyncSync(fd);
-    return fn();
-  } finally {
+    // The file and token retain ownership; Windows owner updates need the descriptor closed.
     fs.closeSync(fd);
-    if (readJson(file).token === token) fs.unlinkSync(file);
+    fd = undefined;
+    return withExecutionOwner({
+      start(record) { execution = record; updateOwner(); recordExecution(record); },
+      finish(record, error) {
+        execution = record.termination.confirmed ? undefined : record;
+        if (error?.execution && (record.timedOut || !record.termination.confirmed)) {
+          timeouts.push(record);
+          recordExecution(record, true);
+        } else recordExecution(record);
+        updateOwner();
+      },
+    }, () => {
+      const result = fn();
+      assertExecutionActive();
+      return result;
+    });
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+    for (const timeout of timeouts) {
+      const journal = timeout.operation && readJson(journalFile(ctx, timeout.operation), true);
+      if (journal) {
+        journal.executionTimeout = timeout;
+        saveJournal(ctx, journal);
+      }
+    }
+    if (readJson(file).token === token && (!execution || executionStopped(execution))) fs.unlinkSync(file);
   }
 }
 

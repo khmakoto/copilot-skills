@@ -3,6 +3,7 @@ import path from "node:path";
 import { run } from "./git.mjs";
 import { requireValue } from "./graph.mjs";
 import { resolveProvider } from "./providers/index.mjs";
+import { withCommandKind } from "./execution.mjs";
 
 function version(text, pattern) {
   const match = pattern.exec(text);
@@ -38,7 +39,7 @@ export function preflight({ cwd = process.cwd(), provider, remote, runner = run,
     return check;
   };
   const execute = (command, args) => {
-    try { return runner(command, args, cwd); }
+    try { return withCommandKind("read", () => runner(command, args, cwd)); }
     catch (error) { return { error: error.cause?.code ?? error.code ?? "unknown" }; }
   };
   const unavailable = (id, command, result) => {

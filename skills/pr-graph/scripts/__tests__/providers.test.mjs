@@ -7,7 +7,8 @@ import { adoProvider } from "../lib/providers/ado.mjs";
 import { resolveProvider } from "../lib/providers/index.mjs";
 import { fixture, git, cli } from "./fixtures.mjs";
 import { createPlan, applyPlan, inspect, previewSelection } from "../lib/operations.mjs";
-import { git as gitResult, tree, commitStaged } from "../lib/git.mjs";
+import { git as gitResult, tree, commitStaged, run } from "../lib/git.mjs";
+import { withCommandKind } from "../lib/execution.mjs";
 import { setProgressSink } from "../lib/progress.mjs";
 import { digest } from "../lib/graph.mjs";
 import { history, interdiff } from "../lib/history.mjs";
@@ -392,6 +393,45 @@ function hostedFixture(f) {
   f.ctx.providerFactory = () => p;
   return { p, records, loseResponse: () => { loseResponse = true; } };
 }
+
+test("timed-out provider writes retain unknown outcomes and require available readback plus approved reconciliation", (t) => {
+  const f = fixture({ remote: true, names: ["a"] });
+  t.after(() => f.dispose());
+  const host = hostedFixture(f);
+  f.apply("split", { spec: f.spec });
+  const create = host.p.create;
+  let attempts = 0;
+  host.p.create = (node, body) => {
+    attempts++;
+    create(node, body);
+    return withCommandKind("write", () => run(process.execPath,
+      ["-e", "console.log('write accepted'); setInterval(()=>{},1000)"], f.root), "github");
+  };
+  const plan = createPlan(f.ctx, "publish", { graph: "example", executionLimits: { writeMs: 10_000 } });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /deadline exceeded/);
+  const interrupted = state.readJson(state.journalFile(f.ctx, plan.approval));
+  assert.equal(interrupted.executionTimeout.effect, "unknown");
+  assert.equal(interrupted.executionTimeout.transport, "github");
+  assert.equal(interrupted.providerStarted, true);
+  assert.equal(interrupted.status, "running");
+  assert.match(fs.readFileSync(path.join(interrupted.executionTimeout.directory, "stdout"), "utf8"), /write accepted/);
+  assert.equal(inspect(f.ctx, "example", { offline: true }).operations.find((j) =>
+    j.id === plan.approval).executionTimeout.effect, "unknown");
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /interrupted subprocess|timed-out execution/);
+  const find = host.p.find;
+  host.p.find = () => { throw new Error("Readback unavailable"); };
+  assert.throws(() => createPlan(f.ctx, "reconcile", { operation: plan.approval }), /Readback unavailable/);
+  assert.equal(attempts, 1);
+  host.p.find = find;
+  const recovery = createPlan(f.ctx, "reconcile", { operation: plan.approval });
+  assert.throws(() => applyPlan(f.ctx, recovery, "wrong", true), /approval/);
+  applyPlan(f.ctx, recovery, recovery.approval, true);
+  const done = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(attempts, 1);
+  assert.equal(host.records.size, 1);
+  assert.ok(done.graph.nodes[0].pr);
+  assert.equal(state.readJson(state.journalFile(f.ctx, plan.approval)).executionTimeout.reconciledBy, recovery.approval);
+});
 
 test("deferred hosted publication recovery and sync preserve pending labels and non-draft state without readiness", (t) => {
   const f = fixture({ remote: true, names: ["a", "c"] });

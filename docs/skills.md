@@ -30,7 +30,7 @@ workflow runs, build runs and local build or test commands. It first records the
 tested revision, run attempt, job or matrix entry and relevant configuration.
 
 The skill classifies each cause as change-related, pre-existing, test-fixture,
-infrastructure or environment, flaky, or undetermined. It gives evidence and a
+infrastructure or environment, flaky, or undetermined. It reports evidence and a
 confidence level for each cause. An unchanged failing file or a successful
 retry alone does not prove that a failure is unrelated or flaky.
 
@@ -105,9 +105,9 @@ The skill uses a code-review agent to review a GitHub or Azure DevOps pull reque
 or a local Git branch. It reports defects, regressions,
 vulnerabilities, compatibility problems and gaps in test coverage.
 
-The review covers every changed hunk. It checks state and lifecycle behavior,
-whether tests are valid, and which behavioral branches they cover. When needed,
-it runs focused checks for UI interactions, wrappers and adapters, design
+The agent reviews every changed hunk. It checks state and lifecycle behavior.
+It checks whether tests are valid and which behavioral branches they cover.
+When needed, it runs focused checks for UI interactions, wrappers and adapters, design
 systems, reactive state, service contracts and package boundaries.
 
 The skill presents one finding at a time. Keeping a local finding does not change
@@ -152,8 +152,8 @@ Those plans preserve the complete combined tree and run required validation. See
 The read-only `operation-diff` command reports graph and node changes for a
 retained operation. It includes lineage, validation and readiness evidence.
 It distinguishes verified publication from planned effects, interrupted
-candidate states and attempted remote writes. It reports missing evidence
-rather than inferring success. Its output does not authorize undo, renew
+candidate states and attempted remote writes. It reports missing evidence.
+It does not infer success. Its output does not authorize undo, renew
 freshness or prove that a merge is safe.
 
 The helper stores immutable payloads by digest. Local journals and snapshots
@@ -161,6 +161,14 @@ share these payloads. The helper reads legacy inline state. Older helpers cannot
 read state written in the new format. Keep `payloads/` with local state backups.
 Portable history archives remain self-contained. They do not authorize execution. See
 [storage compatibility](../skills/pr-graph/references/state-storage.md).
+
+Use the helper's `--execution-limits <json>` option to set separate deadlines for
+subprocess reads, writes and validation. Approved plans record the limits.
+The `apply` and `continue` commands cannot override them. After a timeout, the
+helper retains output and records uncertain effects. A timeout does not authorize
+retries. If the helper cannot verify child-process termination, it keeps the
+mutation lock. Commands without a limit run without a deadline.
+See [execution deadlines](../skills/pr-graph/references/commands.md#execution-deadlines).
 
 Approve a separate `plan validate --select <selector>` plan to rerun configured
 checks at existing pinned heads. The helper does not reconstruct or
@@ -332,8 +340,8 @@ unexpected content, the skill stops. It does not invent rules, silently use cach
 rules, or send the user's text or repository content upstream.
 
 The upstream rules remain subject to higher-priority instructions and the user's
-scope and tone constraints. Fetching does not authorize running upstream scripts,
-unrelated edits, commits, or publication.
+scope and tone constraints. Fetching the rules does not authorize running upstream
+scripts, unrelated edits, commits, or publication.
 
 ```text
 /unslop [text or paths] [tone or scope constraints]

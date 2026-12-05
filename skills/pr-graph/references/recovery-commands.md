@@ -23,6 +23,15 @@ This report never authorizes repair, unlocking, retry or continuation. Later
 plans and apply/continue retain their normal observations, freshness and exact
 approval gates. Unknown remote effects still need supported live readback.
 
+For configured [execution deadlines](commands.md#execution-deadlines), inspect
+`executionTimeout`/`pendingExecution` and their retained intent/output directories.
+Do not continue or unlock based only on the helper's death: child termination
+must be established. A supported timed-out hosted write/push requires readback
+and exact-approved reconciliation; unavailable readback blocks. Other timed-out
+checks/local commands need explicit abort/replanning or applicable existing
+resolution. Never erase output, blindly rerun, or treat a timeout as proof of no
+effect. Windows tree ownership that cannot be verified remains blocked.
+
 ## Backup and recovery actions
 
 Portable node history is a separate, evidence-only transfer:

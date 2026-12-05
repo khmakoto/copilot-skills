@@ -3,21 +3,27 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { requireValue } from "./graph.mjs";
+import { boundedRun, executionInterrupted } from "./execution.mjs";
 
-export function run(command, args, cwd, input, env = {}, encoding = "utf8") {
+export function run(command, args, cwd, input, env = {}, encoding = "utf8", kind) {
   requireValue(typeof command === "string" && Array.isArray(args), "Invalid command.");
+  env = {
+    ...process.env, ...env, GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat",
+    ...(command === "az" ? { AZURE_EXTENSION_USE_DYNAMIC_INSTALL: "no" } : {}),
+  };
+  const bounded = boundedRun(command, args, cwd, input, env, encoding, kind);
+  if (bounded) return bounded;
   const result = spawnSync(command, args, {
     cwd, input, encoding, maxBuffer: 128 * 1024 * 1024,
     shell: false, windowsHide: true,
-    env: {
-      ...process.env, ...env, GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat",
-      ...(command === "az" ? { AZURE_EXTENSION_USE_DYNAMIC_INSTALL: "no" } : {}),
-    },
+    env,
   });
   if (result.error) throw new Error(`Cannot run ${command}: ${result.error.message}. Use an installed executable and explicit argv; shell wrappers are not expanded automatically.`, { cause: result.error });
   return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "",
     ...(result.signal ? { signal: result.signal } : {}) };
 }
+
+export const runValidation = (command, args, cwd) => run(command, args, cwd, undefined, {}, "utf8", "validation");
 
 export function git(cwd, args, input, allowFailure = false) {
   const result = run("git", args, cwd, input);
@@ -53,7 +59,7 @@ export function withObjectView(ctx, fn, { isolated = false } = {}) {
     const execute = (args, input, encoding) => run("git", args, temp, input, env, encoding);
     return fn(execute, objectReader(execute));
   } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
+    if (!executionInterrupted()) fs.rmSync(temp, { recursive: true, force: true });
   }
 }
 
@@ -267,7 +273,7 @@ export function commitMessage(cwd, message) {
     fs.writeFileSync(file, message, { mode: 0o600, flag: "wx" });
     out(cwd, ["commit", "-F", file]);
   } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
+    if (!executionInterrupted()) fs.rmSync(temp, { recursive: true, force: true });
   }
   return commitId(cwd, "HEAD");
 }

@@ -7,6 +7,7 @@ import {
 } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
+import { executionFile, executionLimits, executionStopped, withExecution } from "./execution.mjs";
 import { normalizeChange, applyChange, realize, verifyComposition } from "./changes.mjs";
 import { compositionCache, verifyPrefix } from "./composition.mjs";
 import { requireAppendOnlyAction, requireFastForward, joinHistory, verifyHistoryReceipt } from "./append-only.mjs";
@@ -522,6 +523,15 @@ function validatePublicationNodes(graph, nodes, facts, target) {
 }
 
 export function createPlan(ctx, action, options = {}) {
+  return withExecution(options.executionLimits, { ctx, action }, () => {
+    const plan = createExecutionPlan(ctx, action, options);
+    if (options.executionLimits !== undefined) plan.executionLimits = executionLimits(options.executionLimits);
+    const { approval, ...payload } = plan;
+    return seal(payload);
+  });
+}
+
+function createExecutionPlan(ctx, action, options) {
   requireValue(options.detachHosted === undefined || action === "remove-retired",
     "Use hosted detachment only with remove-retired.");
   const graphId = options.graph ?? options.spec?.id;
@@ -1252,7 +1262,7 @@ function validateNodes(ctx, graph, journal, cwd) {
       git.checkoutClean(cwd, node.head);
       for (const check of node.validations) {
         step(`Validation ${JSON.stringify([check.command, ...check.args])}`, () => {
-          const result = git.run(check.command, check.args, cwd);
+          const result = git.runValidation(check.command, check.args, cwd);
           requireValue(result.status === 0, `Validation failed for ${node.id}: ${result.stderr}\n${result.stdout}`);
           requireValue(!git.out(cwd, ["status", "--porcelain"]), `Validation changed ${cwd}; inspect generated files and replan.`);
         }, { ...details, success: "passed" });
@@ -1613,6 +1623,24 @@ function graphPins(ctx, graph) {
 }
 
 export function applyPlan(ctx, plan, approval, yes) {
+  verifyApproval(plan, approval, yes);
+  return withExecution(plan.executionLimits, { ctx, action: plan.action, operation: plan.approval, plan }, () => {
+    const journal = state.readJson(state.journalFile(ctx, plan.approval), true);
+    const execution = state.readJson(executionFile(ctx, plan.approval), true);
+    requireValue(!execution || execution.status === "done" ||
+      (journal?.executionReconciliation?.directory === execution.execution.directory &&
+        journal.recoveries?.some((receipt) => receipt.action === "reconcile" &&
+          receipt.operation === journal.executionReconciliation.approval)),
+    "This operation has interrupted subprocess execution evidence. Inspect its durable intent/outcome and explicitly recover; do not retry it blindly.");
+    requireValue(!journal?.executionTimeout || journal.executionTimeout.reconciledBy,
+      "This operation has a timed-out execution. Inspect retained output and effects, then explicitly abort/replan or reconcile; do not retry it blindly.");
+    requireValue(!journal?.pendingExecution,
+      "This operation has an interrupted subprocess execution. Inspect its durable intent/outcome and explicitly recover; do not retry it blindly.");
+    return applyExecutionPlan(ctx, plan, approval, yes);
+  });
+}
+
+function applyExecutionPlan(ctx, plan, approval, yes) {
   verifyApproval(plan, approval, yes);
   requireAppendOnlyAction(plan.graph, plan.action);
   const policyGraphId = plan.graph?.id ?? plan.graphId;
@@ -2057,6 +2085,14 @@ function reconciledPublication(ctx, journal, graph, observedPrs) {
 function recoveryPlan(ctx, action, options) {
   requireValue(!options.retainPublishedRefs || action === "abort", "--retain-published-refs is only valid for abort.");
   const journal = state.readJson(state.journalFile(ctx, options.operation));
+  requireValue(!journal.executionTimeout || executionStopped(journal.executionTimeout),
+    "Subprocess termination is unresolved; retain ownership and inspect before recovery.");
+  requireValue(!journal.pendingExecution || executionStopped(journal.pendingExecution),
+    "Interrupted subprocess termination is unresolved; retain ownership and inspect before recovery.");
+  requireValue(!journal.executionTimeout || action !== "reconcile" ||
+    ["github", "ado"].includes(journal.executionTimeout.transport) ||
+    (journal.executionTimeout.command === "git" && journal.executionTimeout.args[0] === "push"),
+  "This timed-out local/read/validation execution requires inspection and explicit abort/replan or existing resolution, not remote reconciliation.");
   requireValue(journal.id === options.operation, "Operation journal identity mismatch.");
   requireValue(!journal.worktreeReusedBy,
     `Operation worktree was transferred to ${journal.worktreeReusedBy}; recover or clean its latest owner instead.`);
@@ -2178,6 +2214,10 @@ function recoveryPlan(ctx, action, options) {
 function applyRecovery(ctx, plan) {
   const journal = state.readJson(state.journalFile(ctx, plan.operation));
   requireValue(digest(journal) === plan.journalDigest, "Operation changed after recovery approval.");
+  requireValue(!journal.executionTimeout || executionStopped(journal.executionTimeout),
+    "Subprocess termination is unresolved; do not recover while execution may remain active.");
+  requireValue(!journal.pendingExecution || executionStopped(journal.pendingExecution),
+    "Interrupted subprocess termination is unresolved; do not recover while execution may remain active.");
   if (journal.plan.action === "validate") {
     requireValue(plan.validationRecovery, "Validation recovery requires its own exact plan.");
     return applyValidationRecovery(ctx, plan, journal);
@@ -2293,6 +2333,10 @@ function applyRecovery(ctx, plan) {
     }
     journal.candidate = candidate;
     journal.error = null;
+    const execution = journal.pendingExecution ?? journal.executionTimeout;
+    if (execution) journal.executionReconciliation = { directory: execution.directory, approval: plan.approval };
+    if (journal.executionTimeout) journal.executionTimeout.reconciledBy = plan.approval;
+    delete journal.pendingExecution;
     recordRecovery(ctx, journal, plan);
     saveJournal(ctx, journal);
     return { reconciled: journal.id, next: "Continue the original approved operation." };
@@ -2432,6 +2476,8 @@ function operationDiagnostics(ctx, id, offline = false) {
     const extension = freshness ? freshness(j) : null;
     return {
       id: j.id, status: j.status, error: j.error, pending: j.pendingChange,
+      ...(j.executionTimeout ? { executionTimeout: j.executionTimeout } : {}),
+      ...(j.pendingExecution ? { pendingExecution: j.pendingExecution } : {}),
       ...(extension ? { freshnessExtension: extension } : {}),
       ...(j.plan.action === "validate" ? {
         worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
@@ -2454,6 +2500,8 @@ function operationDiagnostics(ctx, id, offline = false) {
 function assertDeadOwner(owner) {
   requireValue(owner.host === os.hostname() && Number.isInteger(owner.pid) && owner.pid > 0,
     "Cannot establish owner liveness across hosts; do not break this lock automatically.");
+  requireValue(!owner.execution || executionStopped(owner.execution),
+    "Subprocess termination is unresolved; retain mutation ownership and inspect the recorded execution. Do not unlock while child execution may remain active.");
   try {
     process.kill(owner.pid, 0);
   } catch (error) {

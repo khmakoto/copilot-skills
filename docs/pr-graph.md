@@ -20,6 +20,14 @@ snapshots on another machine. Footer refreshes leave completed Azure DevOps
 pull request descriptions unchanged. The skill labels those diagrams as
 historical snapshots.
 
+Use the helper's `--execution-limits <json>` option to set subprocess deadlines.
+Approved plans record separate `readMs`, `writeMs` and `validationMs` limits.
+The `apply` and `continue` commands use those exact values. Commands without a
+limit run without a deadline. After a timeout, the helper retains execution
+intent and output. It blocks continuation without recovery. If it cannot verify
+child-process termination, it keeps the mutation lock. See the
+[deadline and recovery limitations](../skills/pr-graph/references/commands.md#execution-deadlines).
+
 ```text
 /pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
@@ -67,7 +75,7 @@ The agent reports branches, dependencies, draft state and freshness. Selecting
 a node and its dependents includes the root node but excludes inactive nodes.
 Node history and interdiff explain individual versions. Operation-wide diffs
 explain changes across nodes, including lineage, validation and readiness.
-The agent reports missing baselines or receipts rather than inferring results.
+The agent reports missing baselines or receipts. It does not infer results.
 Equal comparisons do not prove that a merge is safe.
 
 ### Split, reshape and allocate work
@@ -202,8 +210,9 @@ the original checks by zero-based index. For example:
 
 `{"operation":"<digest>","checks":[{"node":"model","index":2}]}`.
 
-The helper reruns only the named recorded failures at current pinned heads with
-unchanged commands. It records the results in the journal for diagnosis only.
+The helper reruns only the named recorded failures at current pinned heads.
+Commands remain unchanged. The helper records the results in the journal for
+diagnosis only.
 Graph validation, readiness and historical outcomes remain unchanged. See the
 [full diagnostic contract](../skills/pr-graph/references/validation.md#diagnostic-only-failed-check-reruns).
 
@@ -277,8 +286,9 @@ The report considers each edge removal on its own. Review multiple proposed
 edits together. The report excludes edges with retired or landed endpoints
 from advice but retains those nodes as context.
 
-The agent reviews pinned owned patches, producers, consumers, tests and the reason
-for each edge before proposing a change. Edits in the same file need not conflict.
+The agent reviews pinned owned patches, producers, consumers and tests before
+proposing a change. It checks the reason for each edge. Edits in the same file
+need not conflict.
 Edits in different files need not be independent. Clean application or passing
 checks alone do not prove independence. A redundant edge may still document
 intent. If evidence is missing, the agent reports the gap rather than
@@ -354,7 +364,7 @@ including gaps in legacy records. It reports where an import or restore
 interrupts the available history. It does not repair these gaps.
 
 The helper stores large plans, patches, snapshots and execution evidence in
-shared, digest-addressed payloads. It verifies and expands each payload before
+shared payloads addressed by digest. It verifies and expands each payload before
 checking approval digests or history identities. The helper stops if a payload
 is missing or corrupt. It does not repair payloads automatically.
 
@@ -394,7 +404,7 @@ digest from status, history or an apply result. The command defaults to JSON.
 Use `--format text` to group graph changes and node comparisons with patches.
 
 The report separates authored patch changes from changes to realized bases and
-heads. It shows which nodes the operation added, removed or retired. It
+heads. It lists the nodes the operation added, removed or retired. It
 reports split and fold lineage, dependencies, metadata and changes that
 invalidate validation. It reports changes to readiness and landing records.
 It compares retained before and after snapshots rather than using today's graph.
@@ -597,7 +607,7 @@ require a new approval.
 ## Auto mode and progress
 
 Use `--auto` to authorize routine plans within the current task without repeated
-prompts. It also covers safe freshness fetches and fast-forwards, sync and
+prompts. It also authorizes safe freshness fetches and fast-forwards, sync and
 revalidation after the grace period expires for source-changing or ready tasks,
 and diagram updates. Validation-only tasks report stale inputs rather than
 syncing or reconstructing source without a request.
@@ -841,8 +851,7 @@ objects. If the context is unknown, it applies each change separately.
 The helper reports prefix reuse in its progress output. Inspection reports the
 work counts `visits`, `prefixHits`, `prefixMisses`, and `prefixAvoided`.
 Reusing a prefix does not carry over validation, readiness, or freshness evidence.
-The
-[command reference](../skills/pr-graph/references/commands.md#reusing-a-retained-operation-worktree)
+The [command reference](../skills/pr-graph/references/commands.md#reusing-a-retained-operation-worktree)
 describes the evidence and differential measurements. The number of avoided
 patch applications depends on the graph's structure. Extra prefix metadata can
 increase journal size.

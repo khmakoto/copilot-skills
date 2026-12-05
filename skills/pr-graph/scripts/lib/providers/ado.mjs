@@ -1,12 +1,17 @@
 import { requireValue } from "../graph.mjs";
 import { run } from "../git.mjs";
 import { batchPullRequests, providerRequest } from "../observations.mjs";
+import { withCommandKind } from "../execution.mjs";
 
 export function adoProvider(config, cwd, runner = run) {
   const org = `https://${config.host}/${config.organization}`;
   const resource = "499b84ac-1321-427f-aa17-267ca6975798";
   function az(args) {
-    const result = providerRequest(() => runner("az", [...args, "--only-show-errors", "-o", "json"], cwd));
+    const method = args.indexOf("--method");
+    const subcommand = args[1] === "pr" ? args[2] === "policy" ? args[3] : args[2] : args[1];
+    const read = args[0] === "rest" ? args[method + 1] === "GET" : ["show", "list"].includes(subcommand);
+    const result = providerRequest(() => withCommandKind(read ? "read" : "write",
+      () => runner("az", [...args, "--only-show-errors", "-o", "json"], cwd), "ado"));
     requireValue(result.status === 0, `ADO request failed: ${result.stderr}`);
     return result.stdout.trim() ? JSON.parse(result.stdout) : null;
   }

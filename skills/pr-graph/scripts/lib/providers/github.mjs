@@ -1,6 +1,7 @@
 import { requireValue } from "../graph.mjs";
 import { run } from "../git.mjs";
 import { batchPullRequests, providerRequest, providerPages } from "../observations.mjs";
+import { withCommandKind } from "../execution.mjs";
 
 export function githubProvider(config, cwd, runner = run) {
   const repo = `${config.owner}/${config.repo}`;
@@ -10,7 +11,8 @@ export function githubProvider(config, cwd, runner = run) {
     if (paginate) args.push("--paginate", "--slurp");
     if (includeHeaders) args.push("--include");
     if (body) args.push("--input", "-");
-    const result = providerRequest(() => runner("gh", args, cwd, body ? JSON.stringify(body) : undefined), paginate);
+    const result = providerRequest(() => withCommandKind(method === "GET" ? "read" : "write",
+      () => runner("gh", args, cwd, body ? JSON.stringify(body) : undefined), "github"), paginate);
     requireValue(result.status === 0, `GitHub request failed: ${result.stderr}`);
     let text = result.stdout, more;
     if (includeHeaders) {
@@ -121,8 +123,8 @@ export function githubProvider(config, cwd, runner = run) {
         .flatMap((f) => f.previous_filename ? [f.previous_filename, f.filename] : [f.filename]).sort();
     },
     policies(id) {
-      const result = providerRequest(() => runner("gh", ["pr", "view", String(id), "-R", qualified,
-        "--json", "mergeStateStatus,reviewDecision,statusCheckRollup"], cwd));
+      const result = providerRequest(() => withCommandKind("read", () => runner("gh", ["pr", "view", String(id), "-R", qualified,
+        "--json", "mergeStateStatus,reviewDecision,statusCheckRollup"], cwd), "github"));
       requireValue(result.status === 0, `Cannot inspect GitHub policies: ${result.stderr}`);
       const value = JSON.parse(result.stdout);
       const checks = value.statusCheckRollup;
