@@ -943,6 +943,29 @@ test("changed executable bytes and ignored-input configuration block managed exe
   assert.equal(journal(f, ignore).validationResults[0].checks.length, 0);
 });
 
+test("managed multi-node validation rechecks tool, hook, ignore and Git configuration after each command", (t) => {
+  for (const kind of ["tool", "hook", "ignore", "config"]) {
+    const f = managedFixture(t, ["a", "b"]);
+    const file = path.join(f.dir, "fixture-tool");
+    fs.writeFileSync(file, "original tool bytes");
+    const hook = path.join(f.ctx.common, "hooks", "fixture-hook");
+    fs.writeFileSync(hook, "original hook bytes");
+    const script = kind === "config" ?
+      "require('node:child_process').execFileSync('git', ['config', '--local', 'core.autocrlf', 'false'])" :
+      `require('node:fs').appendFileSync(${JSON.stringify(kind === "tool" ? file : kind === "hook" ? hook :
+        path.join(f.ctx.common, "info", "exclude"))}, 'changed evidence\\n')`;
+    configure(f, { a: [command(script), command("throw new Error('must not run')")],
+      b: [{ command: file, args: [] }] });
+    const plan = managedPlan(f, workerPolicy());
+    assert.throws(() => apply(f, plan), kind === "config" ? /configuration changed/ : /environment\/toolchain/);
+    const retained = journal(f, plan);
+    assert.equal(retained.validationResults[0].checks.length, 1);
+    assert.equal(retained.validationResults[0].checks[0].exitCode, 0);
+    assert.equal(retained.validationResults[1].checks.length, 0);
+    assert.ok(retained.pendingValidation);
+  }
+});
+
 test("managed continuation retains durable command receipts without rerun after an observation outage", (t) => {
   const f = managedFixture(t, ["a", "b"]);
   const check = command("console.log(process.pid)");

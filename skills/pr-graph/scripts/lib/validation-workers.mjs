@@ -11,17 +11,20 @@ const relative = (value) => typeof value === "string" && /^[A-Za-z0-9_.-]+(?:\/[
   value.split("/").every((part) => ![".", "..", ".git"].includes(part));
 
 export function fingerprint(ctx, config, input) {
-  const executables = input.commands.map(({ command }) => {
-    requireValue(path.isAbsolute(command) && fs.statSync(command).isFile(),
-      "Managed validation requires absolute installed executable paths; no setup or installation is implied.");
-    return [command, fs.statSync(command).mode, hashFile(command)];
-  });
-  const files = git.withObjectView(ctx, (run) => [...new Set([".gitignore", ...config.inputPaths])].map((file) => {
-    const result = run(["ls-tree", "-r", "-z", input.head, "--", file]);
-    requireValue(result.status === 0, "Cannot inspect validation cache inputs.");
-    requireValue(!result.stdout.split("\0").some((entry) => /^(120000|160000) /.test(entry)),
-      "Managed cache configuration inputs cannot contain symlinks or submodules; use fresh default validation.");
-    return [file, result.stdout];
+  return fingerprints(ctx, config, [input])[0];
+}
+
+// All shared evidence is confined to this synchronous read boundary.
+export function fingerprints(ctx, config, inputs, { checkCaches = false } = {}) {
+  if (!inputs.length) return [];
+  const executableInputs = new Map();
+  const executables = inputs.map((input) => input.commands.map(({ command }) => {
+    if (!executableInputs.has(command)) {
+      requireValue(path.isAbsolute(command) && fs.statSync(command).isFile(),
+        "Managed validation requires absolute installed executable paths; no setup or installation is implied.");
+      executableInputs.set(command, [command, fs.statSync(command).mode, hashFile(command)]);
+    }
+    return executableInputs.get(command);
   }));
   const hooks = path.resolve(ctx.root, git.git(ctx.root, ["config", "--get", "core.hooksPath"], undefined, true).stdout.trim() ||
     path.join(ctx.common, "hooks"));
@@ -34,10 +37,31 @@ export function fingerprint(ctx, config, input) {
   const defaultIgnore = path.join(process.env.XDG_CONFIG_HOME || path.join(process.env.HOME || ctx.root, ".config"), "git", "ignore");
   const ignoreFiles = [path.join(ctx.common, "info", "exclude"), excludes ? path.resolve(ctx.root, excludes) : defaultIgnore]
     .map((file) => [file, fs.existsSync(file) ? hashFile(file) : null]);
-  return digest({ environment: process.env, executables, files, hookFiles,
-    ignoreFiles,
-    config: { ...config, reuse: [] }, commands: input.commands, node: process.version,
-    gitConfig: git.out(ctx.root, ["config", "--list", "--null"]) });
+  const common = { environment: { ...process.env }, hookFiles, ignoreFiles,
+    config: { ...config, reuse: [] }, node: process.version,
+    gitConfig: git.out(ctx.root, ["config", "--list", "--null"]) };
+  return git.withObjectView(ctx, (run) => {
+    const trees = new Map();
+    const readTree = (head, file) => {
+      const key = JSON.stringify([head, file]);
+      if (!trees.has(key)) trees.set(key, run(["ls-tree", "-r", "-z", head, "--", file]));
+      return trees.get(key);
+    };
+    return inputs.map((input, index) => {
+      if (checkCaches) for (const cache of config.caches) {
+        const result = readTree(input.head, cache);
+        requireValue(result.status === 0 && !result.stdout, "Cache directories cannot overlap tracked input.");
+      }
+      const files = [...new Set([".gitignore", ...config.inputPaths])].map((file) => {
+        const result = readTree(input.head, file);
+        requireValue(result.status === 0, "Cannot inspect validation cache inputs.");
+        requireValue(!result.stdout.split("\0").some((entry) => /^(120000|160000) /.test(entry)),
+          "Managed cache configuration inputs cannot contain symlinks or submodules; use fresh default validation.");
+        return [file, result.stdout];
+      });
+      return digest({ ...common, executables: executables[index], files, commands: input.commands });
+    });
+  });
 }
 
 export function snapshot(ctx, worker, config) {
@@ -86,15 +110,9 @@ export function planWorkers(ctx, config, inputs, graph) {
   requireValue(new Set(config.caches).size === config.caches.length && !config.caches.some((a) =>
     config.caches.some((b) => a !== b && a.startsWith(`${b}/`))), "Cache directories must be unique and non-overlapping.");
   const keys = {};
-  for (const input of inputs.filter((item) => item.input.status === "current" && item.commands.length)) {
-    git.withObjectView(ctx, (run) => {
-      for (const cache of config.caches) {
-        const result = run(["ls-tree", "-r", "-z", input.head, "--", cache]);
-        requireValue(result.status === 0 && !result.stdout, "Cache directories cannot overlap tracked input.");
-      }
-    });
-    keys[input.id] = fingerprint(ctx, config, input);
-  }
+  const selected = inputs.filter((item) => item.input.status === "current" && item.commands.length);
+  const observed = fingerprints(ctx, config, selected, { checkCaches: true });
+  selected.forEach((input, index) => { keys[input.id] = observed[index]; });
   const reused = config.reuse.map(({ operation, worker: index, ...extra }) => {
     requireValue(!Object.keys(extra).length && /^[0-9a-f]{64}$/.test(operation) && Number.isInteger(index), "Invalid validation worker source.");
     const source = state.readJson(state.journalFile(ctx, operation));
