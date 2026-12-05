@@ -167,7 +167,8 @@ export function readJson(file, optional = false, cache = new Map()) {
 export function storedJson(ctx, file, value) {
   const root = storageRoot(path.resolve(file));
   requireValue(root === path.resolve(ctx.dir), "Retained record must belong to this state directory.");
-  readJson(file, true);
+  const verified = new Map();
+  readJson(file, true, verified);
   const event = ctx.storageEvent;
   const blocks = new Map();
   const objects = new WeakMap();
@@ -178,7 +179,7 @@ export function storedJson(ctx, file, value) {
     const key = `${root}:${kind}:${id}`;
     if (!blocks.has(key)) {
       const target = blockFile(root, id);
-      if (fs.existsSync(target)) readBlock(root, kind, id, blocks);
+      if (fs.existsSync(target)) readBlock(root, kind, id, verified);
       else {
         report(event, "before-payload", { file: target, kind });
         atomicBytes(target, bytes, event);

@@ -35,6 +35,15 @@ corrupt, unsupported, or symlinked payloads stop inspection/execution with their
 path; they are not silently replaced, ignored, or regenerated from a candidate.
 Read caches are limited to one read boundary, never retained across mutations.
 
+Each save also has a fresh verification cache, shared only between validating
+the previous record and encoding its replacement. Verified bytes are keyed by
+storage root, block kind, and content address; encoding still checks payload
+paths. The complete previous reference closure must be valid even if the new
+record drops those references. Subsequent saves, including retries after failed
+writes, reread and verify blocks rather than trusting an earlier save. This does
+not eliminate encoding/address computation for replacement content or alter
+record identities, publication ordering, or required synchronization.
+
 ## Publication and interruption
 
 Writers create child payloads before parents. Every new file is written to a
@@ -138,3 +147,15 @@ The growing-evidence fixture starts with 512 receipts in both a map and an
 array, then updates/adds receipts across 12 transitions. It checks that written
 bytes are less than a quarter of complete unshared evidence copies, preserves
 old pages, and verifies insertion, update, append and shrink round-trips.
+
+A per-save verification fixture compares shared verification with independent
+previous-record and replacement-encoding verification phases over 32, 128, and
+512 map/array receipts, including unchanged saves, updates, appends, and shrink.
+The independent baseline validates then removes only its fixture envelope before
+encoding, retaining its payloads so the writer verifies them with a separate
+cache. Each optimized save reads/hashes every required existing block once,
+while producing identical encoded records, serialized/written bytes, and file
+and directory synchronization counts. On the unchanged 512-receipt Linux case,
+payload reads fall from 168 to 84 and read bytes from 433,734 to 216,867; total
+SHA-256 calls fall from 764 to 680. Tests check exact duplicate-work reductions,
+not elapsed-time thresholds or production speedups.

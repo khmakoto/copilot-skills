@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { fixture, git } from "./fixtures.mjs";
@@ -139,12 +141,14 @@ for (const kind of ["text", "tree"]) {
     fs.writeFileSync(target, "corrupted bytes");
     assert.throws(() => state.readJson(file), /Corrupt retained payload/);
     assert.throws(() => state.saveJournal(ctx, value), /Corrupt retained payload/);
+    assert.throws(() => state.saveJournal(ctx, { id: value.id, status: "done" }), /Corrupt retained payload/);
     assert.deepEqual(fs.readFileSync(file), record);
     fs.writeFileSync(target, original);
     assert.deepEqual(state.readJson(file), value);
     fs.unlinkSync(target);
     assert.throws(() => state.journals(ctx, ({ status }) => status), /Cannot read retained payload/);
     assert.throws(() => state.saveJournal(ctx, value), /Cannot read retained payload/);
+    assert.throws(() => state.saveJournal(ctx, { id: value.id, status: "done" }), /Cannot read retained payload/);
     assert.equal(fs.existsSync(target), false);
   });
 }
@@ -208,14 +212,127 @@ test("sharing a read boundary cannot supply missing payloads from another state 
   const cache = new Map();
   assert.deepEqual(state.readJson(file, false, cache), value);
   assert.throws(() => state.readJson(other, false, cache), /Cannot read retained payload/);
+  assert.throws(() => state.saveJournal(destination, value), /Cannot read retained payload/);
+  const envelope = raw(file);
+  const text = files(path.join(source.dir, "payloads")).find((file) => fs.readFileSync(file, "utf8") === largePatch);
+  state.atomicJson(file, { ...envelope, value: ["ref", "tree", path.basename(text)] });
+  assert.throws(() => state.readJson(file, false, cache), /Corrupt retained payload/);
+  assert.throws(() => state.saveJournal(source, value), /Corrupt retained payload/);
+  state.atomicJson(file, envelope);
+  assert.deepEqual(state.readJson(file), value);
+});
+
+test("journal saves share payload verification only between their own validation and encoding phases", (t) => {
+  const read = fs.readFileSync;
+  const createHash = crypto.createHash;
+  let counts;
+  t.mock.method(fs, "readFileSync", function (file, ...args) {
+    const bytes = read.call(this, file, ...args);
+    if (counts && path.basename(path.dirname(String(file))) === "payloads") {
+      const id = path.basename(String(file));
+      counts.reads.set(id, (counts.reads.get(id) ?? 0) + 1);
+      counts.readBytes += Buffer.byteLength(bytes);
+      counts.buffers.add(bytes);
+    }
+    return bytes;
+  });
+  const mockedHash = t.mock.method(crypto, "createHash", function (...args) {
+    const hash = createHash.apply(this, args);
+    const update = hash.update;
+    if (counts) counts.hashes++;
+    hash.update = function (data, ...rest) {
+      if (counts) {
+        counts.hashBytes += Buffer.byteLength(data);
+        if (counts.buffers.has(data)) {
+          counts.verifications++;
+          counts.verifiedBytes += data.length;
+        }
+      }
+      return update.call(this, data, ...rest);
+    };
+    return hash;
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mockedHash.mock.restore(); syncBuiltinESMExports(); });
+  const measure = (ctx, value, separate) => {
+    const file = state.journalFile(ctx, value.id);
+    counts = { reads: new Map(), readBytes: 0, buffers: new WeakSet(), hashes: 0, hashBytes: 0,
+      verifications: 0, verifiedBytes: 0, serialized: 0, written: 0, fileSyncs: 0, directorySyncs: 0, records: 0 };
+    const measured = counts;
+    ctx.storageEvent = (e) => {
+      if (e.phase === "serialized") measured.serialized += e.bytes;
+      if (e.phase === "file-synced") { measured.written += e.bytes; measured.fileSyncs++; }
+      if (e.phase === "directory-synced") measured.directorySyncs++;
+      if (e.phase === "after-record") measured.records++;
+    };
+    try {
+      if (separate) {
+        // Model the old independent read/write caches without changing the writer.
+        state.readJson(file);
+        fs.unlinkSync(file);
+      }
+      state.saveJournal(ctx, value);
+    } finally {
+      counts = undefined;
+      delete ctx.storageEvent;
+    }
+    return measured;
+  };
+  for (const size of [32, 128, 512]) {
+    const shared = storage(t);
+    const separate = storage(t);
+    const value = journal();
+    value.commits = Object.fromEntries(Array.from({ length: size }, (_, i) => [digest(i), digest({ receipt: i })]));
+    value.recoveries = Object.keys(value.commits).map((operation) => ({ operation, action: "reconcile" }));
+    for (const ctx of [shared, separate]) state.saveJournal(ctx, value);
+    for (let transition = 0; transition < 4; transition++) {
+      if (transition > 0) {
+        value.commits[digest(transition)] = digest({ changed: transition });
+        value.commits[digest({ inserted: transition })] = digest({ receipt: transition });
+        value.recoveries.push({ operation: digest({ recovery: transition }), action: "resolve" });
+      }
+      if (transition === 3) {
+        value.commits = Object.fromEntries(Object.entries(value.commits).slice(0, 8));
+        value.recoveries.splice(0, size - 8);
+      }
+      const baseline = measure(separate, value, true);
+      const optimized = measure(shared, value, false);
+      assert.ok([...optimized.reads.values()].every((n) => n === 1));
+      assert.ok([...baseline.reads.values()].some((n) => n === 2));
+      assert.deepEqual(new Set(optimized.reads.keys()), new Set(baseline.reads.keys()));
+      assert.equal(optimized.verifications, optimized.reads.size);
+      assert.equal(optimized.verifiedBytes, optimized.readBytes);
+      const duplicateReads = [...baseline.reads.values()].reduce((sum, n) => sum + n - 1, 0);
+      assert.equal(baseline.verifications - optimized.verifications, duplicateReads);
+      assert.equal(baseline.hashes - optimized.hashes, duplicateReads);
+      assert.equal(baseline.hashBytes - optimized.hashBytes,
+        baseline.readBytes - optimized.readBytes + duplicateReads * Buffer.byteLength("tree\n"));
+      for (const key of ["serialized", "written", "fileSyncs", "directorySyncs", "records"]) {
+        assert.equal(optimized[key], baseline[key], key);
+      }
+      assert.equal(optimized.records, 1);
+      for (const ctx of [shared, separate]) assert.deepEqual(state.readJson(state.journalFile(ctx, value.id)), value);
+      assert.deepEqual(fs.readFileSync(state.journalFile(shared, value.id)),
+        fs.readFileSync(state.journalFile(separate, value.id)));
+      t.diagnostic(JSON.stringify({ size, transition, baseline: { reads: baseline.verifications,
+        readBytes: baseline.readBytes, hashes: baseline.hashes, hashBytes: baseline.hashBytes },
+      shared: { reads: optimized.verifications, readBytes: optimized.readBytes, hashes: optimized.hashes,
+        hashBytes: optimized.hashBytes, serialized: optimized.serialized, written: optimized.written,
+        fileSyncs: optimized.fileSyncs, directorySyncs: optimized.directorySyncs } }));
+    }
+  }
 });
 
 test("failed file fsync preserves the previous record and unsupported directory sync never skips file flushes", (t) => {
   const ctx = storage(t);
   const value = journal();
+  const events = [];
+  ctx.storageEvent = (e) => events.push(e);
   state.saveJournal(ctx, value);
   const file = state.journalFile(ctx, value.id);
   const before = fs.readFileSync(file);
+  const payload = events.find((e) => e.phase === "after-payload" && e.kind === "text").file;
+  const original = fs.readFileSync(payload);
   const fsync = fs.fsyncSync;
   let fileFlushes = 0;
   let fail = true;
@@ -230,6 +347,10 @@ test("failed file fsync preserves the previous record and unsupported directory 
   assert.deepEqual(fs.readFileSync(file), before);
   assert.equal(state.readJson(file).remoteStarted, false);
   fail = false;
+  fs.writeFileSync(payload, "corrupt after a failed save");
+  assert.throws(() => state.saveJournal(ctx, value), /Corrupt retained payload/);
+  assert.deepEqual(fs.readFileSync(file), before);
+  fs.writeFileSync(payload, original);
   state.saveJournal(ctx, value);
   assert.ok(fileFlushes >= 2);
   assert.deepEqual(state.readJson(file), value);
