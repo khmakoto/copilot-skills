@@ -1,6 +1,33 @@
 import { digest, requireValue } from "./graph.mjs";
 import { step } from "./progress.mjs";
 
+function prefixEntry(journal, key) {
+  const entry = journal.compositionPrefixes?.[key];
+  const recipe = entry?.recipe;
+  requireValue(recipe?.version === 1 && digest(recipe) === key &&
+    /^[0-9a-f]{64}$/.test(recipe.execution) &&
+    /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(recipe.target) &&
+    (recipe.previous === null || /^[0-9a-f]{64}$/.test(recipe.previous)) &&
+    typeof recipe.input?.id === "string" &&
+    /^[0-9a-f]{64}$/.test(recipe.input.change) &&
+    /^[0-9a-f]{64}$/.test(recipe.input.patch) &&
+    typeof recipe.input.message === "string",
+  "Invalid composition prefix; preserve it and inspect before reuse.");
+  return entry;
+}
+
+function verifyEntry(journal, entry, parent, verifyCommit) {
+  const { recipe, commit } = entry;
+  const receipt = journal.reconstructionReceipts?.[commit];
+  requireValue(recipe.target === parent.target && recipe.execution === parent.execution &&
+    receipt?.recipe?.before === parent.head && receipt.recipe.patch === recipe.input.patch &&
+    receipt.recipe.message === recipe.input.message && receipt.recipe.execution === recipe.execution &&
+    digest(receipt.recipe) === commit && journal.commits[commit] === receipt.head,
+  "Composition prefix differs from its reconstruction evidence.");
+  verifyCommit(commit, receipt);
+  return { head: receipt.head, target: parent.target, execution: parent.execution };
+}
+
 export function verifyPrefix(journal, key, verifyCommit) {
   requireValue(/^[0-9a-f]{64}$/.test(key), "Invalid composition prefix key.");
   const entries = [];
@@ -8,36 +35,43 @@ export function verifyPrefix(journal, key, verifyCommit) {
   for (let current = key; current;) {
     requireValue(!seen.has(current), "Composition prefix contains a cycle.");
     seen.add(current);
-    const entry = journal.compositionPrefixes?.[current];
-    const recipe = entry?.recipe;
-    requireValue(recipe?.version === 1 && digest(recipe) === current &&
-      /^[0-9a-f]{64}$/.test(recipe.execution) &&
-      /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(recipe.target) &&
-      (recipe.previous === null || /^[0-9a-f]{64}$/.test(recipe.previous)) &&
-      typeof recipe.input?.id === "string" &&
-      /^[0-9a-f]{64}$/.test(recipe.input.change) &&
-      /^[0-9a-f]{64}$/.test(recipe.input.patch) &&
-      typeof recipe.input.message === "string",
-    "Invalid composition prefix; preserve it and inspect before reuse.");
+    const entry = prefixEntry(journal, current);
     entries.push(entry);
-    current = recipe.previous;
+    current = entry.recipe.previous;
   }
   entries.reverse();
-  let head = entries[0].recipe.target;
+  const { target, execution } = entries[0].recipe;
+  let parent = { head: target, target, execution };
   for (const entry of entries) {
-    const { recipe, commit } = entry;
-    const receipt = journal.reconstructionReceipts?.[commit];
-    requireValue(recipe.target === entries[0].recipe.target &&
-      recipe.execution === entries[0].recipe.execution &&
-      receipt?.recipe?.before === head && receipt.recipe.patch === recipe.input.patch &&
-      receipt.recipe.message === recipe.input.message &&
-      receipt.recipe.execution === recipe.execution &&
-      digest(receipt.recipe) === commit && journal.commits[commit] === receipt.head,
-    "Composition prefix differs from its reconstruction evidence.");
-    verifyCommit(commit, receipt);
-    head = receipt.head;
+    parent = verifyEntry(journal, entry, parent, verifyCommit);
   }
-  return { head, commits: entries.map((entry) => entry.commit) };
+  return { head: parent.head, commits: entries.map((entry) => entry.commit) };
+}
+
+export function verifyPrefixes(journal, keys, verifyCommit) {
+  // Only this fixed journal/read boundary shares verified ancestry, not later reuse.
+  const verified = new Map();
+  for (const key of keys) {
+    requireValue(/^[0-9a-f]{64}$/.test(key), "Invalid composition prefix key.");
+    const entries = [];
+    const seen = new Set();
+    let current = key;
+    while (current && !verified.has(current)) {
+      requireValue(!seen.has(current), "Composition prefix contains a cycle.");
+      seen.add(current);
+      const entry = prefixEntry(journal, current);
+      entries.push({ key: current, entry });
+      current = entry.recipe.previous;
+    }
+    if (!entries.length) continue;
+    const { target, execution } = entries.at(-1).entry.recipe;
+    let parent = verified.get(current) ?? { head: target, target, execution };
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const { key: entryKey, entry } = entries[i];
+      parent = verifyEntry(journal, entry, parent, verifyCommit);
+      verified.set(entryKey, parent);
+    }
+  }
 }
 
 export function compositionCache(journal, {

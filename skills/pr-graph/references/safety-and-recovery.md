@@ -153,6 +153,12 @@ commit message. Its execution fingerprint is bounded hook/configuration and
 runtime evidence, not proof of external tooling or consumer behavior; if those
 changed or cannot be established, do not rely on an inherited hit.
 
+During transfer, shared composition-prefix ancestry is verified once per
+reachable entry within the fixed source journal's verification boundary. This
+structural reuse does not replace exact Git-object, receipt, source-pin or
+ownership checks, and no trusted prefix results survive into later transfers,
+mutations or recovery boundaries.
+
 If a conflict still occurs, inspect and stage only the matching approved fix in
 the owned worktree, generate a fresh current-operation `resolve` plan, and review
 and approve its exact digest under auto mode. The old resolution is evidence,

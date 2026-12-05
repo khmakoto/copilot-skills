@@ -9,7 +9,7 @@ import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { executionFile, executionLimits, executionStopped, withExecution } from "./execution.mjs";
 import { normalizeChange, applyChange, realize, verifyComposition } from "./changes.mjs";
-import { compositionCache, verifyPrefix } from "./composition.mjs";
+import { compositionCache, verifyPrefixes } from "./composition.mjs";
 import { requireAppendOnlyAction, requireFastForward, joinHistory, verifyHistoryReceipt } from "./append-only.mjs";
 import { resolveProvider, identity, providerFor } from "./providers/index.mjs";
 import { createAdoptionPlan, applyAdoptionPlan } from "./adoption.mjs";
@@ -488,12 +488,10 @@ function prepareWorktree(ctx, journal, target) {
           journal.inheritedReconstructions.push(key);
         }
         const prefixes = source.reconstructionReceipts ? source.compositionPrefixes ?? {} : {};
-        for (const key of Object.keys(prefixes)) {
-          verifyPrefix(source, key, (commit, receipt) => {
-            requireValue(journal.reconstructionReceipts[commit]?.head === receipt.head,
-              "Composition prefix lost its transferable reconstruction evidence.");
-          });
-        }
+        verifyPrefixes(source, Object.keys(prefixes), (commit, receipt) => {
+          requireValue(journal.reconstructionReceipts[commit]?.head === receipt.head,
+            "Composition prefix lost its transferable reconstruction evidence.");
+        });
         journal.compositionPrefixes = structuredClone(prefixes);
       }
       source.worktreeReusedBy = journal.id;
