@@ -150,6 +150,29 @@ test("a corrupt ordered prefix cannot be transferred with otherwise valid commit
   assert.equal(git(f.root, "rev-parse", "HEAD"), f.head);
 });
 
+test("shared-prefix transfer still requires each reconstruction's source operation pin", (t) => {
+  const f = fixture({ names: ["a", "b", "c"] });
+  t.after(() => f.dispose());
+  for (const [i, node] of f.spec.nodes.entries()) {
+    node.dependencies = i ? [f.spec.nodes[i - 1].id] : [];
+  }
+  const original = f.apply("split", { spec: f.spec });
+  const plan = createPlan(f.ctx, "fold", {
+    graph: "example", spec: f.spec, reuseWorktree: original.operation,
+  });
+  const file = journalFile(f.ctx, original.operation);
+  const source = readJson(file);
+  const commit = Object.values(source.compositionPrefixes)[0].commit;
+  git(f.root, "update-ref", "-d", `refs/pr-graph/${source.id}/commits/${commit}`);
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /source operation pin/);
+  assert.equal(readJson(file).worktreeReusedBy, undefined);
+  for (const node of original.graph.nodes) {
+    assert.equal(git(f.root, "rev-parse", node.branch), node.head);
+  }
+  assert.equal(git(f.root, "rev-parse", "HEAD"), f.head);
+  assert.equal(git(f.root, "status", "--porcelain"), "");
+});
+
 test("CLI reuse keeps the retained worktree and tooling, transfers ownership, and rejects old cleanup", (t) => {
   const f = fixture({ names: ["a"] });
   t.after(() => f.dispose());
