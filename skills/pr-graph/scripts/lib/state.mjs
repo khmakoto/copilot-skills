@@ -96,6 +96,9 @@ export function lock(ctx, fn) {
   try {
     fs.writeFileSync(fd, JSON.stringify(owner));
     fs.fsyncSync(fd);
+    // The file and token retain ownership; Windows owner updates need the descriptor closed.
+    fs.closeSync(fd);
+    fd = undefined;
     return withExecutionOwner({
       start(record) { execution = record; updateOwner(); recordExecution(record); },
       finish(record, error) {
@@ -112,7 +115,7 @@ export function lock(ctx, fn) {
       return result;
     });
   } finally {
-    fs.closeSync(fd);
+    if (fd !== undefined) fs.closeSync(fd);
     for (const timeout of timeouts) {
       const journal = timeout.operation && readJson(journalFile(ctx, timeout.operation), true);
       if (journal) {
