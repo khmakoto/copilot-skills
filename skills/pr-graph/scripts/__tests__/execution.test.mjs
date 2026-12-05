@@ -91,7 +91,8 @@ test("deadline terminates a directly owned child tree or retains mutation owners
 test("an exited root with an inherited child pipe does not turn a deadline into successful completion", (t) => {
   const ctx = local(t);
   const script = `const {spawn}=require('node:child_process');
-    spawn(process.execPath,['-e',${JSON.stringify(hanging)}],{stdio:['ignore',1,2]});
+    // Windows otherwise kills this child when its parent's libuv job closes.
+    spawn(process.execPath,['-e',${JSON.stringify(hanging)}],{stdio:['ignore',1,2],detached:process.platform==='win32'});
     setTimeout(()=>process.exit(0),100);`;
   let failure;
   assert.throws(() => withExecution({ writeMs: 500 }, { ctx }, () => state.lock(ctx,
