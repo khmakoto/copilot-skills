@@ -1,11 +1,12 @@
 import { requireValue } from "../graph.mjs";
 import { run } from "../git.mjs";
-import { batchPullRequests, providerRequest, providerPages } from "../observations.mjs";
+import { batchPullRequests, observationStrategy, providerRequest, providerPages } from "../observations.mjs";
 import { withCommandKind } from "../execution.mjs";
 
 export function githubProvider(config, cwd, runner = run) {
   const repo = `${config.owner}/${config.repo}`;
   const qualified = `${config.host}/${repo}`;
+  const strategy = observationStrategy(runner, JSON.stringify(["github", cwd, config.host, repo]));
   function api(endpoint, method = "GET", body, paginate = false, includeHeaders = false) {
     const args = ["api", "--hostname", config.host, endpoint, "--method", method];
     if (paginate) args.push("--paginate", "--slurp");
@@ -101,7 +102,7 @@ export function githubProvider(config, cwd, runner = run) {
           (p.head.repo === null || Number.isSafeInteger(p.head.repo?.id)) &&
           Number.isSafeInteger(p.base.repo?.id) &&
           typeof p.draft === "boolean" && ["open", "closed"].includes(p.state),
-      });
+      }, strategy);
     },
     mergeBase(before, after) {
       requireValue([before, after].every((sha) => /^[a-f0-9]{40}$/.test(sha)),

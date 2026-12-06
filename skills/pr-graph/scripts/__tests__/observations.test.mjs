@@ -65,6 +65,8 @@ function hosting(kind, size, host) {
       Number(args[args.indexOf("--skip") + 1]) / 100;
     const result = values.slice(page * 100, (page + 1) * 100);
     const listed = model.page ? model.page(result, page) : result;
+    if (Array.isArray(listed)) calls.at(-1).listedIds = listed.map((p) =>
+      kind === "github" ? p.number : p.pullRequestId);
     if (kind === "github") {
       const more = model.more ? model.more(page) : result.length === 100;
       return { status: 0, stderr: "", stdout: `HTTP/2.0 200 OK\r\n` +
@@ -73,6 +75,7 @@ function hosting(kind, size, host) {
     }
     return ok(listed);
   };
+  model.runner = runner;
   model.provider = adapter(kind, runner, host);
   return model;
 }
@@ -99,6 +102,148 @@ for (const kind of ["github", "ado"]) {
 }
 
 for (const [kind, host] of [["github", "github.com"], ["github", "enterprise.example"], ["ado"]]) {
+  test(`${kind} ${host ?? ""} measures bounded scans versus one-boundary exact hints without caching evidence`, (t) => {
+    const workloads = [
+      { name: "dense recent", size: 32, nodes: nodesFor(32), cold: 1, hinted: 1 },
+      { name: "dense beyond a history gap", size: 410,
+        nodes: nodesFor(232).slice(200), cold: 3, hinted: 3 },
+      { name: "sparse old", size: 410, nodes: nodesFor(13), cold: 16, hinted: 13 },
+      { name: "scattered", size: 410,
+        nodes: [1, 105, 205, 405].map((id) => nodesFor(id).at(-1)), cold: 5, hinted: 4 },
+      { name: "mixed discovery", size: 410,
+        nodes: [...nodesFor(13), { id: "discover", branch: "nodes/14" }, { id: "absent", branch: "absent" }],
+        discover: true, cold: 18, hinted: 18 },
+      ...(kind === "ado" ? [{ name: "truncated descriptions", size: 32,
+        nodes: nodesFor(32), longBodies: true, cold: 33, hinted: 32 }] : []),
+    ];
+    for (const workload of workloads) {
+      const model = hosting(kind, workload.size, host);
+      if (workload.longBodies) {
+        for (const p of model.records.values()) p.description = "Human \u{1f600} text ".repeat(100);
+        model.page = (values) => values.map((p) => ({ ...p, description: p.description.slice(0, 400) }));
+      }
+      const read = () => readPullRequests(model.provider, workload.nodes, workload.discover);
+      const expected = readPullRequests({ kind, get: model.provider.get, find: model.provider.find },
+        workload.nodes, workload.discover);
+      model.calls.length = 0;
+      const cold = measured(read);
+      assert.deepEqual(cold.value, expected);
+      assert.equal(cold.metrics.requests, workload.cold, workload.name);
+      assert.equal(cold.metrics.subprocesses, workload.cold);
+      const required = new Set(workload.nodes.filter((n) => n.pr).map((n) => n.pr.id));
+      const listed = model.calls.flatMap((call) => call.listedIds ?? []);
+      const related = listed.filter((id) => required.has(id)).length;
+
+      // Constructors are recreated by normal observation boundaries.
+      model.provider = adapter(kind, model.runner, host);
+      const edited = model.records.get(workload.nodes[0].pr.id);
+      if (kind === "github") {
+        Object.assign(edited, { body: "New human text", title: "New title", draft: false,
+          state: "closed", merged_at: "2026-01-03", merge_commit_sha: "new-landing", updated_at: "2026-01-03" });
+        edited.head.sha = "new-head";
+        edited.base.sha = "new-base";
+      } else {
+        Object.assign(edited, { description: "New human text", title: "New title", isDraft: false,
+          status: "completed", closedDate: "2026-01-03", lastMergeCommit: { commitId: "new-landing" },
+          lastMergeSourceCommit: { commitId: "new-head" }, lastMergeTargetCommit: { commitId: "new-base" } });
+      }
+      workload.nodes.reverse();
+      const current = readPullRequests({ kind, get: model.provider.get, find: model.provider.find },
+        workload.nodes, workload.discover);
+      model.calls.length = 0;
+      const hinted = measured(read);
+      assert.deepEqual(hinted.value, current, "every field is live, including full human text and landing evidence");
+      assert.deepEqual(Object.keys(hinted.value), Object.keys(current), "hint matching preserves changed node order");
+      assert.equal(hinted.metrics.requests, workload.hinted, workload.name);
+      assert.equal(hinted.metrics.subprocesses, workload.hinted);
+      if (workload.hinted < workload.cold) {
+        assert.ok(model.calls.every((call) => !call.listedIds), "no repository-history scan on the exact boundary");
+      }
+      model.calls.length = 0;
+      const probe = measured(read);
+      assert.deepEqual(probe.value, current);
+      // Editing one long description removes one hydration from the next probe.
+      assert.equal(probe.metrics.requests, workload.cold - (workload.longBodies ? 1 : 0),
+        "an exact hint is consumed once, not retained indefinitely");
+      t.diagnostic(`${workload.name}: cold/hinted/reprobe requests and subprocesses ` +
+        `${cold.metrics.requests}/${hinted.metrics.requests}/${probe.metrics.requests}; ` +
+        `cold rows ${related} required, ${listed.length - related} unrelated; ` +
+        `phase ${cold.metrics.elapsed.toFixed(1)}/${hinted.metrics.elapsed.toFixed(1)}/${probe.metrics.elapsed.toFixed(1)} ms ` +
+        `(fixtures, not network latency).`);
+    }
+  });
+
+  test(`${kind} ${host ?? ""} invalidates exact hints for changed IDs and discovery`, () => {
+    const model = hosting(kind, 410, host);
+    const nodes = nodesFor(13);
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 16);
+    const changed = [...nodes, nodesFor(410).at(-1)];
+    assert.equal(measured(() => readPullRequests(model.provider, changed)).metrics.requests, 16,
+      "a different recorded ID set must probe rather than inherit the hint");
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 16);
+    const discovery = [...nodes, { id: "discover", branch: "nodes/14" }, { id: "absent", branch: "absent" }];
+    const found = measured(() => readPullRequests(model.provider, discovery, true));
+    assert.equal(found.metrics.requests, 18);
+    assert.equal(found.value.discover.id, 14);
+    assert.ok(!Object.hasOwn(found.value, "absent"));
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 16,
+      "discovery also discards the preceding strategy hint");
+  });
+
+  test(`${kind} ${host ?? ""} reprobes after a hint even when collection availability changes`, () => {
+    const model = hosting(kind, 410, host);
+    const nodes = nodesFor(13);
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 16);
+    model.page = () => nodes.map((node) => model.records.get(node.pr.id));
+    model.more = () => false;
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 13);
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 1,
+      "a previous cost hint must not permanently suppress a newly useful collection");
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 1);
+  });
+
+  test(`${kind} ${host ?? ""} scopes hints to native runner, repository, host and working directory`, () => {
+    const model = hosting(kind, 410, host);
+    const nodes = nodesFor(13);
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 16);
+    const other = kind === "github"
+      ? githubProvider({ host, owner: "o", repo: "other" }, ".", model.runner)
+      : adoProvider({ host: "dev.azure.com", organization: "o", project: "p", repo: "other" }, ".", model.runner);
+    assert.equal(measured(() => readPullRequests(other, nodes)).metrics.requests, 16);
+    const otherHost = kind === "github"
+      ? githubProvider({ host: "another.example", owner: "o", repo: "r" }, ".", model.runner)
+      : adoProvider({ host: "another.example", organization: "o", project: "p", repo: "r" }, ".", model.runner);
+    assert.equal(measured(() => readPullRequests(otherHost, nodes)).metrics.requests, 16);
+    const otherDirectory = kind === "github"
+      ? githubProvider({ host, owner: "o", repo: "r" }, "elsewhere", model.runner)
+      : adoProvider({ host: "dev.azure.com", organization: "o", project: "p", repo: "r" }, "elsewhere", model.runner);
+    assert.equal(measured(() => readPullRequests(otherDirectory, nodes)).metrics.requests, 16);
+    assert.equal(measured(() => readPullRequests(hosting(kind, 410, host).provider, nodes)).metrics.requests, 16);
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 13,
+      "unrelated scopes must not consume this repository's hint");
+  });
+
+  test(`${kind} ${host ?? ""} does not retain failed or partial hinted evidence or retry unavailable exact reads`, () => {
+    const model = hosting(kind, 410, host);
+    const nodes = nodesFor(13);
+    model.failure = (count) => count === 2 ? { status: 1, stdout: "", stderr: "HTTP 403 access denied" } : null;
+    assert.throws(() => readPullRequests(model.provider, nodes), /access denied/);
+    model.failure = undefined;
+    model.calls.length = 0;
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 16,
+      "a failed probe must not arm a hint");
+    model.calls.length = 0;
+    model.failure = (count) => count === 3 ? { status: 1, stdout: "", stderr: "HTTP 429 Retry-After: 60" } : null;
+    assert.throws(() => readPullRequests(model.provider, nodes), /Retry-After: 60/);
+    assert.equal(model.calls.length, 3, "failed exact reads do not retry or switch strategy");
+    assert.ok(model.calls.every((call) => !call.listedIds));
+    model.calls.length = 0;
+    model.failure = undefined;
+    assert.equal(measured(() => readPullRequests(model.provider, nodes)).metrics.requests, 16);
+    model.records.get(1)[kind === "github" ? "number" : "pullRequestId"] = 99;
+    assert.throws(() => readPullRequests(model.provider, nodes), /Missing or mismatched PR observation/);
+  });
+
   test(`${kind} ${host ?? ""} batches identical full observations and refreshes every boundary`, (t) => {
     const model = hosting(kind, 32, host);
     if (kind === "github") {

@@ -12,7 +12,7 @@ mode lets the agent approve routine plans within the task and plans that meet
 specific safety conditions. Merging and deleting source, Git references, or
 worktrees still require human approval in ordinary auto mode. Explicit YOLO mode
 lets the agent approve all actions needed for the current task and invocation.
-The helper still checks plan digests, freshness, validation and provider policies.
+The helper checks plan digests, freshness, validation and provider policies.
 
 The skill splits changes within a file and reshapes the graph. It supports
 merge, squash, and rebase strategies. Users can approve recovery of committed
@@ -34,7 +34,7 @@ child-process termination, it keeps the mutation lock. See the
 
 The human approval requirements below apply to interactive mode and ordinary
 auto mode. [YOLO mode](#yolo-mode) lets the agent approve those actions for the
-requested task only. The agent must still check correctness, preserve user work,
+requested task only. The agent must check correctness, preserve user work,
 and pause when outcomes are uncertain.
 
 ## Example requests
@@ -110,7 +110,7 @@ node's own changes.
 Before marking a node ready or merging it, the helper requires landed
 prerequisites, current validation and the relevant freshness and provider
 checks. Sync and publication do not mark nodes ready or merge them. Diagram
-uploads and description changes also require approval of their exact contents
+uploads and description changes require approval of their exact contents
 and destinations.
 
 ### Keep work local, inspect recovery and transfer evidence
@@ -286,16 +286,17 @@ The report considers each edge removal on its own. Review multiple proposed
 edits together. The report excludes edges with retired or landed endpoints
 from advice but retains those nodes as context.
 
-Analysis reuses indexes and unchanged closure facts only within one saved-graph
-snapshot; later edits are analyzed afresh. This reduces repeated work, not the
-required per-edge output, and does not make independent previews additive. See
+Analysis reuses indexes and unchanged closure facts within one saved-graph
+snapshot. The helper analyzes later edits without reusing those facts. This
+reduces repeated work without reducing the required per-edge output. Reports
+for individual edge removals do not describe their combined effects. See
 the [scaling measurements and limits](../skills/pr-graph/references/dependency-advice.md#snapshot-scoped-analysis-and-scaling).
 
 The agent reviews pinned owned patches, producers, consumers and tests before
 proposing a change. It checks the reason for each edge. Edits in the same file
 need not conflict.
 Edits in different files need not be independent. Clean application or passing
-checks alone do not prove independence. A redundant edge may still document
+checks alone do not prove independence. A redundant edge may document
 intent. If evidence is missing, the agent reports the gap rather than
 recommending removal.
 
@@ -584,9 +585,10 @@ When you must preserve published history, separately approve
 `plan sync --history-policy append-only`, optionally with `--local-only` and
 source repairs. The helper preserves product and helper ancestry through tree
 synchronization and identical-tree merge commits. Both use normal hooks.
-The policy remains in effect for publication. The helper cannot remove it
-silently. Full-tree proof, freshness, validation, review freezes and checks of
-expected previous reference values remain mandatory. The helper rejects
+The policy remains in effect for publication. The helper does not remove the
+policy without authorization. Full-tree proof, freshness, validation, review
+freezes and checks of expected previous reference values remain mandatory.
+The helper rejects
 reshaping, adoption, graph import, restore and retargeting in this mode.
 An uncertain history join requires an explicit abort and a new plan.
 Do not retry it automatically. See the
@@ -599,7 +601,7 @@ The preflight does not push or repair branches in either case. Both cases requir
 helper planning and authorization.
 
 The same limits apply to diagram updates. Local-only sync performs no image
-uploads or description edits, and selective publication refreshes only selected
+uploads or description edits. Selective publication refreshes only selected
 pull requests. Refreshes outside that scope need separate approval. They do not
 block local-only sync.
 
@@ -612,7 +614,7 @@ require a new approval.
 ## Auto mode and progress
 
 Use `--auto` to authorize routine plans within the current task without repeated
-prompts. It also authorizes safe freshness fetches and fast-forwards, sync and
+prompts. It authorizes safe freshness fetches and fast-forwards, sync and
 revalidation after the grace period expires for source-changing or ready tasks,
 and diagram updates. Validation-only tasks report stale inputs rather than
 syncing or reconstructing source without a request.
@@ -670,7 +672,7 @@ The helper reports progress to stderr by default. For each node, it shows the
 phase, branch, pull request identity, validation commands and results, and elapsed
 time. Results on stdout remain unchanged. Interactive terminals use colors and
 spinners. The helper uses plain lines for redirected output. Quiet steps emit a
-heartbeat every two minutes. Reconstruction validation shows command output only
+progress update every two minutes. Reconstruction validation shows command output only
 on failure.
 Standalone validation returns the output of every recorded check. The agent
 reports work outside the helper, including freshness preflight and pull request
@@ -711,7 +713,7 @@ The user's task and verified context must establish these details without
 ambiguity. The agent then approves the exact payload without another prompt.
 This includes the history-transfer opt-in or any necessary exclusion release.
 An explicit "keep local" constraint still forbids release. The agent asks the
-user if destinations or access are unknown or ambiguous. It also asks if
+user if destinations or access are unknown or ambiguous. It asks if
 disclosure exceeds the established limits.
 
 ```text
@@ -958,12 +960,12 @@ approved local renderer and a supported provider attachment mechanism.
 
 ## Requirements and validation
 
-The helper requires Node.js 22+ and Git 2.31+. Hosted operations also require
+The helper requires Node.js 22+ and Git 2.31+. Hosted operations require
 authenticated `gh` or `az` for the selected provider. The helper needs no
 dependency installation or build step. Install the complete `skills/pr-graph/`
 directory globally using the [README installation instructions](../README.md#installation).
-Its scripts resolve independently of the repository it manages. See the
-references for
+Its scripts use resources in the installed skill directory, not the repository
+it manages. See the references for
 [operation plans](../skills/pr-graph/references/commands.md),
 [provider constraints](../skills/pr-graph/references/providers.md), and
 [recovery](../skills/pr-graph/references/safety-and-recovery.md).
@@ -1006,7 +1008,7 @@ objects. This needs no new flags and leaves result formats unchanged.
 Cached reads never replace live checks before writes, validation, provider observations or
 freshness checks.
 
-The helper also reads pull requests in bounded pages through native `gh` and `az`
+The helper reads pull requests in bounded pages through native `gh` and `az`
 commands. It reads fresh evidence at every required check. Selecting nodes does
 not narrow graph-wide drift checks.
 
@@ -1015,22 +1017,32 @@ scans are incomplete, or Azure DevOps descriptions may be truncated.
 Sparse graphs or long descriptions may require extra calls. Verification after
 writes, provider policies and freshness requirements remain unchanged.
 
+For checks with recorded pull request identifiers and no branch discovery, the
+helper compares scan and hydration request counts with one exact read per
+identifier. If scanning costs at least as much, the helper may use exact reads
+for the next matching check in that process. The hint stores no pull request
+evidence. The helper reads every pull request again and discards the hint.
+The following check scans again. A different identifier set or branch discovery
+discards the hint. The first check with multiple queries in a process uses the
+bounded scan.
+
 Progress on stderr reports observation time and counts of provider calls,
 requests and subprocesses. Plans and stdout results keep their existing formats.
 See the
 [complete evidence and fallback contract](../skills/pr-graph/references/providers.md#live-observation-query-boundaries).
 
 To measure local read times and Git subprocess counts for chains, diamonds, wide
-graphs, and history, run the first command. The second compares sequential and
-batched provider reads:
+graphs, and history, run the first command. The second compares individual reads
+with the helper's provider query strategies. It covers sparse and old graphs and
+checks every normalized field:
 
 ```text
 node --test skills/pr-graph/scripts/__tests__/read-performance.test.mjs
 node --test skills/pr-graph/scripts/__tests__/observations.test.mjs
 ```
 
-These tests check results and work counts. They report timings but do not require
-a speedup.
+These tests check results and work counts. They report timings without setting
+elapsed-time thresholds.
 
 To measure reconstruction after prefix reuse and compare a test-only tree-first
 prototype with normal Git replay, run:

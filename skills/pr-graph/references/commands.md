@@ -221,7 +221,8 @@ not. It is not an offline retained-operation diagnostic.
 Live-provider observation progress includes elapsed time and
 call/request/subprocess counts. Bounded collection reads preserve the full
 required evidence set and fall back to exact reads where needed; they do not
-cache across checks or change result formats. See
+cache evidence across checks or change result formats. A one-use, in-process
+query-cost hint may choose fresh exact reads for a matching known-ID set. See
 [provider observation boundaries](providers.md#live-observation-query-boundaries).
 
 `absorb` is read-only hunk/whole-file inventory with retained own-patch and
