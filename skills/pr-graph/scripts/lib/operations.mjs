@@ -347,15 +347,10 @@ function planWorktreeReuse(ctx, operation, graphId) {
 
 function executionFingerprint(cwd) {
   try {
-    const config = {};
-    for (const key of ["core.hooksPath", "core.autocrlf", "commit.cleanup",
+    const config = git.configValues(cwd, ["core.hooksPath", "core.autocrlf", "commit.cleanup",
       "commit.gpgSign", "gpg.format", "gpg.program", "gpg.ssh.program",
       "gpg.x509.program", "user.name", "user.email", "user.signingKey",
-      "i18n.commitEncoding"]) {
-      const value = git.git(cwd, ["config", "--get", key], undefined, true);
-      if (![0, 1].includes(value.status)) return null;
-      config[key] = value.status === 0 ? value.stdout.trim() : null;
-    }
+      "i18n.commitEncoding"]);
     const directory = path.resolve(cwd, config["core.hooksPath"] ??
       git.out(cwd, ["rev-parse", "--git-path", "hooks"]));
     const hooks = [];

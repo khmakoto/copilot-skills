@@ -176,6 +176,11 @@ An uncertain history-merge outcome must be inspected and explicitly aborted for
 replanning; it is never automatically retried or accepted by single-parent
 conflict resolution. All worktrees, pins and output remain retained.
 
+Execution fingerprints batch effective Git configuration reads within each
+existing boundary, never across hooks or mutations. See the
+[append-only measurements and limits](append-only-performance.md) for work counts,
+unchanged-node controls and continuation/signing regression coverage.
+
 `retarget` migrates a fully realized, unlanded graph to another integration
 branch. Its spec contains only `{"id":"feature","target":"main"}`. The new
 snapshot must contain the old integration snapshot. It preserves IDs, edges,
