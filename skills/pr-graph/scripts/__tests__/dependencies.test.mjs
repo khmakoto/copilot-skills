@@ -2,12 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { analyzeDependencies, inspectDependencies } from "../lib/dependencies.mjs";
 import { digest } from "../lib/graph.mjs";
 import { createPlan, applyPlan } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
 import { fixture, git, cli } from "./fixtures.mjs";
 import { dag, generatedCase, reference, seeds } from "./generated.mjs";
+import { referenceReport } from "./dependencies-reference.mjs";
 
 function graph(edges) {
   return { version: 1, id: "advice", revision: 1, target: "trunk",
@@ -21,6 +23,7 @@ test("redundant edges retain alternate paths and unchanged diamond/shared-ancest
   const g = graph({ a: [], b: ["a"], c: ["a"], d: ["a", "b", "c"], e: ["d", "b"] });
   const before = structuredClone(g);
   const report = analyzeDependencies(g);
+  assert.deepEqual(report, referenceReport(g));
   assert.deepEqual(report.redundantEdges.map((edge) => [edge.prerequisite, edge.node, edge.alternatePath]), [
     ["a", "d", ["a", "b", "d"]],
     ["b", "e", ["b", "d", "e"]],
@@ -116,6 +119,95 @@ test("seeded dependency diagnostics match independent reachability and eligibili
         }
       }
     });
+  }
+});
+
+test("dependency analysis rebuilds snapshot facts after edits and propagates through inactive intermediates", () => {
+  const g = graph({ a: [], b: ["a"], c: ["b"], d: ["c"], e: ["d", "a"], z: [] });
+  const check = () => assert.deepEqual(analyzeDependencies(g), referenceReport(g));
+  check();
+  g.nodes.find((n) => n.id === "c").retired = true;
+  g.nodes.find((n) => n.id === "d").landing = { commit: "receipt" };
+  check();
+  const edge = analyzeDependencies(g).sequencingCandidates.find((e) => e.node === "b");
+  assert.deepEqual(edge.removal.affected.map((n) => [n.id, n.removedPrerequisites]),
+    [["b", ["a"]], ["e", []]]);
+  g.nodes.find((n) => n.id === "e").dependencies = ["d"];
+  check();
+  assert.deepEqual(analyzeDependencies(g).sequencingCandidates.find((e) => e.node === "b")
+    .removal.affected.at(-1).removedPrerequisites, ["a"]);
+  g.nodes[0] = { ...g.nodes[0], id: "renamed", title: "New identity", landing: { commit: "new" } };
+  g.nodes.find((n) => n.id === "b").dependencies = ["renamed"];
+  check();
+  g.nodes.reverse();
+  check();
+  g.nodes.find((n) => n.id === "z").dependencies = ["missing"];
+  assert.throws(() => analyzeDependencies(g), /Missing dependency/);
+  g.nodes.find((n) => n.id === "z").dependencies = ["e"];
+  g.nodes.find((n) => n.id === "b").dependencies.push("z");
+  assert.throws(() => analyzeDependencies(g), /Dependency cycle/);
+});
+
+test("reused dependency snapshots do not alias different hypothetical findings or phases", () => {
+  const g = graph({ a: [], b: ["a"], c: ["a", "b"], d: ["c"] });
+  const report = analyzeDependencies(g);
+  const untouched = structuredClone(report);
+  const edge = report.redundantEdges[0];
+  edge.removal.affected[0].before.prerequisites.length = 0;
+  assert.deepEqual(edge.removal.affected[0].after, untouched.redundantEdges[0].removal.affected[0].after);
+  assert.deepEqual(report.sequencingCandidates, untouched.sequencingCandidates);
+  assert.deepEqual(analyzeDependencies(g), untouched);
+});
+
+function workload(shape, size) {
+  const ids = Array.from({ length: size }, (_, i) => `n${String(i).padStart(3, "0")}`);
+  return graph(Object.fromEntries(ids.map((id, i) => [id,
+    shape === "chain" ? ids.slice(Math.max(0, i - 1), i) :
+      shape === "dense" ? ids.slice(0, i) :
+        shape === "wide" ? i ? [ids[0]] : [] :
+          i === 0 ? [] : i % 3 === 0 ? [ids[i - 2], ids[i - 1]] : [ids[i - i % 3]],
+  ])));
+}
+
+test("dependency advice work counts scale across chains, diamonds, wide and dense DAGs", (t) => {
+  for (const shape of ["chain", "diamond", "wide", "dense"]) {
+    for (const size of [8, 16, 32]) {
+      const g = workload(shape, size);
+      const metrics = {}, legacy = {};
+      const start = performance.now();
+      const expected = referenceReport(g, legacy);
+      const middle = performance.now();
+      const actual = analyzeDependencies(g, { metrics });
+      const end = performance.now();
+      assert.deepEqual(actual, expected);
+      assert.equal(metrics.indexNodes, size);
+      assert.equal(metrics.indexEdges, g.nodes.reduce((sum, n) => sum + n.dependencies.length, 0));
+      assert.equal(metrics.baselineSnapshots, size);
+      assert.equal(metrics.graphQueryEntries, 2);
+      assert.equal(metrics.outputAffected, legacy.closureBuilds - size);
+      if (shape === "dense") {
+        assert.ok(metrics.closureBuilds < legacy.closureBuilds / 2);
+        assert.ok(metrics.indexEdges + metrics.closureEdgeVisits + metrics.closureMemberVisits +
+          metrics.descendantEdgeVisits + metrics.alternateEdgeVisits <
+          legacy.closureEdgeVisits + legacy.alternateEdgeVisits + legacy.consumerNodeVisits);
+      }
+      t.diagnostic(JSON.stringify({ shape, size, legacy, optimized: metrics,
+        resultBytes: Buffer.byteLength(JSON.stringify(actual)),
+        diagnosticMs: { legacy: middle - start, optimized: end - middle } }));
+    }
+  }
+});
+
+test("dependency advice still refuses malformed graph identities and edges", () => {
+  for (const invalidate of [
+    (g) => { g.nodes[1].id = g.nodes[0].id; },
+    (g) => { g.nodes[1].dependencies.push("a"); },
+    (g) => { g.nodes[1].change.patch = ""; },
+    (g) => { g.version = 2; },
+  ]) {
+    const g = graph({ a: [], b: ["a"] });
+    invalidate(g);
+    assert.throws(() => analyzeDependencies(g), /Duplicate|Empty change|Unsupported graph version/);
   }
 });
 
