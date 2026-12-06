@@ -52,6 +52,41 @@ effects of that different proposal. For multiple accepted edits, recompute the
 complete proposed DAG's closures and eligibility together; independent previews
 are not additive.
 
+## Snapshot-scoped analysis and scaling
+
+The helper builds sorted prerequisite and direct-consumer indexes and baseline
+closures once per analysis of the saved graph. Redundant removals reuse those
+closure facts. Other removals recompute closures along changed dependency paths,
+including through landed or retired intermediates, and stop when another route
+preserves a closure. Every finding still lists all required affected active
+nodes, even when their closures are unchanged. No derived index survives the
+call: subsequent structural, identity or landing edits require fresh analysis.
+
+Run the complete-report differential and deterministic work-count cases with:
+
+```sh
+node --test --test-name-pattern='seeded dependency|work counts' skills/pr-graph/scripts/__tests__/dependencies.test.mjs
+```
+
+The tests compare the complete report with an independent traversal preserving
+the original per-edge hypothetical strategy, on generated DAGs and growing
+chains, diamonds, wide and dense graphs. Counters cover baseline indexing,
+alternate-path and descendant edge visits, closure builds/edge/member visits,
+graph-query entries and emitted closure IDs; result bytes and timings are
+diagnostic, not CI timing thresholds. The reference counts its hypothetical
+graph constructions and repeated consumer scans too. The optimized analysis
+uses the original graph's query entry only for validation and ordering, and
+never constructs a hypothetical graph.
+
+For the 32-node all-active dense fixture (496 edges), closure builds fall from
+5,488 to 528. Baseline consumers require 496 indexed edges instead of 1,024
+node-pair scans. The unchanged report still emits 5,456 affected records,
+512,802 full/unlanded before/after closure IDs and approximately 4.9 MB of JSON.
+These are bounded fixture work counts, not a production speedup claim. Closure
+unions, alternate-path searches and the report's unavoidable output size remain
+costs; total runtime is not promised to be linear. Reuse does not establish
+semantic independence, combine previews or authorize graph edits or probes.
+
 ## Agent evidence and advice
 
 `evidence` contains each node's retained own patch and immutable change

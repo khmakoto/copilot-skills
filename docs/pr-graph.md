@@ -286,6 +286,11 @@ The report considers each edge removal on its own. Review multiple proposed
 edits together. The report excludes edges with retired or landed endpoints
 from advice but retains those nodes as context.
 
+Analysis reuses indexes and unchanged closure facts only within one saved-graph
+snapshot; later edits are analyzed afresh. This reduces repeated work, not the
+required per-edge output, and does not make independent previews additive. See
+the [scaling measurements and limits](../skills/pr-graph/references/dependency-advice.md#snapshot-scoped-analysis-and-scaling).
+
 The agent reviews pinned owned patches, producers, consumers and tests before
 proposing a change. It checks the reason for each edge. Edits in the same file
 need not conflict.
