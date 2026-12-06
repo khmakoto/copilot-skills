@@ -276,6 +276,12 @@ trees (including root `.gitignore`; include relevant nested ignore/config files)
 environment, Git configuration, hooks and local/global
 ignore files. It stores only opaque fingerprints of environment/configuration.
 Changing these inputs prevents reuse; changes after approval block apply.
+Identical executable, hook, ignore and Git-configuration evidence is read once
+per synchronous planning or verification boundary. Pinned configuration trees
+share one isolated, no-network object view within that boundary; node-specific
+commands and configuration still determine each unchanged fingerprint identity.
+No shared evidence survives a command, hook, setup, fetch, mutation or subsequent
+verification boundary, and this optimization never reuses validation results.
 Missing executables do not authorize setup. Cache presence is not an approved
 setup receipt and never causes the helper to replay setup or install dependencies.
 

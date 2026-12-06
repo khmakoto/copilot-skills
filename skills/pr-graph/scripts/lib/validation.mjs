@@ -6,7 +6,7 @@ import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { loadPolicy } from "./publication.mjs";
 import { nodeDetails, step } from "./progress.mjs";
-import { planWorkers, fingerprint, prepareWorker, inspectWorker } from "./validation-workers.mjs";
+import { planWorkers, fingerprints, prepareWorker, inspectWorker } from "./validation-workers.mjs";
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
 const integrationStale = (input) => input.status === "stale" &&
@@ -187,10 +187,11 @@ function verifyInputs(ctx, plan, io) {
     integrationStale(input.input) ? { ...input, input: { status: "current" } } : input) : plan.validationInputs;
   requireValue(digest(inputs(ctx, plan.graph, plan.validationSelection, identities, freshness)) === digest(expected),
     "Validation inputs or integration freshness changed; create a fresh plan.");
-  if (plan.validationEnvironment) for (const input of plan.validationInputs) {
-    const key = plan.validationEnvironment.keys[input.id];
-    if (key) requireValue(fingerprint(ctx, plan.validationEnvironment.config, input) === key,
-      "Validation environment/toolchain/cache inputs changed; create a fresh plan.");
+  if (plan.validationEnvironment) {
+    const selected = plan.validationInputs.filter((input) => plan.validationEnvironment.keys[input.id]);
+    const observed = fingerprints(ctx, plan.validationEnvironment.config, selected);
+    selected.forEach((input, index) => requireValue(observed[index] === plan.validationEnvironment.keys[input.id],
+      "Validation environment/toolchain/cache inputs changed; create a fresh plan."));
   }
   return freshness;
 }
