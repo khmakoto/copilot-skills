@@ -593,6 +593,8 @@ reshaping, adoption, graph import, restore and retargeting in this mode.
 An uncertain history join requires an explicit abort and a new plan.
 Do not retry it automatically. See the
 [append-only contract](../skills/pr-graph/references/lifecycle-commands.md#append-only-source-repair-and-sync).
+The [append-only measurements](../skills/pr-graph/references/append-only-performance.md)
+cover batched fingerprint reads without weakening these boundaries.
 
 The agent checks the journal during preflight to determine why branches differ.
 It distinguishes approved local reconstruction awaiting publication from

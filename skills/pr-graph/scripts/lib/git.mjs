@@ -35,6 +35,31 @@ export function git(cwd, args, input, allowFailure = false) {
 
 export const out = (cwd, args, input) => git(cwd, args, input).stdout.trim();
 
+export function configValues(cwd, keys) {
+  requireValue(keys.length > 0 && keys.every((key) => /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/i.test(key)),
+    "Invalid configuration keys.");
+  const names = new Map(keys.map((key) => [key.replace(/^[^.]+|[^.]+$/g, (part) => part.toLowerCase()), key]));
+  const pattern = `^(${[...names.keys()].map((key) => key.replaceAll(".", "\\.")).join("|")})$`;
+  const result = git(cwd, ["config", "--null", "--get-regexp", pattern], undefined, true);
+  requireValue([0, 1].includes(result.status), `Cannot read Git configuration: ${result.stderr.trim()}`);
+  const values = Object.fromEntries(keys.map((key) => [key, null]));
+  if (result.status === 1) {
+    requireValue(result.stdout === "", "Invalid missing Git configuration response.");
+    return values;
+  }
+  const records = result.stdout.split("\0");
+  requireValue(records.pop() === "" && records.length > 0, "Invalid Git configuration response.");
+  for (const record of records) {
+    const separator = record.indexOf("\n");
+    const name = separator === -1 ? record : record.slice(0, separator);
+    const key = names.get(name);
+    requireValue(key, "Unexpected Git configuration key.");
+    // Git emits values in precedence order; --get selects the last occurrence.
+    values[key] = separator === -1 ? "" : record.slice(separator + 1).trim();
+  }
+  return values;
+}
+
 export function withObjectView(ctx, fn, { isolated = false } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pr-graph-objects-"));
   try {

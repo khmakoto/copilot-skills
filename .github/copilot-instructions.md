@@ -70,6 +70,20 @@ filter, hook, signing-failure, conflict and no-network boundaries. The prototype
 is test-only and does not replace approved commits or execution evidence. See
 [the research decision and limitations](../skills/pr-graph/references/tree-first-research.md).
 
+To replay append-only work counts and execution-configuration/recovery checks:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/append-only-performance.test.mjs skills/pr-graph/scripts/__tests__/execution-config.test.mjs skills/pr-graph/scripts/__tests__/append-only.test.mjs
+```
+
+The differential fixtures compare ordinary sync with per-key and batched
+append-only fingerprint reads on bounded chains, diamonds and wide graphs,
+including source repair, unchanged-node controls and validation continuation.
+Counters cover Git calls, commits/hooks, patch work, durable writes and retained
+state growth, not elapsed-time thresholds. Configuration reads remain local to
+each fingerprint boundary, including after hooks and before recovery reuse.
+See [measurements and boundaries](../skills/pr-graph/references/append-only-performance.md).
+
 ## Architecture
 
 This is a collection of portable agent workflows, not an application. Each

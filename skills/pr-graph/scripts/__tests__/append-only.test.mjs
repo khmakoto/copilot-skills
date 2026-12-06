@@ -175,3 +175,57 @@ test("append-only sync refuses a recorded source tree that is not its retained o
   assert.equal(git(f.root, "rev-parse", node.branch), node.head);
   assert.equal(git(f.root, "show", `${node.branch}:unaccounted.txt`), "must not be discarded");
 });
+
+test("append-only resume rechecks changed signing configuration instead of reusing successful joins", (t) => {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  f.spec.nodes[1].dependencies = ["a"];
+  const before = f.apply("split", { spec: f.spec }).graph;
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "target.txt"), "fresh target\n");
+  git(f.root, "add", "target.txt");
+  git(f.root, "commit", "-qm", "advance target");
+  git(f.root, "checkout", "source");
+  const ready = path.join(f.dir, "validation-ready");
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    historyPolicy: "append-only", spec: { id: "example", validations: { a: [
+      { command: process.execPath,
+        args: ["-e", `process.exit(require('node:fs').existsSync(${JSON.stringify(ready)}) ? 0 : 7)`] },
+    ] } } });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /Validation failed/);
+  const prior = readJson(journalFile(f.ctx, plan.approval));
+  assert.ok(Object.keys(prior.historyMerges).length > 0);
+  git(f.root, "config", "commit.gpgSign", "true");
+  git(f.root, "config", "gpg.format", "openpgp");
+  git(f.root, "config", "gpg.program", "pr-graph-nonexistent-test-signer");
+  fs.writeFileSync(ready, "ready");
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /git commit failed/);
+  const failed = readJson(journalFile(f.ctx, plan.approval));
+  assert.ok(failed.pendingChange);
+  assert.deepEqual(failed.historyMerges, prior.historyMerges);
+  for (const node of before.nodes) assert.equal(git(f.root, "rev-parse", node.branch), node.head);
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /pending change/);
+});
+
+test("append-only execution rereads configuration changed by a commit hook", (t) => {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  f.spec.nodes[1].dependencies = ["a"];
+  f.apply("split", { spec: f.spec });
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "target.txt"), "fresh target\n");
+  git(f.root, "add", "target.txt");
+  git(f.root, "commit", "-qm", "advance target");
+  git(f.root, "checkout", "source");
+  git(f.root, "config", "commit.cleanup", "strip");
+  fs.writeFileSync(path.join(f.root, ".git", "hooks", "pre-commit"),
+    "#!/usr/bin/env node\nrequire('node:child_process').execFileSync('git', ['config', 'commit.cleanup', 'verbatim']);\n",
+    { mode: 0o755 });
+  const result = f.apply("sync", { graph: "example", localOnly: true, historyPolicy: "append-only" });
+  const journal = readJson(journalFile(f.ctx, result.operation));
+  const contexts = new Set(Object.values(journal.reconstructionReceipts).map((receipt) => receipt.recipe.execution));
+  assert.equal(contexts.size, 2);
+  assert.ok(!contexts.has(null));
+  for (const receipt of Object.values(journal.historyMerges)) assert.ok(contexts.has(receipt.recipe.execution));
+  assert.equal(git(f.root, "config", "--get", "commit.cleanup"), "verbatim");
+});
