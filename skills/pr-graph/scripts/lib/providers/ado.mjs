@@ -1,10 +1,12 @@
 import { requireValue } from "../graph.mjs";
 import { run } from "../git.mjs";
-import { batchPullRequests, providerRequest } from "../observations.mjs";
+import { batchPullRequests, observationStrategy, providerRequest } from "../observations.mjs";
 import { withCommandKind } from "../execution.mjs";
 
 export function adoProvider(config, cwd, runner = run) {
   const org = `https://${config.host}/${config.organization}`;
+  const strategy = observationStrategy(runner,
+    JSON.stringify(["ado", cwd, config.host, config.organization, config.project, config.repo]));
   const resource = "499b84ac-1321-427f-aa17-267ca6975798";
   function az(args) {
     const method = args.indexOf("--method");
@@ -83,7 +85,7 @@ export function adoProvider(config, cwd, runner = run) {
           return p.status === "active" && p.sourceRefName === `refs/heads/${branch}`;
         },
         normalize, get, find, usable,
-      });
+      }, strategy);
     },
     mergeBase(before, after) {
       requireValue([before, after].every((sha) => /^[a-f0-9]{40}$/.test(sha)),

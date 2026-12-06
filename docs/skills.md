@@ -75,8 +75,8 @@ blocks. It leaves human-maintained content outside the requested scope
 unchanged. It separates validation evidence for the current pull request head
 from historical results. It reports pending, failed, or unavailable checks.
 
-The user may edit the complete body and must approve its exact content before
-the skill publishes it. The skill checks for intervening changes before
+The user may edit the complete body. The user must approve its exact content
+before the skill publishes it. The skill checks for intervening changes before
 publishing. It reads back the saved description to verify it. Draft-only mode
 makes no remote changes. Neither mode changes code, review threads, graph state,
 or other pull request metadata.
@@ -159,7 +159,8 @@ freshness or prove that a merge is safe.
 The helper stores immutable payloads by digest. Local journals and snapshots
 share these payloads. The helper reads legacy inline state. Older helpers cannot
 read state written in the new format. Keep `payloads/` with local state backups.
-Portable history archives remain self-contained. They do not authorize execution. See
+Portable history archives remain self-contained. They do not authorize execution.
+See
 [storage compatibility](../skills/pr-graph/references/state-storage.md).
 
 Use the helper's `--execution-limits <json>` option to set separate deadlines for
@@ -215,7 +216,7 @@ setup requires receipts that prove successful execution and explicit approval
 in the same task and invocation.
 
 In ordinary auto mode, history transfers require separate permission for the
-current invocation. The user must still approve merges and deletion of source,
+current invocation. The user must approve merges and deletion of source,
 Git references, or worktrees. Restore, general adoption, graph import,
 checkpoint, new setup, and new conflict fixes also require human approval.
 The agent pauses when outcomes are uncertain. It never bypasses digests or
@@ -223,9 +224,9 @@ safety checks.
 
 Publication exclusions prevent the helper from uploading local-only node lineage,
 retained versions, and metadata through product references, helper references,
-backups, and history exports. The user must approve the release of an exclusion
-in a separate plan, even in ordinary auto mode. In YOLO mode, the agent may
-approve that release only within established disclosure limits. These exclusions
+backups, and history exports. The user must approve a separate plan to release
+an exclusion, even in ordinary auto mode. In YOLO mode, the agent may approve
+that release only within established disclosure limits. These exclusions
 do not detect secrets or protect against external tools. See the
 [policy contract](../skills/pr-graph/references/publication-exclusions.md).
 
@@ -268,7 +269,7 @@ with this task and invocation and does not apply to other skills. Ordinary
 /pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
-The helper requires Node.js 22+ and Git 2.31+. Hosted operations also require
+The helper requires Node.js 22+ and Git 2.31+. Hosted operations require
 authenticated `gh` or `az` for the selected provider. Install the complete skill
 directory. It needs no dependency installation or build step.
 
@@ -291,9 +292,12 @@ During reconstruction, the helper can reuse verified sequences of previously
 composed changes when their exact inputs and known execution context match.
 Reuse does not carry over validation or freshness evidence.
 
-The helper batches reads from the provider within a check. It never caches them
-across checks. Selecting nodes does not skip checks for graph-wide changes or
-readback after writes.
+The helper batches provider reads within a check. It never caches the evidence
+across checks. A query-cost hint may select exact reads for the next check with
+the same recorded pull request identifiers and no branch discovery in that
+process. The hint supplies no evidence. The helper discards it after that check.
+Selecting nodes does not skip checks for graph-wide changes or readback after
+writes.
 
 See the [`pr-graph` guide](pr-graph.md) for requirements, validation and approval
 rules, and [example requests](pr-graph.md#example-requests) for invocations.
@@ -334,10 +338,10 @@ installed skill is a local wrapper. It fetches the complete instructions from
 `https://raw.githubusercontent.com/cursor/plugins/main/pstack/skills/unslop/SKILL.md`
 on every explicit invocation, not during installation.
 
-The skill requires network access and follows changing upstream writing guidance
-rather than a pinned local copy. If the fetch fails or returns incomplete or
-unexpected content, the skill stops. It does not invent rules, silently use cached
-rules, or send the user's text or repository content upstream.
+The skill requires network access and uses the current upstream rules rather
+than a pinned local copy. If the fetch fails or returns incomplete or unexpected
+content, the skill stops. It does not invent rules, substitute cached rules, or
+send the user's text or repository content upstream.
 
 The upstream rules remain subject to higher-priority instructions and the user's
 scope and tone constraints. Fetching the rules does not authorize running upstream

@@ -61,6 +61,23 @@ batch support retain exact `get`/`find`. Stop early when all recorded identities
 are present and no discovery remains. GitHub honors the response `Link`
 pagination even for short pages; ADO uses explicit `--skip`/`--top`.
 
+After a successful known-ID-only boundary, compare collection pages plus exact
+hydration requests with the cost of one exact read per ID. If the collection
+strategy cost at least as much, the next boundary with the same recorded ID set
+may skip the collection and read every ID directly. The hint is consumed once;
+the following boundary probes the bounded collection again. Changed ID sets or
+branch discovery discard it. There is no early stop merely because a page lacks
+requested IDs: a dense graph may be on later pages.
+
+Hints contain only a sorted ID-set signature, not PR records, absence, approval,
+validation or freshness evidence. They are in-process, scoped to the native
+runner, working directory and full provider/repository identity, and shared by
+recreated adapters in that scope. At most 32 scopes per runner retain hints;
+sets over 4096 IDs do not retain a signature. No hints are saved to disk or
+transferred across CLI processes. Failed probes never arm a hint. Failed exact
+reads stop without switching strategy or retrying. Every hinted boundary still
+reads and checks every required live PR, with unchanged normalized fields.
+
 Missing identities fall back to individual reads, never an inferred closure or
 absence. If the bounded scan is incomplete, every discovery query falls back to
 its complete branch-filtered pagination, even if a candidate was already seen:
@@ -68,7 +85,9 @@ another page could contain a duplicate. Missing list fields are hydrated through
 individual reads. ADO's collection descriptions can be truncated at 400
 characters; descriptions at or above that length always require full `show`
 readback. Long-description ADO graphs and sparse/old graphs may therefore use
-more calls, not fewer. No latency improvement is assumed for those workloads.
+more calls on a probe; the next matching exact boundary avoids that overhead.
+Discovery boundaries retain the original scan and complete branch fallback.
+No latency improvement is assumed for those workloads.
 
 All pages must succeed. Malformed results, invalid identities, duplicate IDs
 within a page, authorization failures and rate limits fail the whole boundary;
@@ -93,6 +112,40 @@ They are stderr progress metadata,
 not new fields in plans or command results. The fixture benchmark compares
 sequential and batched reads of identical facts; it does not certify live
 provider latency or an atomic snapshot.
+
+### Strategy measurements and alternatives
+
+`observations.test.mjs` compares every normalized field with uncached exact
+reads, including edits between boundaries, and counts requests/subprocesses,
+required/unrelated list rows and diagnostic phase times. GitHub, GHES and ADO
+fixtures report these cold-probe versus next-boundary counts:
+
+| Workload                                    | Probe requests/subprocesses | Next boundary | Probe rows: required / unrelated |
+| ------------------------------------------- | --------------------------- | ------------- | -------------------------------- |
+| 32 dense recent PRs                         | 1                           | 1             | 32 / 0                           |
+| 32 dense PRs beyond a history gap           | 3                           | 3             | 32 / 268                         |
+| 13 sparse old PRs                           | 16                          | 13            | 0 / 300                          |
+| 4 scattered PRs                             | 5                           | 4             | 2 / 298                          |
+| 13 old IDs plus two branch discoveries      | 18                          | 18            | 0 / 300                          |
+| 32 ADO descriptions requiring full readback | 33                          | 32            | 32 / 0                           |
+
+The next probe restores the normal strategy. Changing collection availability
+can make a previously helpful hint inefficient for that one boundary; this is
+why hints do not indefinitely suppress probes. Cold commands and mixed discovery
+workloads show no improvement. These are transport work counts, not production
+latency measurements or elapsed-time CI thresholds.
+
+The evaluated [GitHub REST PR endpoints](https://docs.github.com/en/rest/pulls/pulls)
+provide exact single reads and filtered collections, not a documented arbitrary
+PR-number batch. GraphQL aliases could address exact numbers, but this change
+does not assume equivalence between its merge/base fields and all current REST
+observations, including an open PR's preview `merge_commit_sha`. Such a transport
+needs separate field-equivalence and supported-GHES evidence before adoption.
+ADO's documented [pull-request query](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-request-query/get?view=azure-devops-rest-7.1)
+accepts commit IDs and finds related merged PRs; it is not an exact arbitrary-PR-ID
+batch for active and abandoned PRs. Its [collection API](https://learn.microsoft.com/en-us/rest/api/azure/devops/git/pull-requests/get-pull-requests?view=azure-devops-rest-7.1)
+still truncates descriptions. Retaining the existing authenticated `gh`/`az`
+transports avoids unsupported endpoints, schema assumptions and new dependencies.
 
 ## Local Git
 

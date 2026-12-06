@@ -607,6 +607,8 @@ different payload under the same approval.
 The helper batches required live PR evidence within each observation boundary;
 it never reuses a batch across checks or treats multiple pages as an atomic
 snapshot. Even selective publication observes all recorded graph PRs and refs.
+A one-use, in-process query-cost hint may choose exact reads instead of a
+collection; it never supplies evidence or omits a required PR read.
 Full descriptions, post-write readback, freshness and recovery gates remain
 required; see [provider observation boundaries](references/providers.md#live-observation-query-boundaries).
 
