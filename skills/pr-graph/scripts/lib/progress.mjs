@@ -12,8 +12,8 @@ export function nodeDetails(graph, node) {
   return nodePosition(graph, node);
 }
 
-export function step(label, action, details = {}) {
-  if (!sink) return action();
+export function beginStep(label, details = {}) {
+  if (!sink) return () => {};
   const scopes = (Array.isArray(details) ? details : [details]).map((value) => ({ ...value, id: ++sequence }));
   const started = performance.now();
   const emit = (type) => {
@@ -29,12 +29,22 @@ export function step(label, action, details = {}) {
     });
   };
   emit("start");
+  let finished = false;
+  return (error) => {
+    if (finished) return;
+    finished = true;
+    emit(error ? "failed" : "done");
+  };
+}
+
+export function step(label, action, details = {}) {
+  const finish = beginStep(label, details);
   try {
     const result = action();
-    emit("done");
+    finish();
     return result;
   } catch (error) {
-    emit("failed");
+    finish(error);
     throw error;
   }
 }

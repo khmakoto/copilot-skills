@@ -58,6 +58,12 @@ export function withExecutionOwner(owner, fn) {
   return scope ? scopes.run({ ...scope, owner, parent: scope }, fn) : fn();
 }
 
+export function executionLease(record, finished = false) {
+  const owner = scopes.getStore()?.owner;
+  if (finished) owner?.finish(record);
+  else owner?.start(record);
+}
+
 function interrupt(scope, error) {
   for (let current = scope; current; current = current.parent) current.interrupted = error;
 }
@@ -72,6 +78,7 @@ function alive(pid) {
 
 export function executionStopped(record) {
   if (record.host !== os.hostname()) return false;
+  if (record.executions) return record.executions.every(executionStopped);
   const started = readOptional(path.join(record.directory, "started.json"));
   const outcome = readOptional(path.join(record.directory, "outcome.json"));
   if (outcome?.termination?.confirmed === true) return true;

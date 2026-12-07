@@ -17,7 +17,7 @@ Read the relevant action reference before preparing a plan:
 - [Lifecycle commands](lifecycle-commands.md): publication, sync, retargeting,
   readiness, merging, descriptions, and landing receipts.
 - [Standalone validation](validation.md): separately approved checks and optional
-  bounded warm/clean worker policies at existing
+  bounded warm/clean worker and opt-in concurrency policies at existing
   pinned heads, aggregate results, local evidence updates and retained output.
   Its [validation-last contract](validation.md#explicit-publish-first-validate-last-plans)
   documents explicitly requested `--defer-validation` allocation/sync/publish plans.
@@ -47,6 +47,7 @@ node "<helper>" dependencies --repo "<repo>" --graph feature
 node "<helper>" check --repo "<repo>" --graph feature
 node "<helper>" select --repo "<repo>" --graph feature --select "dependents:model"
 node "<helper>" plan validate --repo "<repo>" --graph feature --select "dependents:model" --out "<new-plan.json>"
+node "<helper>" plan validate --repo "<repo>" --graph feature --select "unpublished" --validation-concurrency "<concurrency.json>" --out "<new-plan.json>"
 node "<helper>" absorb --repo "<repo>" --graph feature --base "<old-combined>" --head "<follow-up>"
 node "<helper>" plan absorb --repo "<repo>" --graph feature --spec "<spec.json>" --out "<new-plan.json>"
 node "<helper>" plan remove-retired --repo "<repo>" --graph feature --node staging --out "<plan.json>"

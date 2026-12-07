@@ -118,7 +118,8 @@ export function planWorkers(ctx, config, inputs, graph) {
     const source = state.readJson(state.journalFile(ctx, operation));
     const worker = source.validationWorkers?.[index];
     requireValue(source.id === operation && source.plan.action === "validate" && source.plan.common === ctx.common && source.plan.graph.id === graph.id &&
-      ["done", "aborted"].includes(source.status) && !source.pendingValidation && !source.pendingValidationWorktree &&
+      ["done", "aborted"].includes(source.status) && !source.pendingValidation &&
+      !Object.keys(source.pendingValidations ?? {}).length && !source.pendingValidationWorktree &&
       worker && !worker.transferredTo && !worker.quarantined && Object.values(keys).includes(worker.key),
     "Validation worker is unavailable, incompatible, uncertain or transferred; use a new worker or its latest owner.");
     const observed = snapshot(ctx, worker, config);
@@ -130,7 +131,7 @@ export function planWorkers(ctx, config, inputs, graph) {
   return { config: structuredClone(config), keys, reused, concurrency: 1 };
 }
 
-export function prepareWorker(ctx, journal, result) {
+export function prepareWorker(ctx, journal, result, busy = new Set()) {
   const policy = journal.plan.validationEnvironment;
   const { config, keys } = policy;
   journal.validationWorkers ??= [];
@@ -157,7 +158,8 @@ export function prepareWorker(ctx, journal, result) {
   }
   let worker = result.worker === undefined ? null : journal.validationWorkers[result.worker];
   if (!worker) {
-    worker = config.mode === "warm" ? journal.validationWorkers.findLast((item) => item.key === keys[result.id] && !item.quarantined) : null;
+    worker = config.mode === "warm" ? journal.validationWorkers.findLast((item, index) =>
+      item.key === keys[result.id] && !item.quarantined && !busy.has(index)) : null;
     if (!worker) {
       if (journal.validationWorkers.length >= config.maxWorkers) return null;
       worker = { key: keys[result.id], head: result.head,

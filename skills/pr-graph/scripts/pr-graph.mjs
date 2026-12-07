@@ -45,6 +45,7 @@ Prepare a concrete execution/mutation plan:
   --failed-checks <json>     Diagnostic-only rerun of named prior failures; no graph validation receipt
   --execution-limits <json>  Opt-in readMs/writeMs/validationMs; plan pins limits for apply/continue
   --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate
+  --validation-concurrency <json>  Opt-in maxParallel (1..4) and reviewed concurrency safety for plan validate
   --await-freshness-extension  Pause plan validate until its separate operation-only extension is approved
   --pause-before-checks      Pause each validation worktree for separately approved prerequisite setup
   --defer-validation         Explicit allocation/sync/publish plan: retain checks, publish validation pending
@@ -101,7 +102,7 @@ function args(argv) {
   const known = new Set(["repo", "graph", "spec", "out", "node", "strategy", "remote",
     "backup-ref", "backup-branch", "operation", "body-file", "plan", "approve", "base", "head", "landing",
     "fetch-observation", "commit-trailers-file", "reuse-worktree", "nodes", "source-repo",
-    "from", "to", "format", "select", "archive", "validation-environment", "failed-checks", "extend-by", "history-policy", "provider", "execution-limits"]);
+    "from", "to", "format", "select", "archive", "validation-environment", "validation-concurrency", "failed-checks", "extend-by", "history-policy", "provider", "execution-limits"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { positional.push(a); continue; }
@@ -159,6 +160,8 @@ function execute(flags, command, action) {
   "Use --defer-validation only when planning allocation, sync, or publish; apply and continue use the approved plan.");
   requireValue(flags["validation-environment"] === undefined || (command === "plan" && action === "validate"),
     "Use --validation-environment only with plan validate.");
+  requireValue(flags["validation-concurrency"] === undefined || (command === "plan" && action === "validate"),
+    "Use --validation-concurrency only with plan validate.");
   requireValue(flags["failed-checks"] === undefined || (command === "plan" && action === "validate"),
     "Use --failed-checks only with plan validate.");
   const historical = ["history", "interdiff"].includes(command);
@@ -250,6 +253,7 @@ function execute(flags, command, action) {
       publishNodes: flags.nodes === undefined ? undefined : flags.nodes.split(","),
       selector: flags.select,
       validationEnvironment: flags["validation-environment"] ? state.readJson(path.resolve(flags["validation-environment"])) : undefined,
+      validationConcurrency: flags["validation-concurrency"] ? state.readJson(path.resolve(flags["validation-concurrency"])) : undefined,
       failedChecks: flags["failed-checks"] ? state.readJson(path.resolve(flags["failed-checks"])) : undefined,
       awaitFreshnessExtension: flags["await-freshness-extension"],
       pauseBeforeChecks: flags["pause-before-checks"],

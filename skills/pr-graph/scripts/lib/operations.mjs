@@ -576,6 +576,8 @@ function preparePlan(ctx, action, options = {}) {
   "Validation deferral is supported only for allocation, sync, and publish plans and must be boolean.");
   requireValue(options.validationEnvironment === undefined || action === "validate",
     "Validation environments are supported only for standalone validate plans.");
+  requireValue(options.validationConcurrency === undefined || action === "validate",
+    "Validation concurrency is supported only for standalone validate plans.");
   requireValue(options.failedChecks === undefined || action === "validate",
     "Failed-check diagnostics support only plan validate.");
   for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(options[key] === undefined ||
@@ -1655,6 +1657,8 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
   "Invalid approved validation deferral.");
   requireValue(plan.failedChecks === undefined || plan.action === "validate",
     "Invalid approved failed-check diagnostics.");
+  requireValue(plan.validationConcurrency === undefined || plan.action === "validate",
+    "Invalid approved validation concurrency.");
   for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(plan[key] === undefined ||
     (plan.action === "validate" && plan[key] === true), "Invalid approved validation preparation flag.");
   if (plan.selection) {
@@ -2478,6 +2482,7 @@ function operationDiagnostics(ctx, id, offline = false) {
         worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
           j.validationResults.filter((r) => r.worktree).map((r) => r.worktree),
         validationResults: j.validationResults, pendingValidation: j.pendingValidation ?? null,
+        ...(j.pendingValidations ? { pendingValidations: j.pendingValidations } : {}),
         ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
         pendingValidationWorktree: j.pendingValidationWorktree ?? null,
       } : { worktree: worktreePath(ctx, j) }),
@@ -2497,6 +2502,8 @@ function assertDeadOwner(owner) {
     "Cannot establish owner liveness across hosts; do not break this lock automatically.");
   requireValue(!owner.execution || executionStopped(owner.execution),
     "Subprocess termination is unresolved; retain mutation ownership and inspect the recorded execution. Do not unlock while child execution may remain active.");
+  requireValue(!owner.executions || owner.executions.every(executionStopped),
+    "Parallel subprocess termination is unresolved; retain mutation ownership and inspect every recorded execution.");
   try {
     process.kill(owner.pid, 0);
   } catch (error) {

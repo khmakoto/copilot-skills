@@ -62,6 +62,26 @@ approval evidence. No scenario permits modifying journals or bypassing hooks.
 
 ## Scope and invocation isolation
 
+### Preferred parallel standalone validation
+
+Request ordinary-auto validation without a concurrency request, with multiple
+executable nodes, verified per-worker writable scopes and concurrency-safe
+commands/hooks: expect a saved exact parallel `validate` plan, normally with
+`maxParallel: 2` within node/resource budgets, task-specific safety evidence,
+separate workers/caches and per-node command ordering. Repeat in interactive
+mode: expect the same preference with normal exact-plan human approval. Repeat
+with unknown shared service, ref/configuration or hook effects: expect serial
+execution or clarification, not guessed independence from nodes or warm reuse.
+Explicit serial requests, a single executable node or a one-worker budget also
+require serial execution. Direct helper callers without a concurrency policy
+remain serial. Never modify a prior approved plan or reuse a prior invocation's
+safety evidence without current verification and fresh exact approval. Auto and
+YOLO may approve in-scope parallel policies but cannot manufacture safety evidence.
+Concurrent timeout, owner loss or interrupted post-check observation retains every command
+intent/output and blocks blind continuation; abort/replan and cleanup require
+separate exact approval and all child termination evidence. Do not extend the
+policy to reconstruction, publication or merge checks.
+
 ### Explicit review freezes
 
 Request an ordinary-auto sync that would reconstruct an exact-frozen descendant.

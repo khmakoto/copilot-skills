@@ -40,6 +40,13 @@ and its references for:
   Warm worker/cache policies and latest-owner transfers require an explicit
   in-scope reuse request and the exact validation-environment contract; ordinary
   validation does not implicitly approve pooling or new retention scope.
+  Prefer bounded parallel standalone checks within the validation task when
+  command/hook/shared-resource safety is verified in the exact
+  `--validation-concurrency` payload; a separate parallel request is not needed.
+  Default to a reviewed limit of 2 within node and resource budgets. Unknown
+  safety, insufficient resources, a single executable node or a serial request
+  requires serial execution. Auto does not establish safety or authorize extra
+  checks, setup, pooling or cleanup.
   Retargeting still requires the user to choose the intended target.
 - Locally rendered DAG images, uploads through the selected provider's verified
   attachment workflow with repository-appropriate access, and exact managed

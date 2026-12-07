@@ -1,0 +1,75 @@
+# Bounded standalone-validation concurrency measurements
+
+## Decision and boundary
+
+The helper supports an exact-plan opt-in concurrency policy and remains serial
+without one. The skill prefers bounded parallel standalone checks when verified
+safe, falling back to serial when safety or scope/resources are insufficient or
+the user requests serial execution. Reconstruction, publication and merging do
+not use this scheduler. One coordinator prepares bounded dependency-ordered node
+waves and runs one command per lane in ordered rounds, with separate writable
+worktrees/caches. Each command has its own execution thread, process supervisor,
+intent/output directory and pending journal entry. This adds overhead and does
+not promise a speedup for small, CPU-bound or resource-contended commands.
+
+The [validation contract](validation.md#opt-in-bounded-parallel-standalone-validation)
+defines approval, verified command/hook/shared-resource assumptions, worker and
+cache budgets, opt-in deadlines, failure isolation and termination-backed
+recovery. Separate worktrees are not sandboxing or concurrency-safety proof.
+Warm artifacts never stand in for executed checks, setup authority or freshness.
+
+## Reproduce
+
+From the repository root, with Node.js 22+ and Git 2.31+:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/validation-parallel.test.mjs
+```
+
+The serial/parallel fixture executes four identical configured SHA-256 checks at
+four different pinned heads, each including a 1200ms blocking wait. The waiting
+portion models checks that can overlap while waiting for independent work; it is
+not a production-build benchmark. The same repository and commands are used for
+both plans. Results must match exact heads, ordered output, exit codes and node
+statuses; source checkout/index/refs remain unchanged. Each run intentionally
+executes every check. Setup and planning are outside the reported apply times;
+owned worktree creation, live verification, scheduling and final evidence saves
+are included.
+
+One Linux/Node.js 22 local run measured:
+
+| Metric | Serial | Parallel, limit 2 |
+| --- | ---: | ---: |
+| Apply elapsed | 10.158s | 7.727s |
+| Executed configured commands | 4 | 4 |
+| Retained node worktrees | 4 | 4 |
+| Retained command stdout bytes | 260 | 260 |
+| Extra command supervision | None without deadlines | 4 threads and 4 supervisor executions, at most 2 active pairs |
+
+The measured apply improvement was about 24%; the workload's waits explain the
+overlap benefit, while Git verification, durable writes and supervision limit
+it. These are observations, not thresholds or general expected percentages.
+CI prints actual elapsed time, command/supervisor counts, retained worktrees and
+output bytes, without asserting timing ratios. CPU/memory consumption and child
+processes launched by repository checks are not OS-limited by this policy.
+
+## Correctness and resource checks
+
+Separate barrier-based checks require simultaneous commands and enforce the
+configured limit using atomic fixture slots, not elapsed-time assertions. They
+check exact heads, per-node command order, unique writable worktrees, and the
+durable journal/lock intent visible to every command before it executes.
+
+Warm fixtures use two retained workers for four heads: initial commands use
+different caches, later waves reuse compatible healthy artifacts, and a new run
+requires exact latest-owner transfer. Quarantining one worker does not mark a
+node unavailable merely because the other healthy worker is busy; that node
+waits for a later wave. Clean failures and contamination remain node-local.
+
+Interruption fixtures cover per-command deadlines/cancellation, all retained
+outputs, ref drift before receipt updates, prerequisite pauses without unstarted
+commands, unknown supervisor outcomes, coordinator death, lock retention,
+termination-gated recovery and no blind replay. POSIX-specific death/signal
+fixtures are explicitly skipped on Windows; portable deadline and serial/parallel
+fixtures still run there. Local fixture coverage is not certification of arbitrary
+repository hooks, detached daemons, shared services or live provider behavior.
