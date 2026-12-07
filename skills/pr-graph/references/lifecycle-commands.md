@@ -126,10 +126,15 @@ For an explicitly approved source correction, local-only sync also accepts
 
 Each owner must be unique, active, realized and unlanded; `base` must equal its
 recorded head. Empty patches/reasons and hosted sync are rejected. Planning uses
-an isolated object/index view, preserving the original graph and refs. The plan
-pins normalized `sourceRepairs` entries `{node, reason, change}` and each amended
-`graph.nodes[].change` against that owner's recorded own base. Identities, edges,
-other owners, hosting identities and backup configuration remain unchanged.
+one disposable repository setup per planning boundary, with separate writable
+objects and indexes initialized to each owner's pinned head before correction.
+Neither staged changes nor generated objects can leak between owners; missing
+source evidence cannot be supplied by another repair. The original
+graph, worktree, index and refs remain untouched. See the
+[source-repair measurements and boundaries](source-repair-performance.md).
+The plan pins normalized `sourceRepairs` entries `{node, reason, change}` and each
+amended `graph.nodes[].change` against that owner's recorded own base. Identities,
+edges, other owners, hosting identities and backup configuration remain unchanged.
 
 Execution first reconstructs and pins the original `beforeCombined` tree, then
 applies the pinned corrections through normal hooks and conflict recovery and
