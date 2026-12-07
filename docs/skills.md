@@ -138,6 +138,15 @@ It splits files with substantial behavior into separate review stops.
 The skill splits existing branches and manages changes as a multi-parent
 dependency graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
 
+For large changes, the agent may assign independent questions to bounded
+read-only analysis slices when its permissions allow. Small or tightly coupled
+changes stay on one agent. Each slice records exact source commits and graph
+identities. One coordinator resolves ownership and dependencies across slices
+before preparing a helper plan. Analysts cannot execute repository code or
+checks, change files or other state, or approve plans. The workflow requires no
+particular runtime or model. The evaluation does not establish a speedup. See
+[DAG design analysis](pr-graph.md#optional-read-only-dag-design-analysis).
+
 The read-only `dependencies` command reports redundant edges and their alternate
 paths. It lists sequencing candidates for the agent to assess.
 The report does not prove that the sequencing is unnecessary. For each
@@ -183,7 +192,7 @@ to use concurrently. The usual limit is two checks, subject to resource budgets.
 No separate parallel request is required. The skill uses serial execution when
 safety or resources are insufficient, only one node has checks, or the user
 requests it. The helper remains serial without an approved policy.
-Exact `--validation-concurrency <json>` plans pin a limit of one to four
+Exact `--validation-concurrency <json>` plans set a limit of one to four
 concurrent checks. They record reviewed safety assumptions. Concurrent checks
 do not share writable workers or caches. The helper preserves command order
 within each node. It records every in-flight intent. If an execution outcome is
@@ -265,7 +274,7 @@ transfer. It can irreversibly delete resources, execute setup scripts or disclos
 unpublished or discarded source and metadata.
 
 The agent uses the task and verified repository evidence to establish the exact
-source, destination, access permissions and retained-data limits. The operation
+source, destination, access permissions and limits on retained data. The operation
 stops if intent or destinations are missing or ambiguous, or if remote effects
 remain unresolved. Plans, digests, freshness, validation, hooks and provider
 policies remain mandatory. `--yolo` is not a helper flag. Its permission ends
@@ -293,8 +302,8 @@ freshness or authorize mutations. See the
 When hosting is unavailable, use helper `status --graph <id> --offline` to inspect
 retained recovery diagnostics. It needs no freshness fetches or hosting calls
 and changes no state. Graph and journal fields contain retained evidence, not
-verified remote facts, freshness, validation or readiness. It grants no recovery
-authority. Online checks and later approvals remain unchanged. See
+verified remote facts, freshness, validation or readiness. The report does not
+authorize recovery. Online checks and later approvals remain unchanged. See
 [offline diagnostics](pr-graph.md#offline-recovery-diagnostics).
 
 During reconstruction, the helper can reuse verified sequences of previously

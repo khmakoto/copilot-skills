@@ -96,6 +96,13 @@ reason, and recorded validation/readiness. These are inspection inputs, not
 proof that source objects are available, checks ran against a hypothetical
 graph, or the saved graph matches today's provider state.
 
+For sufficiently large, independently analyzable candidate sets, the coordinator
+may gather evidence with the [bounded read-only analysis protocol](dag-analysis.md).
+Pin the report's `graphDigest`, source coordinates and relevant node identities
+for each slice. Keep coupled edge questions together. Reconcile all handoffs
+before presenting candidates one at a time; per-slice advice never establishes
+the effects of combined edits or authorizes probes, plans or edge removal.
+
 Review candidates one at a time:
 
 1. Inspect the pinned own patches and surrounding source, producer/consumer
