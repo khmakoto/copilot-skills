@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fixture, git, cli } from "./fixtures.mjs";
@@ -736,6 +737,19 @@ test("graph over ten nodes and CLI help need no hosting tooling", (t) => {
   assert.equal(cli(f.root, "help").status, 0);
   assert.equal(cli(f.root, "view", "--graph", "example").status, 0);
   assert.equal(cli(f.root, "plan", "sync", "--graph", "example", "--bogus", "x").status, 1);
+});
+
+test("CLI help runs through a symlinked script directory", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-graph-cli-entry-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const linked = path.join(dir, "linked scripts");
+  fs.symlinkSync(path.resolve(import.meta.dirname, ".."), linked,
+    process.platform === "win32" ? "junction" : "dir");
+  const result = spawnSync(process.execPath, [path.join(linked, "pr-graph.mjs"), "help"], {
+    cwd: dir, encoding: "utf8", shell: false,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /All commands accept --repo/);
 });
 
 for (const agent of [".copilot", ".claude"]) {

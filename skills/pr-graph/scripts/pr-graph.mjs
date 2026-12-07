@@ -334,7 +334,7 @@ if (!isMainThread && workerData?.prGraph) {
     process.exitCode = 1;
   }
   parentPort.close();
-} else if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+} else if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   try {
     runCLI(process.argv.slice(2));
   } catch (error) {
