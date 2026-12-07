@@ -84,6 +84,20 @@ state growth, not elapsed-time thresholds. Configuration reads remain local to
 each fingerprint boundary, including after hooks and before recovery reuse.
 See [measurements and boundaries](../skills/pr-graph/references/append-only-performance.md).
 
+To replay source-repair planning/composition work counts and owner/recovery checks:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/source-repair-performance.test.mjs skills/pr-graph/scripts/__tests__/recovery.test.mjs
+```
+
+The differential fixtures compare per-owner repository setup with one shared
+disposable repository per planning boundary. Initialize each isolated index at
+its owner's exact recorded head, keeping writable objects/indexes separate per owner;
+generated blobs must not hide another owner's missing source evidence. Never
+carry staged changes or cached observations across owners or planning calls.
+Original/corrected full-tree proofs and normal hooked execution remain mandatory. See
+[measurements and boundaries](../skills/pr-graph/references/source-repair-performance.md).
+
 ## Architecture
 
 This is a collection of portable agent workflows, not an application. Each
