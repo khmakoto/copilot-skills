@@ -535,6 +535,16 @@ Inspect producers, consumers, public contracts, tests, configuration, ownership,
 and generated changes. State uncertainty: import analysis cannot prove a valid
 dependency graph.
 
+For large changes with independently analyzable questions, optionally use
+[bounded read-only analysis](references/dag-analysis.md). Delegate only when
+applicable agent/tool permissions allow it and the expected benefit outweighs
+coordination and duplicated context. Keep small or tightly coupled work on one
+agent. Pin source/base and relevant graph identity for every slice; one
+coordinator reconciles ownership, shared contracts and the complete proposed
+DAG before preparing any helper plan. Analysts only return evidence and advice:
+they do not execute repository code, checks or hooks, mutate state or approve
+plans. Delegation does not establish independence or change any approval gate.
+
 Assign every intended change once. Multiple nodes may edit different hunks of
 the same file. Preserve binary changes, renames, deletions, modes, symlinks,
 submodules, and artifacts. Interacting edits require a dependency or an approved

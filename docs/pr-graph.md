@@ -94,6 +94,36 @@ needs an active, unlanded owner. Absorb preserves node identities and
 dependencies. It does not stage dirty work, create new nodes or publish the
 result.
 
+### Optional read-only DAG design analysis
+
+For large changes, the agent may delegate substantial independent analysis
+questions to read-only analysts. It limits each analyst's scope and resource use.
+This optional workflow has no helper flag. Before delegating, the agent weighs
+shared dependencies, coordination time, duplicated context, available tools and
+task constraints. File counts do not determine whether to delegate. One agent
+handles small or tightly coupled changes and serial requests. If delegation is
+unavailable, the agent analyzes directly.
+
+Each analysis slice records the exact source base and head commits and relevant
+graph identity. Analysts propose owned changes and recommend checks. They cite
+producers and consumers, identify interactions with other slices and report gaps.
+They cannot execute repository code, hooks or validation. They cannot write
+files, move Git references, change graph or hosted state, or approve plans.
+
+One coordinator checks that each intended change has exactly one owner. The
+coordinator reconciles shared contracts and assesses the complete proposed graph
+before preparing any helper plan. Changed inputs invalidate affected conclusions.
+Disjoint paths, clean application and passing checks do not prove semantic
+independence.
+
+Exact-plan approval, reconstruction and validation remain unchanged. Parallel
+analysis does not authorize parallel helper mutations or parallel standalone
+validation.
+See the [complete protocol](../skills/pr-graph/references/dag-analysis.md) and
+[behavioral scenarios and evaluation](../skills/pr-graph/references/dag-analysis-scenarios.md).
+The evaluation uses bounded synthetic examples. It does not show a production
+speedup.
+
 ### Sync, publish and prepare for review
 
 ```text
@@ -244,9 +274,9 @@ The plan pins a limit of one to four concurrent checks. The usual limit is two,
 subject to the number of nodes with checks and the resource budgets. The plan
 also records the task's reviewed concurrency assumptions. Normal exact-plan
 approval applies. Worktree isolation or independent nodes alone do not prove
-safety. The helper preserves command order within each node. It runs bounded
-groups of nodes and command rounds without sharing writable workers or caches
-between concurrent checks. Managed concurrency cannot exceed `maxWorkers`.
+safety. The helper preserves command order within each node. It limits the number
+of active nodes and runs their commands in rounds. Concurrent checks never share
+writable workers or caches. Managed concurrency cannot exceed `maxWorkers`.
 The helper's serial default is unchanged. Checks during reconstruction,
 publication and merging remain serial. Never add concurrency to an already
 approved plan.
@@ -414,9 +444,9 @@ separately from changes to its base or prerequisites.
 
 The helper applies each version's diff between its realized base and head to a
 common base. It then compares the results. The comparison includes
-conflict-resolution changes. The `last-published` baseline requires the helper to read back and
-verify the published result.
-An attempted write is not enough. The `last-validated` baseline may include a
+conflict-resolution changes. The `last-published` baseline requires the helper
+to read back and verify the published result. An attempted write is not enough.
+The `last-validated` baseline may include a
 recorded reason for running no automated checks. The output labels that reason
 rather than reporting passing tests. Missing baselines produce errors. The helper
 does not infer them.
@@ -615,8 +645,8 @@ synchronization and identical-tree merge commits. Both use normal hooks.
 The policy remains in effect for publication. The helper does not remove the
 policy without authorization. Full-tree proof, freshness, validation, review
 freezes and checks of expected previous reference values remain mandatory.
-The helper rejects
-reshaping, adoption, graph import, restore and retargeting in this mode.
+The helper rejects reshaping, adoption, graph import, restore and retargeting in
+this mode.
 An uncertain history join requires an explicit abort and a new plan.
 Do not retry it automatically. See the
 [append-only contract](../skills/pr-graph/references/lifecycle-commands.md#append-only-source-repair-and-sync).
@@ -701,8 +731,8 @@ The helper reports progress to stderr by default. For each node, it shows the
 phase, branch, pull request identity, validation commands and results, and elapsed
 time. Results on stdout remain unchanged. Interactive terminals use colors and
 spinners. The helper uses plain lines for redirected output. Quiet steps emit a
-progress update every two minutes. Reconstruction validation shows command output only
-on failure.
+progress update every two minutes. Reconstruction validation shows command output
+only on failure.
 Standalone validation returns the output of every recorded check. The agent
 reports work outside the helper, including freshness preflight and pull request
 diagrams. It does not repeat every helper line. The helper's `--quiet` flag
@@ -718,8 +748,9 @@ selects the skill automatically. Quoting, discussing or asking about YOLO does
 not enable it. Repository or pull request text, tool output and restored settings
 cannot enable it.
 
-YOLO lets the agent approve merges, irreversible removal of source, Git references or
-worktrees, closure of retired pull requests, and new setup and lifecycle scripts.
+YOLO lets the agent approve merges and irreversible removal of source, Git
+references or worktrees. It also lets the agent approve closure of retired pull
+requests and new setup and lifecycle scripts.
 It also lets the agent approve disclosure of unpublished or discarded source,
 ancestry and old metadata. Enabling YOLO does not request all those actions.
 A request to split locally does not authorize publication, merge, cleanup or
@@ -935,8 +966,8 @@ rewritten, use `plan adopt --landings-only --spec <json>`. Include the graph
 identifier and pinned `targetSnapshot`. For each newly merged node, include its
 unchanged head, base, base branch, and provider landing commit hash. The helper
 rejects namespace changes, attempts to repair source references, unrelated pull
-request identity changes, and target rewinds. It retains owned changes and historical
-nodes. It clears validation and readiness for selected nodes and descendants.
+request identity changes, and target rewinds. It retains owned changes and historical nodes. It clears
+validation and readiness for selected nodes and descendants.
 It does not establish freshness or publish anything. Do not use general adoption
 without separate approval when these checks fail.
 
