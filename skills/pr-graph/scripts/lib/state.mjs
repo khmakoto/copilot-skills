@@ -71,9 +71,10 @@ export function lock(ctx, fn) {
   const file = path.join(ctx.dir, "mutation.lock");
   const token = digest({ pid: process.pid, host: os.hostname(), started: Date.now() });
   let fd;
-  let execution;
+  const executions = new Map();
   const timeouts = [];
   const recordExecution = (record, failed = false) => {
+    if (record.parallelValidation) return;
     const journal = record.operation && readJson(journalFile(ctx, record.operation), true);
     if (!journal) return;
     if (failed) journal.executionTimeout = record;
@@ -84,7 +85,10 @@ export function lock(ctx, fn) {
   const owner = { token, pid: process.pid, host: os.hostname() };
   const updateOwner = () => {
     requireValue(readJson(file).token === token, "Mutation lock ownership changed; preserve it and inspect explicitly.");
-    atomicJson(file, { ...owner, ...(execution ? { execution } : {}) });
+    const active = [...executions.values()];
+    // Older helpers must fail closed on an aggregate's non-command directory.
+    atomicJson(file, { ...owner, ...(active.length ? { execution: active.length === 1 ? active[0] :
+      { host: owner.host, directory: path.join(ctx.dir, "executions"), executions: active } } : {}) });
   };
   try {
     fd = fs.openSync(file, "wx", 0o600);
@@ -100,9 +104,10 @@ export function lock(ctx, fn) {
     fs.closeSync(fd);
     fd = undefined;
     return withExecutionOwner({
-      start(record) { execution = record; updateOwner(); recordExecution(record); },
+      start(record) { executions.set(record.directory, record); updateOwner(); recordExecution(record); },
       finish(record, error) {
-        execution = record.termination.confirmed ? undefined : record;
+        if (record.termination.confirmed) executions.delete(record.directory);
+        else executions.set(record.directory, record);
         if (error?.execution && (record.timedOut || !record.termination.confirmed)) {
           timeouts.push(record);
           recordExecution(record, true);
@@ -123,7 +128,7 @@ export function lock(ctx, fn) {
         saveJournal(ctx, journal);
       }
     }
-    if (readJson(file).token === token && (!execution || executionStopped(execution))) fs.unlinkSync(file);
+    if (readJson(file).token === token && [...executions.values()].every(executionStopped)) fs.unlinkSync(file);
   }
 }
 

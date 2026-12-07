@@ -98,6 +98,22 @@ carry staged changes or cached observations across owners or planning calls.
 Original/corrected full-tree proofs and normal hooked execution remain mandatory. See
 [measurements and boundaries](../skills/pr-graph/references/source-repair-performance.md).
 
+To replay opt-in parallel standalone-validation overlap, workload measurements,
+worker ownership and interruption/recovery checks:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/validation-parallel.test.mjs
+```
+
+The skill prefers bounded parallel standalone validation when verified safe,
+with serial fallback for unknown safety, insufficient scope/resources or a serial
+request. The helper remains serial without a policy. Exact plans pin concurrency
+and verified safety assumptions for commands, checkout hooks and shared writable resources. Separate
+worktrees are not sandboxes. Keep one journal/lock coordinator and durable intent
+for every in-flight command; unknown execution cancels siblings and requires
+termination-backed recovery rather than retries. See
+[measurements and limitations](../skills/pr-graph/references/validation-parallel-performance.md).
+
 ## Architecture
 
 This is a collection of portable agent workflows, not an application. Each

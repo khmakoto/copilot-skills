@@ -644,7 +644,7 @@ Show exact prior operation/check indices and current heads. Explain that partial
 success cannot update graph validation receipts or grant readiness.
 
 Ordinary validation always reruns configured checks, even previously successful ones,
-serially in separate owned worktrees for each node by default. For an explicitly
+in separate owned worktrees for each node unless approved warm reuse applies. For an explicitly
 requested warm environment, review `--validation-environment <json>` under the
 validation contract: exact cache/input identity, worker/cache-byte budgets and
 latest-owner transfers. Reuse only supported build artifacts, never test success
@@ -652,6 +652,24 @@ or setup authority; report checkout/artifact reuse separately from fresh checks.
 Clean mode allocates fresh bounded workers with no retained artifacts. It reports clean command
 failures together; dirty output skips that node's remaining checks while other
 nodes can run. Identity/input drift and uncertain execution stop for recovery.
+Prefer bounded parallel standalone validation by default when two or more selected
+nodes have checks and concurrency safety is verified; no separate parallel request
+is needed. Prepare and review `--validation-concurrency <json>` with `maxParallel`
+normally 2, bounded by executable-node count and approved worker/resource budgets.
+Honor requested limits within 1..4. Pin a task-specific verified safety declaration
+covering commands, checkout hooks and shared writable resources. Worktree separation,
+semantic independence, warm reuse and auto/YOLO alone are not safety evidence.
+Use serial execution when safety is unknown, resources permit only one active check,
+only one node has checks, or the user requests serial execution. The helper still
+defaults to serial without a policy; omit the policy or use `maxParallel: 1` for
+serial runs. Normal exact-plan approval applies in interactive, auto and YOLO modes;
+never add concurrency to an already approved plan without a new exact approval.
+This preference does not authorize extra checks, pooling, setup or cleanup. The
+helper preserves command order per node, uses separate workers/caches, bounds
+concurrent command rounds and retains each in-flight intent/output. Uncertain
+outcomes cancel other active checks and block blind continuation; inspect every
+command's termination before separately approved abort/replan or cleanup.
+This does not parallelize reconstruction, publication or merging.
 Report executed checks, retained same-operation receipts, no-check rationales,
 stale/unavailable inputs and skipped checks separately. Passing checks alone do
 not establish dependency eligibility or permission to ready/merge.

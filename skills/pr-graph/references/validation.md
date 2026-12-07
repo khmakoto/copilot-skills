@@ -151,7 +151,7 @@ main/master grace are accepted by default. Expiring grace stops execution; it is
 never extended implicitly. A separately approved operation-only receipt is the
 explicit exception described below.
 
-By default execution is serial, using one newly owned detached worktree per selected node
+Without an approved concurrency policy, helper execution is serial, using one newly owned detached worktree per selected node
 with executable checks. Each starts at that node's exact realized head, including
 its already-realized prerequisites. Commands execute in order with explicit argv,
 without a shell. Existing successful graph validation is **always rerun**; it is
@@ -285,9 +285,10 @@ verification boundary, and this optimization never reuses validation results.
 Missing executables do not authorize setup. Cache presence is not an approved
 setup receipt and never causes the helper to replay setup or install dependencies.
 
-Execution remains **serial (concurrency 1)**. A run owns at most `maxWorkers`
+Helper execution defaults to **serial (concurrency 1)**; the explicit concurrency
+contract below is the only opt-in exception. A run owns at most `maxWorkers`
 (1..4) retained workers, with at most `maxCacheBytes` of allowed cache files per
-worker. These are cache-byte limits checked at observed boundaries, not OS quotas
+worker. Parallel checks never share a writable worker or its caches. These are cache-byte limits checked at observed boundaries, not OS quotas
 or command memory/time limits. Dependency-first ordering keeps nearby pinned
 revisions together; the most recently allocated compatible healthy worker is
 preferred. Different command/configuration keys need separate workers. When the
@@ -296,6 +297,93 @@ cleanup/new workers. Dirty output, unknown ignored files, oversized caches and
 failed checks quarantine their worker; another approved slot isolates later nodes.
 Every configured check still runs, including when the checkout/head or build
 artifacts are reused. The helper never reuses another operation's test results.
+
+## Opt-in bounded parallel standalone validation
+
+Only `plan validate` accepts `--validation-concurrency "<concurrency.json>"`:
+
+```json
+{
+  "maxParallel": 2,
+  "safety": "Reviewed checks and checkout hooks use only their own worktree and per-worker caches; they do not mutate shared refs/configuration, external files, services or other shared writable resources."
+}
+```
+
+`maxParallel` is an integer from 1 to 4. `safety` is a required, nonempty,
+task-specific declaration of verified concurrency assumptions for exact commands,
+checkout hooks and shared writable resources. It is not a purity detector.
+Worktrees are not sandboxes: separate node ownership, disjoint files, passing
+checks, warm reuse, auto or YOLO alone do not establish safe concurrent effects.
+The skill prefers bounded parallel standalone validation when two or more selected
+nodes have checks and safety is verified. It prepares this exact policy without
+requiring a separate parallel request, including under ordinary auto. Normally use
+a limit of 2, bounded by executable-node count and reviewed worker/resource budgets;
+honor explicit limits within 1..4. Interactive mode still obtains exact-plan human
+approval; auto and YOLO use their normal task-scoped approval contracts. None of
+these modes supplies safety evidence or permission for extra checks, pooling or setup.
+Use serial execution for unknown resource ownership or hook/command effects,
+insufficient resources, a single executable node, or an explicit serial request.
+Omit the policy or set `maxParallel: 1` for serial execution. The helper's default
+is unchanged; an existing approved plan must not be retroactively parallelized.
+The policy is invocation/run-scoped, included in the full plan approval digest,
+and never persisted as a graph default. Apply/continue cannot override it.
+No reconstruction, publication or merge validation is parallelized.
+
+The coordinator prepares dependency-ordered waves of at most `maxParallel` nodes,
+then runs at most one command per node concurrently. Commands stay ordered within
+each node; each command round drains before later checks, worker checkouts or the
+next wave. This deliberately favors predictable recovery and cache locality over
+an always-full dynamic queue. It is not a declaration that prerequisites must
+pass before dependent pinned-head checks can run. All normal live graph/ref/PR,
+policy, object, freshness, command and managed-input checks remain mandatory
+before launch, after checks and before final evidence updates.
+
+With a managed environment, `maxParallel` cannot exceed `maxWorkers`. Busy workers
+cannot be reused by another lane. Healthy compatible warm workers are reused in
+later waves or transferred from their latest owner; clean mode never inherits
+artifacts. Different keys, quarantined workers and exhausted retention budgets
+still produce explicit unavailability rather than cleanup or extra workers.
+Without a managed environment, one retained worktree per node with checks remains
+the default; concurrency bounds active checks, not total retained worktrees.
+
+Only one coordinator writes the journal and mutation lock. Before each launch,
+`pendingValidations` records the node, command index/argv, worktree and unique
+execution directory. Each command has a fixed helper execution thread and Node
+supervisor, durable approved plan/intent, PID/group evidence and retained output
+(at most 128 MiB combined stdout/stderr). Supervisors monitor the coordinator's
+lock token and PID; cancellation or owner loss terminates owned process trees.
+Approved `validationMs` remains a per-command opt-in deadline; omitted deadlines
+remain unlimited. Worker, cache-byte and output limits are not OS CPU/memory
+quotas. Detached daemons or external jobs are not certified by these controls.
+
+Clean failures aggregate; contamination skips only that node's remaining checks
+and quarantines managed output. Signaled, timed-out, cancelled or unconfirmed
+execution cancels other in-flight commands and retains every command's evidence.
+The helper does not launch later checks or grant graph validation on unsafe
+outcomes. A completed command whose post-check inspection was interrupted also
+remains pending: no blind replay or invented validation receipt. Continuation
+rejects any pending parallel command. Inspect all directories, establish child
+termination, then separately approve abort/replan; cleanup still requires its
+own exact clean-worktree plan. Mutation ownership and unlock/recovery gates cover
+every in-flight command, not just the last one.
+Multi-command locks retain the legacy `execution` field with an aggregate whose
+children must all be stopped; helpers without aggregate support fail closed
+rather than interpreting a dead coordinator as permission to unlock.
+
+Replay correctness and workload-specific measurements with:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/validation-parallel.test.mjs
+```
+
+The fixtures assert barrier-based overlap, concurrency bounds, exact heads and
+node command order, serial/parallel result equivalence, interruption/recovery,
+failure isolation and warm-cache ownership. Timing/resource diagnostics compare
+four SHA-256 checks with bounded blocking waits; CI has no timing thresholds.
+See [measurements and limitations](validation-parallel-performance.md). Small or
+CPU/memory-contended workloads may regress; no general speedup is promised.
+
+## Managed worker transfers, clean mode and measurements
 
 To retain a warm worker across runs, explicitly select its latest local owner:
 `"reuse": [{ "operation": "<completed-operation-digest>", "worker": 0 }]`.
@@ -349,7 +437,7 @@ The CLI exits zero only when all selected nodes pass or have explicit no-check
 reasons. Aggregate failures return the full JSON report on stdout, a summary
 error on stderr and exit nonzero, including with `--quiet`. Unsafe interruptions
 return an error and retained operation ID; inspect `status --graph <id>` for
-partial `validationResults`, `pendingValidation`, `pendingValidationWorktree`
+partial `validationResults`, `pendingValidation`, parallel `pendingValidations`, `pendingValidationWorktree`
 and `worktrees`. Progress is
 not proof that the complete validation succeeded.
 

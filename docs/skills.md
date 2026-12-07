@@ -106,9 +106,10 @@ or a local Git branch. It reports defects, regressions,
 vulnerabilities, compatibility problems and gaps in test coverage.
 
 The agent reviews every changed hunk. It checks state and lifecycle behavior.
-It checks whether tests are valid and which behavioral branches they cover.
-When needed, it runs focused checks for UI interactions, wrappers and adapters, design
-systems, reactive state, service contracts and package boundaries.
+It checks whether tests are valid. It identifies the behavioral branches they
+cover. When needed, it runs focused checks for user interface interactions,
+wrappers and adapters, design systems, reactive state, service contracts and
+package boundaries.
 
 The skill presents one finding at a time. Keeping a local finding does not change
 the worktree. Remote review comments may include suggestion blocks for the
@@ -153,15 +154,14 @@ The read-only `operation-diff` command reports graph and node changes for a
 retained operation. It includes lineage, validation and readiness evidence.
 It distinguishes verified publication from planned effects, interrupted
 candidate states and attempted remote writes. It reports missing evidence.
-It does not infer success. Its output does not authorize undo, renew
-freshness or prove that a merge is safe.
+It does not infer success. Reading the report does not authorize undo or renew
+freshness. The report does not prove that a merge is safe.
 
 The helper stores immutable payloads by digest. Local journals and snapshots
 share these payloads. The helper reads legacy inline state. Older helpers cannot
 read state written in the new format. Keep `payloads/` with local state backups.
 Portable history archives remain self-contained. They do not authorize execution.
-See
-[storage compatibility](../skills/pr-graph/references/state-storage.md).
+See [storage compatibility](../skills/pr-graph/references/state-storage.md).
 
 Use the helper's `--execution-limits <json>` option to set separate deadlines for
 subprocess reads, writes and validation. Approved plans record the limits.
@@ -177,22 +177,33 @@ publish nodes. By default, it runs checks in a separate worktree for each node.
 An approved environment policy lets the helper reuse validation workers and build
 artifacts. The policy limits worker counts and cache bytes. Clean mode starts
 each node in a fresh worker. Neither mode reuses test results or replays setup.
+When multiple nodes have checks, the skill prefers parallel execution after
+verifying that commands, checkout hooks and shared writable resources are safe
+to use concurrently. The usual limit is two checks, subject to resource budgets.
+No separate parallel request is required. The skill uses serial execution when
+safety or resources are insufficient, only one node has checks, or the user
+requests it. The helper remains serial without an approved policy.
+Exact `--validation-concurrency <json>` plans pin a limit of one to four
+concurrent checks. They record reviewed safety assumptions. Concurrent checks
+do not share writable workers or caches. The helper preserves command order
+within each node. It records every in-flight intent. If an execution outcome is
+uncertain, the helper cancels other active checks. Recovery requires verified
+child-process termination. Never retry a command with an uncertain outcome.
+Reconstruction, publication and merging remain serial.
 The helper records each check's result. It distinguishes reasons for running no
 checks from stale or unavailable inputs. It preserves source checkouts, Git
 references and pull requests.
 Explicit `--failed-checks <json>` diagnostic plans rerun named prior failures
 without changing graph validation receipts, readiness or historical outcomes.
 They do not establish full validation. Failed checks do not authorize fixes or
-setup. See
-[standalone validation](pr-graph.md#standalone-validation).
+setup. See [standalone validation](pr-graph.md#standalone-validation).
 
 Explicit validation plans can pause before checks for separately approved
 prerequisite setup. Separate, digest-bound approvals can extend freshness for
 interrupted operations. These extensions add at most 24 hours in total to the
 original expiry. Ordinary auto mode requires human approval for extensions.
 Extensions never renew graph-wide freshness or permit merge grace.
-See
-[freshness](pr-graph.md#freshness).
+See [freshness](pr-graph.md#freshness).
 
 Validation-first is the default. An explicit request to run validation last
 permits `--defer-validation` in approved allocation, sync or publication plans.
@@ -200,8 +211,7 @@ The helper retains all checks and safety requirements. Results and diagrams say
 **validation pending**. The helper clears validation and readiness receipts for
 all active unlanded nodes. Approve a separate validation plan for the exact
 resulting heads before any readiness operation. Auto mode and YOLO mode do not
-request deferral. See
-[publish-first ordering](pr-graph.md#explicit-publish-first-validate-last-ordering).
+request deferral. See [publish-first ordering](pr-graph.md#explicit-publish-first-validate-last-ordering).
 
 All published nodes start as drafts. Blocked drafts use helper integration
 bases to show only their own changes. A node becomes eligible for review after
@@ -237,7 +247,7 @@ reconstruction. Separate digest-bound `review-freeze` plans freeze or unfreeze
 nodes and retain history. Ordinary auto mode requires human approval for both
 actions. It cannot unfreeze a node without that approval to satisfy freshness.
 The helper reports external drift. Supported transfers preserve policy and
-evidence, not current validation or authorization. See
+evidence. They do not retain current validation or authorization. See
 [review freezes](pr-graph.md#preserve-an-active-review-baseline).
 
 Local-only sync records approved source repairs for each owner and verifies the
@@ -245,8 +255,7 @@ complete corrected combined tree. A separately approved
 `sync --history-policy append-only` preserves product and helper ancestry.
 The policy remains in effect for publication. It does not support reshaping,
 adoption, graph import, restore or retargeting. Review freezes and other safety
-requirements still apply. See
-[local-only sync](pr-graph.md#local-only-sync).
+requirements still apply. See [local-only sync](pr-graph.md#local-only-sync).
 
 Explicit `--yolo` lets the agent approve every pr-graph action that needs human
 approval for this task and invocation. These actions include merging, deletion,

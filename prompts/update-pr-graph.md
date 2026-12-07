@@ -58,6 +58,14 @@ recovery or retry uncertain commands. Always rerun checks. Do not add checks or
 extra validation runs just to warm a cache. Cache presence does not authorize
 setup replay, installation, fixes or cleanup. This worker policy does not apply
 to reconstruction validation.
+Prefer bounded parallel standalone checks when multiple nodes have checks and
+command/hook/shared-resource safety is verified under the YOLO contract; no separate
+parallel request is needed. Normally use a limit of 2 within node/resource budgets.
+Fall back to serial for unknown safety, insufficient resources, one executable node
+or a serial request. The helper remains serial without a policy. An exact
+`--validation-concurrency <json>` plan must pin the limit and command/hook/shared-resource
+assumptions; warm reuse alone does not authorize concurrent effects. Preserve each
+in-flight command's evidence and never retry uncertain execution.
 
 To explain changes across a sync or reshape operation, use the read-only
 `operation-diff` command with the exact retained operation digest. Distinguish

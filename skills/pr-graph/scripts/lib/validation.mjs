@@ -5,8 +5,9 @@ import { VERSION, digest, requireValue, selectNodes } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { loadPolicy } from "./publication.mjs";
-import { nodeDetails, step } from "./progress.mjs";
+import { beginStep, nodeDetails, step } from "./progress.mjs";
 import { planWorkers, fingerprints, prepareWorker, inspectWorker } from "./validation-workers.mjs";
+import { concurrencyPolicy, parallelStopped, runConcurrentChecks } from "./validation-parallel.mjs";
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
 const integrationStale = (input) => input.status === "stale" &&
@@ -139,6 +140,12 @@ export function createValidationPlan(ctx, options, io) {
     failedChecks(ctx, graph, selection, options.failedChecks);
   const validationEnvironment = options.validationEnvironment === undefined ? undefined :
     planWorkers(ctx, options.validationEnvironment, validationInputs, graph);
+  const validationConcurrency = options.validationConcurrency === undefined ? undefined :
+    concurrencyPolicy(options.validationConcurrency);
+  requireValue(!validationEnvironment || !validationConcurrency ||
+    validationConcurrency.maxParallel <= validationEnvironment.config.maxWorkers,
+  "Validation concurrency exceeds the approved managed worker budget.");
+  if (validationEnvironment && validationConcurrency) validationEnvironment.concurrency = validationConcurrency.maxParallel;
   return {
     version: VERSION, action: "validate", repository: ctx.root, common: ctx.common,
     graph, previousDigest: digest(graph), run: randomUUID(), facts, freshness,
@@ -147,12 +154,15 @@ export function createValidationPlan(ctx, options, io) {
     ...(options.awaitFreshnessExtension ? { awaitFreshnessExtension: true } : {}),
     ...(options.pauseBeforeChecks ? { pauseBeforeChecks: true } : {}),
     ...(validationEnvironment ? { validationEnvironment } : {}),
+    ...(validationConcurrency ? { validationConcurrency } : {}),
     effects: [
       ...(options.awaitFreshnessExtension ? ["Pause before worktree creation or checks until a separate operation-scoped freshness extension is approved. Retain the original integration clock and all pinned heads/commands; no receipt transfers or default renewal."] : []),
       ...(options.pauseBeforeChecks ? ["Pause once per owned node worktree before its first configured check for separately approved prerequisite inspection/setup. Continuation rechecks all identities and freshness; this flag never installs dependencies, executes setup or marks checks successful."] : []),
       diagnostics ? "Run only the pinned prior failure commands at current pinned heads, in existing node/command order. Unselected commands and nodes are not executed. Historical passes are not reused as current evidence." :
-        "Rerun the exact configured commands serially at each selected pinned realized head, even if prior validation succeeded; do not reconstruct nodes.",
-      validationEnvironment ? "Use only the exact approved managed worker/cache policy and ownership transfers. Execute serially within worker and cache-byte budgets; quarantine contamination and retain output. Never reuse test success or replay setup. Clean mode never reuses workers or artifacts."
+        validationConcurrency ? `Rerun the exact configured commands with at most ${validationConcurrency.maxParallel} concurrent checks at selected pinned realized heads, preserving command order per node, even if prior validation succeeded; do not reconstruct nodes.` :
+          "Rerun the exact configured commands serially at each selected pinned realized head, even if prior validation succeeded; do not reconstruct nodes.",
+      ...(validationConcurrency ? [`Concurrency safety reviewed for commands, checkout hooks and shared writable resources: ${validationConcurrency.safety}. Separate worktrees are not sandboxes; node independence does not authorize concurrent effects.`] : []),
+      validationEnvironment ? "Use only the exact approved managed worker/cache policy and ownership transfers. Stay within concurrency, worker and cache-byte budgets; never share writable worktrees or caches between simultaneous checks. Quarantine contamination and retain output. Never reuse test success or replay setup. Clean mode never reuses workers or artifacts."
         : "Create one owned detached operation worktree per node with checks. Retain all worktrees, outputs and command receipts; cleanup requires a separate approved plan.",
       "Aggregate clean command failures. Dirty output skips remaining checks for that node, not unrelated nodes. Unsafe identity changes or uncertain execution stop for explicit recovery without retrying commands.",
       diagnostics ? "Record diagnostic results only in this operation journal. Do not write graph state, validation receipts, validation-pending status or readiness, even when every diagnostic passes." :
@@ -216,11 +226,128 @@ function report(journal, executed = new Set(), alreadyDone = false, extension = 
     validation: { success: results.filter((r) => r.status !== "not-selected")
       .every((r) => ["passed", "no-check"].includes(r.status)), results,
       ...(journal.plan.failedChecks ? { diagnosticOnly: true, sourceOperation: journal.plan.failedChecks.operation } : {}),
-      ...(journal.validationWorkers ? { workers: structuredClone(journal.validationWorkers), concurrency: 1 } : {}) },
+      ...(journal.validationWorkers ? { workers: structuredClone(journal.validationWorkers),
+        concurrency: journal.plan.validationConcurrency?.maxParallel ?? 1 } :
+        journal.plan.validationConcurrency ? { concurrency: journal.plan.validationConcurrency.maxParallel } : {}) },
     cleanup: "Worktrees and output retained; cleanup requires its own approved plan." };
 }
 
+function* validationNode(ctx, plan, journal, io, result, busy) {
+  verifyInputs(ctx, plan, io);
+  if (plan.failedChecks && !plan.failedChecks.checks.some((check) => check.node === result.id)) {
+    result.status = "not-selected";
+    result.reason = "No diagnostic checks selected for this node.";
+    save(ctx, journal);
+    return;
+  }
+  if (result.input.status !== "current" && !(plan.awaitFreshnessExtension && ctx.operationFreshness && integrationStale(result.input))) {
+    result.status = result.input.status;
+    result.reason = result.input.reason;
+    save(ctx, journal);
+    return;
+  }
+  if (!result.commands.length) {
+    result.status = "no-check";
+    result.reason = result.validationReason;
+    result.source = "explicit-reason";
+    save(ctx, journal);
+    return;
+  }
+  const node = plan.graph.nodes.find((n) => n.id === result.id);
+  const details = nodeDetails(plan.graph, node);
+  if (plan.validationEnvironment) {
+    if (!prepareWorker(ctx, journal, result, busy)) {
+      if (plan.validationEnvironment.config.mode === "warm" && journal.validationWorkers.some((worker, index) =>
+        busy.has(index) && !worker.quarantined && worker.key === plan.validationEnvironment.keys[result.id])) return;
+      result.status = "unavailable";
+      result.reason = "Approved worker budget exhausted; retain existing output and approve a new bounded run.";
+      save(ctx, journal);
+      return;
+    }
+  } else if (!result.worktree) {
+    const id = worktreeId(journal.id, result.id);
+    const dir = path.join(ctx.dir, "trees", id);
+    requireValue(!fs.existsSync(dir), "Unexpected existing validation worktree; preserve it and inspect explicitly.");
+    result.worktree = dir;
+    save(ctx, journal);
+    git.pin(ctx.root, journal.id, `validation/${node.id}`, result.head);
+  }
+  if (!result.gitDir) {
+    journal.pendingValidationWorktree = { node: result.id, worktree: result.worktree };
+    save(ctx, journal);
+    git.createWorktree(ctx, worktreeId(journal.id, result.id), result.head);
+  }
+  const inspected = inspectWorktree(ctx, journal, result);
+  requireValue(!inspected.dirty, "Validation worktree has changes; preserve output and abort before replanning.");
+  result.gitDir = inspected.info.gitDir;
+  journal.pendingValidationWorktree = null;
+  save(ctx, journal);
+  if (plan.pauseBeforeChecks && !journal.preparedValidationNodes?.includes(result.id)) {
+    journal.preparedValidationNodes = [...(journal.preparedValidationNodes ?? []), result.id];
+    save(ctx, journal);
+    throw new Error(`Validation prerequisite checkpoint: ${result.id} at ${result.worktree}. Inspect and separately approve any required setup, then continue the unchanged plan.`);
+  }
+  for (let index = result.checks.length; index < result.commands.length; index++) {
+    if (plan.failedChecks && !plan.failedChecks.checks.some((check) => check.node === result.id && check.index === index)) {
+      result.checks.push({ index, ...result.commands[index], status: "not-selected",
+        source: "not-executed", reason: "Not selected by the approved diagnostic plan." });
+      save(ctx, journal);
+      continue;
+    }
+    const request = { result, index, command: result.commands[index], details };
+    const response = yield request;
+    const check = request.check;
+    if (response.value) Object.assign(check, response.value);
+    if (response.error) {
+      const error = response.error;
+      check.error = error.message;
+      if (error.execution) {
+        check.execution = error.execution;
+        check.status = "uncertain";
+        check.completedAt = now(ctx);
+        save(ctx, journal);
+        throw error;
+      }
+      if (check.status === undefined && !["ENOENT", "EACCES"].includes(error.cause?.code)) {
+        save(ctx, journal);
+        throw error;
+      }
+    }
+    check.completedAt = now(ctx);
+    check.exitCode = check.status ?? null;
+    check.status = check.signal ? "uncertain" : check.exitCode === null ? "unavailable" : check.exitCode === 0 ? "passed" : "failed";
+    save(ctx, journal);
+    requireValue(!check.signal, "Validation was terminated by a signal; inspect and explicitly abort without retrying.");
+    const after = inspectWorktree(ctx, journal, result, true);
+    verifyInputs(ctx, plan, io);
+    check.dirty = after.dirty;
+    if (after.dirty) {
+      check.status = "dirty";
+      for (let skipped = index + 1; skipped < result.commands.length; skipped++) {
+        result.checks.push({ index: skipped, ...result.commands[skipped], status: "skipped",
+          source: "not-executed", reason: "Earlier check left dirty output in this node's worktree." });
+      }
+      result.status = "dirty";
+    }
+    if ((plan.validationConcurrency?.maxParallel ?? 1) > 1) delete journal.pendingValidations[result.id];
+    else journal.pendingValidation = null;
+    save(ctx, journal);
+    if (after.dirty) break;
+  }
+  if (result.status === "pending") result.status = result.checks
+    .every((c) => ["passed", "not-selected"].includes(c.status)) ? "passed" : "failed";
+  if (plan.validationEnvironment && result.status !== "passed") journal.validationWorkers[result.worker].quarantined = true;
+  save(ctx, journal);
+}
+
 export function applyValidationPlan(ctx, plan, io, journals) {
+  if (plan.validationConcurrency) {
+    requireValue(digest(concurrencyPolicy(plan.validationConcurrency)) === digest(plan.validationConcurrency),
+      "Invalid approved validation concurrency.");
+    requireValue(!plan.validationEnvironment || (plan.validationEnvironment.concurrency === plan.validationConcurrency.maxParallel &&
+      plan.validationConcurrency.maxParallel <= plan.validationEnvironment.config.maxWorkers),
+    "Invalid approved validation worker concurrency.");
+  }
   requireValue(plan.previousDigest === digest(plan.graph) &&
     digest(selectNodes(plan.graph, plan.validationSelection?.selector, plan.facts)) === digest(plan.validationSelection),
   "Invalid pinned validation selection; create a fresh plan.");
@@ -255,119 +382,70 @@ export function applyValidationPlan(ctx, plan, io, journals) {
       "Validation worktree creation has an uncertain outcome or failed hook. Inspect and explicitly abort before replanning.");
     requireValue(!journal.pendingValidation,
       "A validation command has an uncertain outcome. Inspect retained output and explicitly abort; do not blindly retry.");
-    for (const result of journal.validationResults) {
-      if (result.status !== "pending") continue;
-      verifyInputs(ctx, plan, io);
-      if (plan.failedChecks && !plan.failedChecks.checks.some((check) => check.node === result.id)) {
-        result.status = "not-selected";
-        result.reason = "No diagnostic checks selected for this node.";
-        save(ctx, journal);
-        continue;
-      }
-      if (result.input.status !== "current" && !(plan.awaitFreshnessExtension && ctx.operationFreshness && integrationStale(result.input))) {
-        result.status = result.input.status;
-        result.reason = result.input.reason;
-        save(ctx, journal);
-        continue;
-      }
-      if (!result.commands.length) {
-        result.status = "no-check";
-        result.reason = result.validationReason;
-        result.source = "explicit-reason";
-        save(ctx, journal);
-        continue;
-      }
-      const node = plan.graph.nodes.find((n) => n.id === result.id);
-      const details = nodeDetails(plan.graph, node);
-      if (plan.validationEnvironment) {
-        if (!prepareWorker(ctx, journal, result)) {
-          result.status = "unavailable";
-          result.reason = "Approved worker budget exhausted; retain existing output and approve a new bounded run.";
+    requireValue(!Object.keys(journal.pendingValidations ?? {}).length,
+      "Parallel validation commands have interrupted or unverified outcomes. Inspect every retained command and explicitly abort; do not blindly retry.");
+    const width = plan.validationConcurrency?.maxParallel ?? 1;
+    const results = journal.validationResults.filter((result) => result.status === "pending");
+    while (results.length) {
+      const busy = new Set();
+      const lanes = results.splice(0, width).map((result) => {
+        const iterator = validationNode(ctx, plan, journal, io, result, busy);
+        const next = iterator.next();
+        if (!next.done && result.worker !== undefined) busy.add(result.worker);
+        if (next.done && result.status === "pending") results.push(result);
+        return { iterator, next };
+      });
+      while (lanes.some((lane) => !lane.next.done)) {
+        const ready = lanes.filter((lane) => !lane.next.done);
+        const start = (request, execution) => {
+          verifyInputs(ctx, plan, io);
+          requireValue(!inspectWorktree(ctx, journal, request.result).dirty, "Validation worktree changed before the next check.");
+          const { result, index, command } = request;
+          const pending = { node: result.id, index, command, worktree: result.worktree,
+            ...(execution ? { execution } : {}) };
+          if (width > 1) {
+            journal.pendingValidations ??= {};
+            journal.pendingValidations[result.id] = pending;
+          } else journal.pendingValidation = pending;
+          request.check = { index, ...command, source: "executed", startedAt: now(ctx) };
+          result.checks.push(request.check);
+          executed.add(`${result.id}:${index}`);
           save(ctx, journal);
-          continue;
+        };
+        let responses;
+        if (width > 1) {
+          responses = runConcurrentChecks(ctx, plan,
+            ready.map((lane) => lane.next.value), {
+              start(request, execution) {
+                start(request, execution);
+                request.finishProgress = beginStep(`Validation ${JSON.stringify([request.command.command, ...request.command.args])}`,
+                  { ...request.details, success: "passed" });
+              },
+              complete(request, execution, response) {
+                Object.assign(request.check, response.value, { execution, completedAt: now(ctx),
+                  exitCode: response.value.status, status: "uncertain", ...(response.error ? { error: response.error.message } : {}) });
+                journal.pendingValidations[request.result.id].execution = execution;
+                save(ctx, journal);
+                request.finishProgress?.(response.error || response.value.status !== 0);
+              },
+            });
+        } else {
+          const request = ready[0].next.value;
+          start(request);
+          let value, error;
+          try {
+            value = step(`Validation ${JSON.stringify([request.command.command, ...request.command.args])}`, () => {
+              const output = git.runValidation(request.command.command, request.command.args, request.result.worktree);
+              Object.assign(request.check, output);
+              requireValue(output.status === 0 && !output.signal,
+                `Validation command failed: ${request.result.id}, check ${request.index + 1}`);
+              return output;
+            }, { ...request.details, success: "passed" });
+          } catch (caught) { error = caught; }
+          responses = [{ value, error }];
         }
-      } else if (!result.worktree) {
-        const id = worktreeId(journal.id, result.id);
-        const dir = path.join(ctx.dir, "trees", id);
-        requireValue(!fs.existsSync(dir), "Unexpected existing validation worktree; preserve it and inspect explicitly.");
-        result.worktree = dir;
-        save(ctx, journal);
-        git.pin(ctx.root, journal.id, `validation/${node.id}`, result.head);
+        ready.forEach((lane, index) => { lane.next = lane.iterator.next(responses[index]); });
       }
-      if (!result.gitDir) {
-        journal.pendingValidationWorktree = { node: result.id, worktree: result.worktree };
-        save(ctx, journal);
-        git.createWorktree(ctx, worktreeId(journal.id, result.id), result.head);
-      }
-      const inspected = inspectWorktree(ctx, journal, result);
-      requireValue(!inspected.dirty, "Validation worktree has changes; preserve output and abort before replanning.");
-      result.gitDir = inspected.info.gitDir;
-      journal.pendingValidationWorktree = null;
-      save(ctx, journal);
-      if (plan.pauseBeforeChecks && !journal.preparedValidationNodes?.includes(result.id)) {
-        journal.preparedValidationNodes = [...(journal.preparedValidationNodes ?? []), result.id];
-        save(ctx, journal);
-        throw new Error(`Validation prerequisite checkpoint: ${result.id} at ${result.worktree}. Inspect and separately approve any required setup, then continue the unchanged plan.`);
-      }
-      for (let index = result.checks.length; index < result.commands.length; index++) {
-        if (plan.failedChecks && !plan.failedChecks.checks.some((check) =>
-          check.node === result.id && check.index === index)) {
-          result.checks.push({ index, ...result.commands[index], status: "not-selected",
-            source: "not-executed", reason: "Not selected by the approved diagnostic plan." });
-          save(ctx, journal);
-          continue;
-        }
-        verifyInputs(ctx, plan, io);
-        requireValue(!inspectWorktree(ctx, journal, result).dirty, "Validation worktree changed before the next check.");
-        const command = result.commands[index];
-        journal.pendingValidation = { node: result.id, index, command, worktree: result.worktree };
-        save(ctx, journal);
-        const check = { index, ...command, source: "executed", startedAt: now(ctx) };
-        result.checks.push(check);
-        executed.add(`${result.id}:${index}`);
-        try {
-          step(`Validation ${JSON.stringify([command.command, ...command.args])}`, () => {
-            Object.assign(check, git.runValidation(command.command, command.args, result.worktree));
-            requireValue(check.status === 0 && !check.signal, `Validation command failed: ${result.id}, check ${index + 1}`);
-          }, { ...details, success: "passed" });
-        } catch (error) {
-          check.error = error.message;
-          if (error.execution) {
-            check.execution = error.execution;
-            check.status = "uncertain";
-            check.completedAt = now(ctx);
-            save(ctx, journal);
-            throw error;
-          }
-          if (check.status === undefined && !["ENOENT", "EACCES"].includes(error.cause?.code)) {
-            save(ctx, journal);
-            throw error;
-          }
-        }
-        check.completedAt = now(ctx);
-        check.exitCode = check.status ?? null;
-        check.status = check.signal ? "uncertain" : check.exitCode === null ? "unavailable" : check.exitCode === 0 ? "passed" : "failed";
-        save(ctx, journal);
-        requireValue(!check.signal, "Validation was terminated by a signal; inspect and explicitly abort without retrying.");
-        const after = inspectWorktree(ctx, journal, result, true);
-        verifyInputs(ctx, plan, io);
-        check.dirty = after.dirty;
-        if (after.dirty) {
-          check.status = "dirty";
-          for (let skipped = index + 1; skipped < result.commands.length; skipped++) {
-            result.checks.push({ index: skipped, ...result.commands[skipped], status: "skipped",
-              source: "not-executed", reason: "Earlier check left dirty output in this node's worktree." });
-          }
-          result.status = "dirty";
-        }
-        journal.pendingValidation = null;
-        save(ctx, journal);
-        if (after.dirty) break;
-      }
-      if (result.status === "pending") result.status = result.checks
-        .every((c) => ["passed", "not-selected"].includes(c.status)) ? "passed" : "failed";
-      if (plan.validationEnvironment && result.status !== "passed") journal.validationWorkers[result.worker].quarantined = true;
-      save(ctx, journal);
     }
     const freshness = verifyInputs(ctx, plan, io);
     if (plan.validationEnvironment) for (const result of retainedWorktrees(journal)) inspectWorktree(ctx, journal, result);
@@ -422,6 +500,8 @@ export function applyValidationPlan(ctx, plan, io, journals) {
 }
 
 export function validationRecoveryPlan(ctx, action, options, journal) {
+  requireValue(parallelStopped(journal),
+    "Parallel subprocess termination is unresolved; inspect every command and retain ownership before recovery.");
   requireValue(["abort", "cleanup"].includes(action),
     "Validation has no reconstruction or remote effects to resolve/reconcile. Inspect output, then explicitly abort or clean up.");
   requireValue(!options.retainPublishedRefs, "Validation has no published refs to retain.");
@@ -448,6 +528,7 @@ export function validationRecoveryPlan(ctx, action, options, journal) {
 }
 
 export function applyValidationRecovery(ctx, plan, journal) {
+  requireValue(parallelStopped(journal), "Parallel subprocess termination is unresolved; do not recover active execution.");
   if (plan.action === "abort") {
     journal.status = "aborted";
     journal.recoveries ??= [];

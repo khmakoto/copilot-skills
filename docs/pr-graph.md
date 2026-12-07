@@ -204,20 +204,25 @@ within the task's scope.
 A validation-only request does not authorize setup, fixes, sync or publication
 in either auto or YOLO mode.
 
-For explicitly requested failure diagnostics, add `--failed-checks <json>` to
+When the user requests failure diagnostics, add `--failed-checks <json>` to
 `plan validate`. The JSON names a completed or aborted validation operation and
 the original checks by zero-based index. For example:
 
 `{"operation":"<digest>","checks":[{"node":"model","index":2}]}`.
 
 The helper reruns only the named recorded failures at current pinned heads.
-Commands remain unchanged. The helper records the results in the journal for
-diagnosis only.
+Commands remain unchanged. The helper records diagnostic results in the journal.
 Graph validation, readiness and historical outcomes remain unchanged. See the
 [full diagnostic contract](../skills/pr-graph/references/validation.md#diagnostic-only-failed-check-reruns).
 
 Ordinary validation reruns all configured checks, even previously successful checks.
-It runs them one at a time in a separate owned worktree for each node by default.
+When multiple nodes have checks, the skill prefers parallel execution after
+verifying that commands, checkout hooks and shared writable resources are safe
+to use concurrently. No separate parallel request is required. The skill uses
+serial execution when safety or resources are insufficient, only one node has
+checks, or the user requests it. Direct helper calls remain serial without an
+approved concurrency policy. Each node uses a separate owned worktree unless
+approved warm reuse applies.
 An approved `--validation-environment <json>` policy lets the helper manage one
 to four owned validation workers. The policy identifies ignored cache directories
 and pins environment, toolchain and configuration inputs. It sets a cache-byte
@@ -226,10 +231,32 @@ compatible nearby revisions. It reruns checks and does not replay setup.
 
 Reuse across runs requires an exact ownership transfer from the worker's latest
 owner. The helper does not reuse a worker with failures or contaminated output.
-The helper runs one check at a time. If it exhausts the worker budget, it reports
-remaining nodes as unavailable. It does not add workers or clean output.
+The helper runs one check at a time by default. If it exhausts the worker budget,
+it reports remaining nodes as unavailable. It does not add workers or clean output.
 Clean mode starts each node in a fresh worker without inherited artifacts.
 See the validation contract for the policy schema and metrics.
+
+The skill records concurrent standalone checks in an exact
+`--validation-concurrency <json>` policy. For example:
+`{"maxParallel":2,"safety":"Reviewed commands and checkout hooks use only separate worktrees/caches and no shared writable resources."}`.
+
+The plan pins a limit of one to four concurrent checks. The usual limit is two,
+subject to the number of nodes with checks and the resource budgets. The plan
+also records the task's reviewed concurrency assumptions. Normal exact-plan
+approval applies. Worktree isolation or independent nodes alone do not prove
+safety. The helper preserves command order within each node. It runs bounded
+groups of nodes and command rounds without sharing writable workers or caches
+between concurrent checks. Managed concurrency cannot exceed `maxWorkers`.
+The helper's serial default is unchanged. Checks during reconstruction,
+publication and merging remain serial. Never add concurrency to an already
+approved plan.
+
+One coordinator records every in-flight command. When an execution outcome is
+uncertain, the helper cancels other active checks and retains all output. It
+blocks continuation without recovery. Abort and cleanup require separate exact
+approval and verified termination of every child process.
+See [the concurrency contract](../skills/pr-graph/references/validation.md#opt-in-bounded-parallel-standalone-validation)
+and [workload-specific measurements](../skills/pr-graph/references/validation-parallel-performance.md).
 
 If a command fails without changing its worktree, the helper runs the remaining
 checks. If a command changes tracked files or creates untracked files, the
@@ -359,8 +386,8 @@ authorization. See the
 
 ## Node history and interdiff
 
-The read-only helper command `history --graph <id> --node <id>` lists retained
-versions, operation status, recovery receipts and changes. It includes earlier
+The read-only `history --graph <id> --node <id>` command lists retained versions,
+operation status, recovery receipts and changes. It includes earlier
 operations that split or folded nodes. A node keeps its identity when its Git
 commit hashes change.
 
@@ -385,9 +412,9 @@ to compare a retained version against `current`. Use `--to` to select another
 comparison version. The command reports changes to the node's authored patch
 separately from changes to its base or prerequisites.
 
-It applies each version's diff between its realized base and head to a common
-base, then compares the results. The comparison includes conflict-resolution
-changes. The `last-published` baseline requires the helper to read back and
+The helper applies each version's diff between its realized base and head to a
+common base. It then compares the results. The comparison includes
+conflict-resolution changes. The `last-published` baseline requires the helper to read back and
 verify the published result.
 An attempted write is not enough. The `last-validated` baseline may include a
 recorded reason for running no automated checks. The output labels that reason
@@ -840,7 +867,7 @@ before applying the plan. It records the ownership transfer in both journals.
 It preserves the worktree's path and installed tools that Git ignores.
 Earlier owners cannot recover or clean the transferred worktree.
 
-The helper can transfer verified reconstruction receipts from compatible
+The helper transfers verified reconstruction receipts from compatible
 journals. It reuses committed results only when the parent, patch,
 full message, and execution fingerprint match exactly. Reuse avoids repeated
 patch applications and commit hooks. Changed or unknown inputs require
@@ -1007,8 +1034,8 @@ The `pr-graph` workflow runs this suite on Linux, macOS, and Windows with Node.j
 
 The helper batches local Git reference snapshots and metadata reads for immutable
 objects. This needs no new flags and leaves result formats unchanged.
-Cached reads never replace live checks before writes, validation, provider observations or
-freshness checks.
+Cached reads never replace live checks before writes or validation. They do not
+replace provider observations or freshness checks.
 
 The helper reads pull requests in bounded pages through native `gh` and `az`
 commands. It reads fresh evidence at every required check. Selecting nodes does

@@ -37,6 +37,15 @@ function finish(confirmed) {
 }
 
 function check() {
+  if (intent.owner && !timedOut && !finished) {
+    let owned = false;
+    try {
+      process.kill(intent.owner.pid, 0);
+      owned = JSON.parse(fs.readFileSync(intent.owner.file, "utf8")).token === intent.owner.token &&
+        !fs.existsSync(path.join(directory, "cancel"));
+    } catch {}
+    if (!owned) terminate("ECANCELED", "Validation coordinator stopped or cancelled execution.");
+  }
   if (closed && groupGone()) finish(true);
 }
 
@@ -70,7 +79,7 @@ try {
     shell: false, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
   child.on("spawn", () => {
     atomicJson(path.join(directory, "started.json"), { pid: child.pid, supervisor: process.pid });
-    timer = setTimeout(() => terminate("ETIMEDOUT", "Subprocess deadline exceeded."), intent.timeoutMs);
+    if (intent.timeoutMs !== undefined) timer = setTimeout(() => terminate("ETIMEDOUT", "Subprocess deadline exceeded."), intent.timeoutMs);
     poll = setInterval(check, 20);
   });
   source = fs.createReadStream(path.join(directory, "stdin"));
