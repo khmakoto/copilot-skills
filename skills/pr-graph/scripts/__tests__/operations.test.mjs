@@ -738,29 +738,65 @@ test("graph over ten nodes and CLI help need no hosting tooling", (t) => {
   assert.equal(cli(f.root, "plan", "sync", "--graph", "example", "--bogus", "x").status, 1);
 });
 
-test("CLI plans apply unchanged and installed skill copies resolve resources independently", (t) => {
-  const f = fixture({ names: ["a"] });
-  t.after(() => f.dispose());
-  const spec = path.join(f.dir, "spec.json");
-  const planPath = path.join(f.dir, "plan.json");
-  fs.writeFileSync(spec, JSON.stringify(f.spec));
-  const planned = cli(f.root, "plan", "split", "--spec", spec, "--out", planPath);
-  assert.equal(planned.status, 0, planned.stderr);
-  const plan = JSON.parse(planned.stdout);
-  assert.equal(cli(f.root, "apply", "--plan", planPath, "--yes", "--approve", plan.approval).status, 0);
-  const original = path.resolve(import.meta.dirname, "../..");
-  for (const agent of [".copilot", ".claude"]) {
-    const installed = path.join(f.dir, agent, "skills", "pr-graph");
-    fs.cpSync(original, installed, { recursive: true });
-    const result = cli(f.root, "status", "--graph", "example");
-    assert.equal(result.status, 0, result.stderr);
-    const relocated = spawnSync(process.execPath, [
-      path.join(installed, "scripts", "pr-graph.mjs"), "--repo", f.root, "check", "--graph", "example",
-    ], { encoding: "utf8" });
-    assert.equal(relocated.status, 0, relocated.stderr);
+for (const agent of [".copilot", ".claude"]) {
+  test(`standalone ${agent} skill installation plans, applies and inspects from an unrelated directory`, (t) => {
+    const f = fixture({ names: ["a"] });
+    t.after(() => f.dispose());
+    const repo = path.join(f.dir, "managed repository");
+    const cwd = path.join(f.dir, "unrelated working directory");
+    const installed = path.join(f.dir, "installed skills", agent, "skills", "pr-graph");
+    fs.renameSync(f.root, repo);
+    fs.mkdirSync(cwd);
+    fs.cpSync(path.resolve(import.meta.dirname, "../.."), installed, { recursive: true });
+    const invoke = (...args) => spawnSync(process.execPath, [
+      path.join(installed, "scripts", "pr-graph.mjs"), ...args,
+    ], {
+      cwd, encoding: "utf8", shell: false,
+      env: { ...process.env, NODE_PATH: "", NODE_OPTIONS: "", GIT_TERMINAL_PROMPT: "0" },
+    });
+    const help = invoke("help");
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /All commands accept --repo/);
+    assert.ok(fs.existsSync(path.join(installed, "SKILL.md")));
     assert.ok(fs.existsSync(path.join(installed, "references", "commands.md")));
-  }
-});
+
+    const spec = path.join(f.dir, "split spec.json");
+    const planPath = path.join(f.dir, "approved plan.json");
+    fs.writeFileSync(spec, JSON.stringify(f.spec));
+    const planned = invoke("--repo", repo, "plan", "split", "--spec", spec, "--out", planPath);
+    assert.equal(planned.status, 0, planned.stderr);
+    const plan = JSON.parse(planned.stdout);
+    assert.deepEqual(JSON.parse(fs.readFileSync(planPath, "utf8")), plan);
+    const refs = git(repo, "show-ref");
+    for (const flags of [[], ["--yes", "--approve", "wrong-digest"]]) {
+      const rejected = invoke("--repo", repo, "apply", "--plan", planPath, ...flags);
+      assert.equal(rejected.status, 1, rejected.stderr);
+      assert.match(rejected.stderr, /approval|--yes|--approve/i);
+      assert.equal(git(repo, "show-ref"), refs);
+    }
+    const applied = invoke("--repo", repo, "apply", "--plan", planPath,
+      "--yes", "--approve", plan.approval);
+    assert.equal(applied.status, 0, applied.stderr);
+    const { graph } = JSON.parse(applied.stdout);
+    assert.equal(graph.id, "example");
+    assert.equal(tree(repo, graph.combined), tree(repo, f.head));
+    assert.equal(git(repo, "show", `${graph.nodes[0].head}:shared.txt`), f.text(["a"]).trim());
+
+    const status = invoke("--repo", repo, "status", "--graph", graph.id);
+    assert.equal(status.status, 0, status.stderr);
+    const report = JSON.parse(status.stdout);
+    assert.deepEqual(report.graph, graph);
+    assert.deepEqual(report.eligible, ["a"]);
+    assert.ok(report.operations.some((operation) => operation.id === plan.approval && operation.status === "done"));
+    const checked = invoke("--repo", repo, "check", "--graph", graph.id);
+    assert.equal(checked.status, 0, checked.stderr);
+    assert.deepEqual(JSON.parse(checked.stdout).problems, []);
+    assert.equal(git(repo, "branch", "--show-current"), "source");
+    assert.equal(git(repo, "rev-parse", "HEAD"), f.head);
+    assert.equal(git(repo, "status", "--porcelain"), "");
+    assert.deepEqual(fs.readdirSync(cwd), []);
+  });
+}
 
 test("linked worktrees share graph state and locks", (t) => {
   const f = fixture({ names: ["a"] });
