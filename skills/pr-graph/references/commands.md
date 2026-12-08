@@ -29,6 +29,8 @@ Read the relevant action reference before preparing a plan:
   evidence export/import, provenance, completeness and retention.
 - [Divergent versions](divergence.md): read-only candidate comparison before
   recovery, explicit retained baselines, provenance and preservation proposals.
+- [Regression localization](localization.md): approved fixed baseline/candidate
+  checks, retained combination evidence and inconclusive outcomes; no graph receipts.
 - [Retained state storage](state-storage.md): shared immutable payloads, durable
   record publication, corruption diagnostics and legacy-helper compatibility.
 - [Publication exclusions](publication-exclusions.md): persistent local-only
@@ -50,6 +52,7 @@ node "<helper>" check --repo "<repo>" --graph feature
 node "<helper>" select --repo "<repo>" --graph feature --select "dependents:model"
 node "<helper>" plan validate --repo "<repo>" --graph feature --select "dependents:model" --out "<new-plan.json>"
 node "<helper>" plan validate --repo "<repo>" --graph feature --select "unpublished" --validation-concurrency "<concurrency.json>" --out "<new-plan.json>"
+node "<helper>" plan localize --repo "<repo>" --graph feature --spec "<diagnostics.json>" --out "<new-plan.json>"
 node "<helper>" absorb --repo "<repo>" --graph feature --base "<old-combined>" --head "<follow-up>"
 node "<helper>" plan absorb --repo "<repo>" --graph feature --spec "<spec.json>" --out "<new-plan.json>"
 node "<helper>" plan remove-retired --repo "<repo>" --graph feature --node staging --out "<plan.json>"

@@ -1,8 +1,8 @@
 ---
 name: pr-graph
-description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks without reconstruction, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, manage a PR tree or DAG, or land independent parts of a change.
+description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -711,6 +711,30 @@ approval. A validation-only request is not a request to make failing checks pass
 Preserve all diagnostic output; abort and clean-worktree cleanup have their own
 exact plans and normal approval gates. Never retry a command with an uncertain
 outcome. Repository commands are not sandboxed; review their effects before approval.
+
+## Regression localization
+
+For an explicitly requested investigation of a failing graph check, follow the
+[localization contract](references/localization.md). Prepare a separate
+`plan localize --graph <id> --spec <json>` with the recorded integration SHA as
+explicit baseline, one reviewed executable/argv and a fixed dependency-closed
+candidate list. Explain the trial budget and optional execution deadlines before
+exact-plan approval. The operation tests baseline and combinations in fresh
+owned worktrees with normal hooks/signing, not product branch rewrites.
+
+Do not use linear bisection assumptions or infer failure for untested supersets.
+Distinguish observed individual/interaction failures, baseline failures and
+inconclusive skipped, unbuildable, unavailable, dirty or flaky outcomes. Report
+exact tested closures, heads/trees, command output, assumptions and gaps; never
+claim a unique semantic culprit. Different candidates or commands need a new
+exact plan. This operation is serial; the standalone-validation parallelism
+preference does not apply. Unknown outcomes or failed hooks require inspection
+and explicit abort/replanning, not retries or conflict fixes. Preserve all output.
+
+Localization grants no validation/readiness receipt, freshness renewal or
+permission for setup, source fixes, new dependencies, publication or merge,
+including under auto/YOLO. If prerequisites are missing, report unavailable or
+unbuildable evidence instead of installing or silently replaying setup.
 
 ## 4. Publish and manage review
 

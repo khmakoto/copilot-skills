@@ -48,6 +48,10 @@ and its references for:
   requires serial execution. Auto does not establish safety or authorize extra
   checks, setup, pooling or cleanup.
   Retargeting still requires the user to choose the intended target.
+- Exact `localize` plans for an explicitly requested regression investigation:
+  review the fixed dependency-closed candidates, explicit baseline, diagnostic
+  executable/argv and trial/deadline bounds. No adaptive scope expansion, setup,
+  fixes, graph receipts or publication. Follow the [localization contract](localization.md).
 - Locally rendered DAG images, uploads through the selected provider's verified
   attachment workflow with repository-appropriate access, and exact managed
   description updates preserving human content.

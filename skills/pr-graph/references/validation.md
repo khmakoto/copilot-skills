@@ -1,5 +1,9 @@
 # Standalone graph validation
 
+To investigate failures across hypothetical dependency-closed combinations,
+use the separately approved [regression localization](localization.md) workflow.
+Ordinary validation and prior-failure reruns do not search combinations.
+
 Optional `--execution-limits <json>` pins `validationMs` in the exact plan for
 both standalone and reconstruction validation. Omitted limits remain unlimited;
 apply/continue cannot override them. Timeout retains output and pending command

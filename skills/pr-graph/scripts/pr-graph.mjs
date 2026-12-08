@@ -41,10 +41,11 @@ Prepare a concrete execution/mutation plan:
            publish, sync, retarget, ready, merge, describe, backup,
            fetch-backup, restore, resolve, reconcile, abort, cleanup, unlock,
            record-landing, adopt, checkpoint, remove-retired, import-graph,
-           export-history, import-history, publication-policy, review-freeze, validate, extend-freshness
+           export-history, import-history, publication-policy, review-freeze, validate, localize, extend-freshness
   extend-freshness --operation <digest> --extend-by 1h
                              Separate exact approval; add to this interrupted operation's expiry only
   validate --select <selector>  Rerun configured checks at pinned heads; no reconstruction or publication
+  localize --spec <json>     Fixed baseline/candidate regression diagnostics; no graph receipts or publication
   --failed-checks <json>     Diagnostic-only rerun of named prior failures; no graph validation receipt
   --execution-limits <json>  Opt-in readMs/writeMs/validationMs; plan pins limits for apply/continue
   --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate
