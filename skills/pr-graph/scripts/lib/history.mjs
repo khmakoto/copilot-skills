@@ -23,7 +23,7 @@ function snapshot(graph, id) {
   };
 }
 
-function differences(before, after) {
+export function snapshotDifferences(before, after) {
   const changed = (a, b) => digest(a ?? null) !== digest(b ?? null);
   const freezes = (value) => value?.reviewFreezes?.records.filter((r) => r.node === value.node.id) ?? [];
   return {
@@ -174,7 +174,7 @@ function readHistory(ctx, graphId, nodeId, objects) {
         id: record.id, node: id, operation: record.operation, action: record.action,
         status: journal?.status ?? "unknown", persisted: Boolean(record.after && persisted.has(digest(record.after))),
         source: record.source, recordedAt: record.recordedAt,
-        before, after, changes: differences(before ? versions.get(before).snapshot : null, s),
+        before, after, changes: snapshotDifferences(before ? versions.get(before).snapshot : null, s),
         publication, validation, recoveries: journal?.recoveries ?? [], error: journal?.error ?? null,
       });
     }
@@ -215,7 +215,7 @@ export function interdiff(ctx, graphId, nodeId, from, to = "current", archive) {
   const next = resolve(to);
   const result = {
     graph: graphId, node: nodeId, from: old, to: next,
-    changes: differences(old.snapshot, next.snapshot),
+    changes: snapshotDifferences(old.snapshot, next.snapshot),
     ownChange: {
       baseChanged: old.snapshot.node.change.base !== next.snapshot.node.change.base,
       patchChanged: old.snapshot.node.change.patch !== next.snapshot.node.change.patch,
@@ -228,7 +228,7 @@ export function interdiff(ctx, graphId, nodeId, from, to = "current", archive) {
   return result;
 }
 
-function compareVersions(ctx, old, next) {
+export function compareVersions(ctx, old, next, commonBase = next.snapshot.node.base) {
   if ([old, next].some((v) => !v.snapshot.node.base || !v.snapshot.node.head ||
     v.missingCommits.some((sha) => [v.snapshot.node.base, v.snapshot.node.head].includes(sha)))) {
     return { status: "unavailable", scope: "realized-own-change",
@@ -241,7 +241,7 @@ function compareVersions(ctx, old, next) {
         requireValue(r.status === 0, r.stderr.trim() || `git ${args[0]} failed.`);
         return r.stdout.trim();
       };
-      const base = next.snapshot.node.base;
+      const base = commonBase;
       const trees = [];
       for (const version of [old, next]) {
         checked(["read-tree", base]);
@@ -314,7 +314,7 @@ export function operationDiff(ctx, graphId, operation) {
         const before = snapshot(record.before, id);
         const after = snapshot(record.after, id);
         const known = beforeKnown && afterKnown;
-        const changes = known ? differences(before, after) : null;
+        const changes = known ? snapshotDifferences(before, after) : null;
         const fields = known ? [...new Set([...Object.keys(before?.node ?? {}), ...Object.keys(after?.node ?? {})])]
           .filter((key) => digest(before?.node[key] ?? null) !== digest(after?.node[key] ?? null)).sort() : null;
         const version = (graph, value) => ({

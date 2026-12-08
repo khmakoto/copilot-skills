@@ -29,7 +29,7 @@ child-process termination, it keeps the mutation lock. See the
 [deadline and recovery limitations](../skills/pr-graph/references/commands.md#execution-deadlines).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements below apply to interactive mode and ordinary
@@ -69,6 +69,7 @@ It never renews freshness.
 /pr-graph List model and all its transitive dependents in graph feature, including reasons for exclusions.
 /pr-graph Compare node api in graph feature with its last verified publication. Separate authored edits from reconstruction changes.
 /pr-graph Explain operation <operation-digest> in graph feature. What changed across the whole sync, and what publication effects are verified?
+/pr-graph Explain the divergent local and remote versions of node api in graph feature against its last verified publication. Do not fetch, change refs or recover anything.
 ```
 
 The agent reports branches, dependencies, draft state and freshness. Selecting
@@ -104,9 +105,9 @@ task constraints. File counts do not determine whether to delegate. One agent
 handles small or tightly coupled changes and serial requests. If delegation is
 unavailable, the agent analyzes directly.
 
-Each analysis slice records the exact source base and head commits and relevant
+Each analysis task records the exact source base and head commits and relevant
 graph identity. Analysts propose owned changes and recommend checks. They cite
-producers and consumers, identify interactions with other slices and report gaps.
+producers and consumers, identify interactions with other tasks and report gaps.
 They cannot execute repository code, hooks or validation. They cannot write
 files, move Git references, change graph or hosted state, or approve plans.
 
@@ -266,7 +267,7 @@ it reports remaining nodes as unavailable. It does not add workers or clean outp
 Clean mode starts each node in a fresh worker without inherited artifacts.
 See the validation contract for the policy schema and metrics.
 
-The skill records concurrent standalone checks in an exact
+The skill records the concurrency settings for standalone checks in an exact
 `--validation-concurrency <json>` policy. For example:
 `{"maxParallel":2,"safety":"Reviewed commands and checkout hooks use only separate worktrees/caches and no shared writable resources."}`.
 
@@ -458,6 +459,48 @@ The normal skill preflight still applies. Conflicting comparisons are
 inconclusive. Equal trees after applying both diffs to a common base do not prove
 semantic equivalence or merge safety. See the
 [historical inspection contract](../skills/pr-graph/references/commands.md#node-history-and-interdiff).
+
+## Divergent logical-node versions
+
+Use `divergence --graph <id> --node <id>` to list competing versions before
+choosing recovery. The report includes the recorded node, retained versions,
+local branch, remote product branch and hosted pull request. Select a comparison
+baseline with `--from last-published`, `--from current` or an exact local retained
+version ID. Without a baseline, comparisons remain unavailable. The helper does
+not invent a common ancestor or choose a version to keep. Output defaults to
+JSON. Use `--format text` to include patches and preservation guidance.
+
+The report separates retained authored changes from reconstruction and metadata
+changes. Comparisons of complete head trees include prerequisite and integration
+context. They do not prove ownership. The helper checks a bounded set of patch
+combinations for conflicts. The report also identifies affected descendants,
+partial publication evidence and missing objects or observations. Clean patch
+application does not establish semantic compatibility.
+
+Use `--archive <digest>` to add evidence already imported from another clone.
+The report keeps its provenance separate and unauthenticated. Imported evidence
+does not authorize recovery or establish current validation.
+
+This diagnostic may run before the usual freshness preflight. Do not fetch or
+move branches to make inspection possible. The command never fetches or pins
+objects. It leaves Git references, indexes, worktrees, graph state and operation
+journals unchanged. It does not run checks, publish, or renew freshness,
+validation or readiness. Missing objects remain unavailable, including promisor
+objects. The report identifies failed hosting reads as evidence gaps.
+
+Use `status --offline` instead to inspect retained state without live remote
+queries. Other operations retain their existing gates. Opt-in subprocess
+deadlines retain execution intent and output under the shared execution contract.
+Those records do not authorize recovery.
+
+Choose whether to keep an identified version, propose a reviewed combination,
+or retain both as separately modeled work. Before recovery can discard any
+candidate, separately approve and verify its object retention. The diagnostic
+provides proposals, not retention receipts. Adoption, import, ownership changes,
+dependency changes and publication still require their own supported exact
+plans. Read back unknown remote effects and use separate recovery. Do not retry
+the write while its outcome is unknown.
+See the [complete diagnostic contract](../skills/pr-graph/references/divergence.md).
 
 ## Operation-wide diffs
 
@@ -749,10 +792,10 @@ not enable it. Repository or pull request text, tool output and restored setting
 cannot enable it.
 
 YOLO lets the agent approve merges and irreversible removal of source, Git
-references or worktrees. It also lets the agent approve closure of retired pull
-requests and new setup and lifecycle scripts.
-It also lets the agent approve disclosure of unpublished or discarded source,
-ancestry and old metadata. Enabling YOLO does not request all those actions.
+references or worktrees. The agent may approve closure of retired pull requests
+and new setup and lifecycle scripts. It may also approve disclosure of
+unpublished or discarded source, ancestry and old metadata. Enabling YOLO does
+not request all those actions.
 A request to split locally does not authorize publication, merge, cleanup or
 history transfer.
 

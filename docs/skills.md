@@ -139,9 +139,9 @@ The skill splits existing branches and manages changes as a multi-parent
 dependency graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
 
 For large changes, the agent may assign independent questions to bounded
-read-only analysis slices when its permissions allow. Small or tightly coupled
-changes stay on one agent. Each slice records exact source commits and graph
-identities. One coordinator resolves ownership and dependencies across slices
+read-only analysis tasks when its permissions allow. One agent handles small or
+tightly coupled changes. Each task records exact source commits and graph
+identities. One coordinator resolves ownership and dependencies across tasks
 before preparing a helper plan. Analysts cannot execute repository code or
 checks, change files or other state, or approve plans. The workflow requires no
 particular runtime or model. The evaluation does not establish a speedup. See
@@ -165,6 +165,19 @@ It distinguishes verified publication from planned effects, interrupted
 candidate states and attempted remote writes. It reports missing evidence.
 It does not infer success. Reading the report does not authorize undo or renew
 freshness. The report does not prove that a merge is safe.
+
+The read-only `divergence` command compares competing versions of one logical
+node before recovery. It includes retained, local, remote and hosted versions.
+Select a local retained baseline for comparisons. You can also select one
+imported archive. The report separates context changes from owned changes.
+It identifies provenance, conflicts, affected descendants and missing evidence.
+It does not choose a version to keep.
+
+The command may inspect drift before the freshness preflight. It never fetches
+or pins objects, and it does not renew validation or freshness. Retaining
+candidate objects and recovering the node each require separate authorization.
+See
+[divergent versions](pr-graph.md#divergent-logical-node-versions).
 
 The helper stores immutable payloads by digest. Local journals and snapshots
 share these payloads. The helper reads legacy inline state. Older helpers cannot
@@ -284,7 +297,7 @@ with this task and invocation and does not apply to other skills. Ordinary
 [examples](pr-graph.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations require

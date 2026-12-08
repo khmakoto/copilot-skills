@@ -2,7 +2,7 @@
 name: pr-graph
 description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks without reconstruction, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -265,6 +265,15 @@ not fetch or move refs before this report. It neither verifies current facts nor
 authorizes recovery; online `status`, `view`, `check`, `doctor`, planning, apply
 and continue keep their normal gates.
 
+`divergence --graph <id> --node <id>` is a narrow read-only drift-diagnostic
+exception: do not fetch or update branches to satisfy preflight before running
+it. It reads retained candidates and exact local/remote/PR identities, comparing
+only locally available objects. Use an explicit `--from` retained baseline for
+comparisons, and explicitly select any already imported `--archive`. Read the
+[divergence contract](references/divergence.md). Missing observations or objects
+remain gaps; no winner, owned delta for raw heads, fresh validation, recovery
+authority or retention is inferred. All subsequent operations retain their gates.
+
 Narrow offline exception: evidence-only `export-history`, `import-history`,
 `history-archives`, and `history`/`interdiff` with an explicit imported `--archive`
 do not require live freshness/provider checks. Read
@@ -488,6 +497,16 @@ candidate. Report missing snapshots and objects rather than inferring success
 or silently comparing against today's graph. This command does not undo,
 reconcile, compensate, fetch, repair, publish, run checks or renew freshness.
 Normal preflight and all recovery/side-effect approvals remain unchanged.
+
+When drift blocks work, use [divergence diagnostics](references/divergence.md)
+before choosing recovery. Show exact candidate identities, provenance, retained
+authored versus reconstruction/metadata movement, unavailable comparisons,
+bounded patch-combination conflicts, affected descendants and verified versus
+attempted publication. Never select a winner by timestamps, ancestry or matching
+logical IDs. Present keep-an-identified-version, reviewed-combination and
+retain-both choices. Separately approve and verify candidate preservation before
+any recovery could discard objects. Diagnostics never silently fetch/pin,
+adopt, force-push, import, edit identities/edges or reconcile unknown outcomes.
 
 To transfer history across clones, read
 [portable history archives](references/history-archives.md). Prepare

@@ -10,6 +10,7 @@ import { createPlan, applyPlan, inspect, previewSelection } from "./lib/operatio
 import { ProgressReporter, setProgressSink, step } from "./lib/progress.mjs";
 import { history, interdiff, operationDiff, renderHistory, renderInterdiff, renderOperationDiff } from "./lib/history.mjs";
 import { historyArchives } from "./lib/history-archive.mjs";
+import { divergence, renderDivergence } from "./lib/divergence.mjs";
 import { inspectAbsorb } from "./lib/absorb.mjs";
 import { inspectDependencies } from "./lib/dependencies.mjs";
 import { preflight } from "./lib/preflight.mjs";
@@ -27,6 +28,8 @@ Read-only:
   select --graph <id> --select <selector>
   history --graph <id> --node <id> [--format json|text]
   operation-diff --graph <id> --operation <digest> [--format json|text]
+  divergence --graph <id> --node <id> [--from <local-version|current|last-published|last-validated>]
+             [--archive <imported-archive-digest>] [--format json|text]  Diagnose drift; no fetch/pins
   history-archives --graph <id>
   history|interdiff ... --archive <imported-archive-digest>  Explicit imported evidence only
   interdiff --graph <id> --node <id> --from <version|last-published|last-validated|current>
@@ -166,13 +169,15 @@ function execute(flags, command, action) {
     "Use --failed-checks only with plan validate.");
   const historical = ["history", "interdiff"].includes(command);
   const operationReport = command === "operation-diff";
-  requireValue(flags.archive === undefined || historical ||
+  const divergenceReport = command === "divergence";
+  requireValue(flags.archive === undefined || historical || divergenceReport ||
     (command === "plan" && ["export-history", "import-history"].includes(action)),
-  "Use --archive only with history/interdiff or plan export-history/import-history.");
-  requireValue(flags.format === undefined || ((historical || operationReport) && ["json", "text"].includes(flags.format)),
-    "Use --format json|text only with history, interdiff, or operation-diff.");
-  requireValue((flags.from === undefined && flags.to === undefined) || command === "interdiff",
-    "Use --from/--to only with interdiff.");
+  "Use --archive only with history/interdiff/divergence or plan export-history/import-history.");
+  requireValue(flags.format === undefined || ((historical || operationReport || divergenceReport) && ["json", "text"].includes(flags.format)),
+    "Use --format json|text only with history, interdiff, operation-diff, or divergence.");
+  requireValue(flags.from === undefined || command === "interdiff" || divergenceReport,
+    "Use --from only with interdiff or divergence.");
+  requireValue(flags.to === undefined || command === "interdiff", "Use --to only with interdiff.");
   requireValue(flags["source-repo"] === undefined || (command === "plan" && action === "import-graph"),
     "Use --source-repo only when planning import-graph.");
   requireValue(flags.nodes === undefined || (command === "plan" && action === "publish"),
@@ -188,7 +193,13 @@ function execute(flags, command, action) {
   const ctx = step("Locating repository", () => git.context(flags.repo ?? process.cwd()));
   setExecutionContext(ctx);
   let result;
-  if (operationReport) {
+  if (divergenceReport) {
+    requireValue(flags.graph && flags.node && action === undefined && Object.keys(flags).every((key) =>
+      ["repo", "graph", "node", "from", "archive", "format", "quiet", "execution-limits"].includes(key)),
+    "Divergence requires --graph and --node; accepts only --repo, --from, --archive, --format, --execution-limits and --quiet.");
+    result = divergence(ctx, flags.graph, flags.node, { from: flags.from, archive: flags.archive });
+    if (flags.format === "text") return process.stdout.write(`${renderDivergence(result)}\n`);
+  } else if (operationReport) {
     requireValue(flags.graph && flags.operation && flags.node === undefined,
       "Operation diff requires --graph and --operation, not --node.");
     result = operationDiff(ctx, flags.graph, flags.operation);

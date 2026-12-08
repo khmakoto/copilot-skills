@@ -158,6 +158,10 @@ graph associations and completeness. Pass one exact digest with `--archive`
 to `history` or `interdiff`; imported and local timelines are never implicitly
 merged. Repeated exports from an origin remain separately selectable.
 Imported events/versions are marked as imported with provenance.
+For comparison with local/remote competing node versions, explicitly add this
+archive to [divergence diagnostics](divergence.md) with `--archive <digest>`.
+That report keeps archive-scoped identities and unauthenticated provenance;
+it does not merge timelines, choose a winner or transfer recovery authority.
 `baselineOrigins` identifies the archive and origin for imported
 `last-published`/`last-validated` selectors.
 

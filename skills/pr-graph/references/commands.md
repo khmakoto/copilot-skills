@@ -27,6 +27,8 @@ Read the relevant action reference before preparing a plan:
   unchanged-input checks; no helper installer or new setup authorization.
 - [Portable history archives](history-archives.md): separately approved offline
   evidence export/import, provenance, completeness and retention.
+- [Divergent versions](divergence.md): read-only candidate comparison before
+  recovery, explicit retained baselines, provenance and preservation proposals.
 - [Retained state storage](state-storage.md): shared immutable payloads, durable
   record publication, corruption diagnostics and legacy-helper compatibility.
 - [Publication exclusions](publication-exclusions.md): persistent local-only
@@ -60,7 +62,7 @@ node "<helper>" plan review-freeze --repo "<repo>" --graph feature --spec "<free
 Commands emit JSON except `help` and `view`. Failures emit a JSON error to stderr
 and exit nonzero. Errors include the retained operation ID when applicable.
 `doctor` is read-only; it does not repair state implicitly.
-`history`, `interdiff`, and `operation-diff` also accept `--format text`;
+`history`, `interdiff`, `operation-diff`, and `divergence` also accept `--format text`;
 their default is JSON.
 
 ## Execution deadlines
@@ -301,6 +303,23 @@ recovery. Do not combine `--select` with `--nodes`, `--node`, or `--spec`.
 This is a fixed vocabulary, not an expression language: no unions, shell
 evaluation, stored executable expressions, or implicit batch merge.
 See [selective publication](lifecycle-commands.md) for effects and approval.
+
+### Divergent logical-node versions
+
+Use `divergence --graph <id> --node <id> [--from <local-version|current|last-published|last-validated>]`
+to inventory retained, local, remote and hosted candidates before recovery.
+Optionally add one already imported `--archive <digest>`; provenance remains
+separate. Without `--from`, comparisons remain unavailable rather than inventing
+a common baseline. Text and JSON report complete-head-tree comparisons,
+retained own-change versus reconstruction/metadata movement, bounded patch
+combination conflicts, affected descendants, partial publication evidence and
+explicit gaps. Live heads do not acquire invented ownership or validation.
+
+This narrowly scoped drift diagnostic may run before the normal freshness
+preflight without fetching or changing refs first. It never renews freshness,
+pins objects or changes state. All retention and recovery choices require
+separate authorization; no winner is inferred. Read the
+[complete diagnostic and preservation contract](divergence.md).
 
 ### Node history and interdiff
 
