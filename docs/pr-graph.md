@@ -29,7 +29,7 @@ child-process termination, it keeps the mutation lock. See the
 [deadline and recovery limitations](../skills/pr-graph/references/commands.md#execution-deadlines).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements below apply to interactive mode and ordinary
@@ -94,6 +94,52 @@ For `absorb`, select and pin the committed changes to allocate. Every change
 needs an active, unlanded owner. Absorb preserves node identities and
 dependencies. It does not stage dirty work, create new nodes or publish the
 result.
+
+### Propose content transformations
+
+```text
+/pr-graph Propose the configured formatter's edits to src/model.js across model and consumer in graph feature. Preview the aggregate changes; do not allocate or publish yet.
+```
+
+Prepare `plan transform --graph feature --spec <json>` and approve its exact plan.
+The specification names the active nodes, regular file paths, absolute executable,
+argument array, tool version and complete tool inputs. The helper runs one tool
+command at a time in new worktrees that it owns. It also transforms the combined
+graph snapshot in a separate worktree.
+
+The helper retains patches, proposal commits and private Git references. Proposal
+commits use normal hooks and signing. The operation leaves source files, graph
+branches, validation, readiness and pull requests unchanged. Planning alone does
+not run the tool.
+
+Output reuse is off by default. To enable it, verify and declare that the tool is
+deterministic and that its output depends only on the complete listed inputs,
+not the worktree's location. The helper compares file bytes and mode, relative
+path, exact tool and arguments, declared context, external tool files, environment
+and configuration. It reuses outputs only within the current operation.
+Identical Git blobs alone are insufficient. Unknown or nondeterministic inputs
+require independent runs. Worktrees are not sandboxes. Review tool and hook
+effects outside the worktree before approval.
+
+Review each node's preview alongside the aggregate inventory. A descendant's
+preview can contain edits owned by its prerequisites. Do not treat the whole
+preview as that descendant's owned change. The helper leaves allocations
+unassigned.
+
+Apply edits through a fresh, separately approved absorb plan. Supply semantic
+ownership evidence for every change. The helper verifies each owner's complete
+tree and the combined tree. Review freezes, hooks and validation still apply.
+New dependencies and ambiguous or indivisible edits require explicit decisions
+or separate restructuring. Validation and publication require their own approval.
+A failed check never authorizes fixes or installations. In ordinary auto mode,
+the user must approve proposal execution. In YOLO mode, the agent may approve it
+only within the task's established limits.
+
+The helper stops after unexpected writes, failed tools, failed hooks, signing
+failures or interruption. It retains output for inspection. Approve an abort
+before preparing a new plan. Do not retry commands or continue without recovery.
+Cleanup requires separate approval of its exact plan. See the
+[specification, reuse and recovery contract](../skills/pr-graph/references/transformations.md).
 
 ### Optional read-only DAG design analysis
 

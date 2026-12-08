@@ -171,6 +171,12 @@ renew an old observation or bypass the helper's execution-time freshness gate.
 
 ## Human gates and recovery
 
+`transform` proposal execution requires concrete human approval under the
+[transformation contract](transformations.md), including exact tool effects and
+any verified reuse declaration. A validation failure does not authorize a fixer.
+Applying a proposal uses a separate `absorb` plan and its existing conditional
+auto allowance only when allocation was requested and ownership is unambiguous.
+
 **Always ask for concrete approval** before merging, source removal (`remove`),
 branch/worktree deletion or cleanup, closing retired PRs, publication-policy
 changes (especially exclusion release/relaxation), explicit review freeze/unfreeze

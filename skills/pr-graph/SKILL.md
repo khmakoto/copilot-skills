@@ -1,8 +1,8 @@
 ---
 name: pr-graph
-description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
+description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, propose approved content transformations, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, propose transformations across graph nodes, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -711,6 +711,35 @@ approval. A validation-only request is not a request to make failing checks pass
 Preserve all diagnostic output; abort and clean-worktree cleanup have their own
 exact plans and normal approval gates. Never retry a command with an uncertain
 outcome. Repository commands are not sandboxed; review their effects before approval.
+
+## Content-transformation proposals
+
+For an explicitly requested formatter/fixer proposal across nodes, follow the
+[transformation contract](references/transformations.md). Save a separate
+`plan transform --graph <id> --spec <json>` pinning selected active nodes, file
+paths, tool/version/executable/argv and complete tool/configuration/environment
+inputs. Obtain human approval in interactive and ordinary auto modes; YOLO may
+approve only within the established task. Failed validation is not a request to
+run a fixer or install tools.
+
+Omit output reuse unless deterministic, relocation-independent file-local
+behavior and the complete relevant input closure are verified. Explicit reuse
+compares raw content/mode, path, command, tool/configuration/environment inputs
+within this operation only. Unknown or nondeterministic inputs disable it.
+Run only in owned worktrees, serially; worktrees are not sandboxes. Preserve
+normal hooks/signing and all output. Unexpected writes, failures or interruption
+require inspection and separate abort/replanning, never blind retries.
+
+Review per-node contextual previews and the independently transformed aggregate.
+Do not mistake prerequisite edits in a descendant preview for its own delta.
+Use the unassigned aggregate inventory to prepare a fresh, separately approved
+`plan absorb` with every owner's semantic evidence, rationale and replacement
+own change. Ambiguity, new edges and indivisible units require explicit decisions
+or separate restructuring. Preserve per-owner and combined full-tree proofs,
+freezes, append-only restrictions, hooks, validation and leases. Proposals grant
+no source mutation, validation/readiness receipt, freshness renewal, setup,
+publication or cleanup authority. Applying allocations and publishing remain
+separate gates.
 
 ## Regression localization
 
