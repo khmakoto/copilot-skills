@@ -29,7 +29,7 @@ child-process termination, it keeps the mutation lock. See the
 [deadline and recovery limitations](../skills/pr-graph/references/commands.md#execution-deadlines).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements below apply to interactive mode and ordinary
@@ -271,7 +271,7 @@ The skill records the concurrency settings for standalone checks in an exact
 `--validation-concurrency <json>` policy. For example:
 `{"maxParallel":2,"safety":"Reviewed commands and checkout hooks use only separate worktrees/caches and no shared writable resources."}`.
 
-The plan pins a limit of one to four concurrent checks. The usual limit is two,
+The plan sets a limit of one to four concurrent checks. The usual limit is two,
 subject to the number of nodes with checks and the resource budgets. The plan
 also records the task's reviewed concurrency assumptions. Normal exact-plan
 approval applies. Worktree isolation or independent nodes alone do not prove
@@ -329,6 +329,43 @@ separate operation-only freshness extension under the applicable authorization
 mode.
 Neither flag installs dependencies or renews the integration timestamp.
 See the [checkpoint contract](../skills/pr-graph/references/validation.md#explicit-operation-only-extension-and-prerequisite-checkpoints).
+
+## Localize regressions across combinations
+
+When a combined feature fails a check, investigate which node combinations fail:
+
+```text
+/pr-graph Localize this failing check across model, api and their combination in graph feature. Test the integration baseline too; do not fix, install or publish anything.
+```
+
+The agent prepares `plan localize --graph feature --spec <diagnostics.json>`.
+The plan records the integration commit hash, one executable with its argument
+array, the candidate combinations and the trial limit. Each candidate must
+include every active prerequisite of its nodes. Review these details before
+approving the exact digest.
+
+The helper tests the baseline without active node changes, then each candidate.
+It runs trials serially in new worktrees that it owns. It applies the exact
+node patches with normal hooks and signing, without changing product branches.
+You can choose one to three repetitions to check for differing outcomes.
+The limit is 32 trials, including baseline trials. Optional execution deadlines
+limit command duration. The trial count does not limit duration.
+
+The report distinguishes individual failures, observed interactions and baseline
+failures. It marks skipped, unbuildable, unavailable, dirty and flaky outcomes as
+inconclusive. It records exact node sets, commit hashes, trees and command output.
+It also reports a failing subset with a passing tested superset. The helper does
+not assume that adding nodes preserves failure. It does not infer results for
+untested combinations or identify a unique cause. A failing or inconclusive
+baseline prevents attributing failures to nodes. New candidates or commands
+need a new approved plan. The helper does not choose new tests during execution.
+
+Localization records diagnostic evidence only. It grants no validation or
+readiness receipt. It does not authorize setup, dependency installation, fixes,
+publication or merge. The helper stops after uncertain execution or failed hooks.
+Inspect the evidence and approve an abort before replanning. The helper retains
+worktrees and output. Cleanup requires separate approval.
+See the [spec, exit conventions and recovery contract](../skills/pr-graph/references/localization.md).
 
 ## Simplify dependencies and review sequencing
 
@@ -489,8 +526,9 @@ validation or readiness. Missing objects remain unavailable, including promisor
 objects. The report identifies failed hosting reads as evidence gaps.
 
 Use `status --offline` instead to inspect retained state without live remote
-queries. Other operations retain their existing gates. Opt-in subprocess
-deadlines retain execution intent and output under the shared execution contract.
+queries. Other operations retain their existing approval and safety requirements.
+Opt-in subprocess deadlines retain execution intent and output under the shared
+execution contract.
 Those records do not authorize recovery.
 
 Choose whether to keep an identified version, propose a reviewed combination,
@@ -839,8 +877,9 @@ not approve actions in other skills or override tool or environment permissions.
 The agent stops if goals are missing, ownership is ambiguous or remote effects
 remain unresolved. Unsafe worktrees or locks, stale freshness, and failed
 validation or hooks also stop the affected operation. Provider policies block
-it when their results are unknown, pending or failed. The agent may diagnose
-and approve a supported fix within the task's scope when evidence supports it.
+it when their results are unknown, pending or failed. The agent may diagnose the
+failure and approve a supported fix within the task's scope when the evidence
+justifies it.
 It then reruns checks. It never retries writes whose outcomes are unknown.
 It never bypasses policies. The helper reports progress and verified completion
 as it does in auto mode.

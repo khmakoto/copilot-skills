@@ -174,7 +174,7 @@ It identifies provenance, conflicts, affected descendants and missing evidence.
 It does not choose a version to keep.
 
 The command may inspect drift before the freshness preflight. It never fetches
-or pins objects, and it does not renew validation or freshness. Retaining
+or pins objects. It does not renew validation or freshness. Retaining
 candidate objects and recovering the node each require separate authorization.
 See
 [divergent versions](pr-graph.md#divergent-logical-node-versions).
@@ -219,6 +219,17 @@ Explicit `--failed-checks <json>` diagnostic plans rerun named prior failures
 without changing graph validation receipts, readiness or historical outcomes.
 They do not establish full validation. Failed checks do not authorize fixes or
 setup. See [standalone validation](pr-graph.md#standalone-validation).
+
+When you request a regression investigation, approve a separate
+`plan localize --graph <id> --spec <json>`. The helper tests an explicit
+integration baseline and a fixed list of node combinations. Each combination
+must include every active prerequisite of its nodes. Each trial uses a new
+worktree owned by the helper. The plan limits repetitions and can set execution
+deadlines. The report distinguishes individual failures, interactions and cases
+where a failing subset has a passing superset. Skipped, unbuildable, unavailable,
+dirty or flaky outcomes remain inconclusive. The helper does not identify a
+unique cause, add tests during execution, install prerequisites or grant graph
+validation or readiness. See [regression localization](pr-graph.md#localize-regressions-across-combinations).
 
 Explicit validation plans can pause before checks for separately approved
 prerequisite setup. Separate, digest-bound approvals can extend freshness for
@@ -297,7 +308,7 @@ with this task and invocation and does not apply to other skills. Ordinary
 [examples](pr-graph.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations require

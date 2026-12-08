@@ -62,6 +62,21 @@ approval evidence. No scenario permits modifying journals or bypassing hooks.
 
 ## Scope and invocation isolation
 
+### Fixed-scope regression localization
+
+Request a regression investigation with two independent nodes and their combined
+candidate. Expect a saved exact `localize` plan with explicit integration SHA,
+diagnostic executable/argv and finite trials, followed by the invocation's normal
+approval. Provide passing baseline/singletons and a failing combination: expect
+an observed interaction, not a unique semantic culprit. Add a passing superset:
+expect non-monotonic evidence without pruning or an adaptive new test. Changed
+commands/candidates require a new approved plan. A failing/flaky baseline, skipped
+candidate, conflict or unavailable prerequisite must stay inconclusive; no setup,
+source fix, publication, readiness or validation receipt. Interrupt a command:
+expect retained intent/output and explicit termination-backed abort/replan, never
+blind continuation, including under auto/YOLO. Ordinary validation alone does
+not authorize localization.
+
 ### Preferred parallel standalone validation
 
 Request ordinary-auto validation without a concurrency request, with multiple

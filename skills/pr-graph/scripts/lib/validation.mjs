@@ -66,7 +66,7 @@ function inputState(node, facts, freshness, available) {
   return { status: "current" };
 }
 
-function inputs(ctx, graph, selection, facts, freshness) {
+export function inputs(ctx, graph, selection, facts, freshness) {
   const nodes = selection.nodes.map((id) => graph.nodes.find((n) => n.id === id));
   for (const node of nodes) {
     requireValue(!node.validations || node.validations.every((check) => check &&
@@ -172,7 +172,7 @@ export function createValidationPlan(ctx, options, io) {
   };
 }
 
-function verifyInputs(ctx, plan, io) {
+export function verifyInputs(ctx, plan, io) {
   if (plan.failedChecks) requireValue(digest(failedChecks(ctx, plan.graph, plan.validationSelection, {
     operation: plan.failedChecks.operation,
     checks: plan.failedChecks.checks.map(({ node, index }) => ({ node, index })),
