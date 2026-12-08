@@ -34,6 +34,15 @@ effect. Windows tree ownership that cannot be verified remains blocked.
 
 ## Backup and recovery actions
 
+Before choosing between divergent recorded, local, hosted or other-clone node
+versions, use the read-only [divergence diagnostic](divergence.md). It can explain
+drift without first fetching or moving branches to satisfy normal preflight.
+Select an explicit local retained baseline for comparisons. Preserve all
+competing candidate objects with separate exact authorization before any
+recovery could discard them. The diagnostic only proposes retention and choices;
+it does not adopt a winner, reconcile unknown writes, authorize transfer or
+change the recovery/approval contracts below.
+
 Portable node history is a separate, evidence-only transfer:
 `plan export-history|import-history --graph <id> --archive <file>`.
 Read the [archive contract](history-archives.md) and approve each exact payload

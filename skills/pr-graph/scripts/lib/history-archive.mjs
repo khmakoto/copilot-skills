@@ -28,7 +28,7 @@ function archiveFile(ctx, graph, id) {
   return path.join(ctx.dir, "history-archives", graph, `${id}.json`);
 }
 
-function portableSnapshot(value) {
+export function portableSnapshot(value) {
   const n = value.node;
   return {
     node: {
