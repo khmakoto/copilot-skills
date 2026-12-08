@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { resolveEffect } from "./resolve-effect.mjs";
+import { rejectedSource } from "./rejected-source.mjs";
 import {
   VERSION, digest, requireValue, validateGraph, topological, prerequisites,
   eligible, footer, updateFooter, helperBranch, integrationFreshness, MAIN_FRESHNESS_MS, selectNodes,
@@ -65,9 +67,11 @@ function snapshotFreshness(ctx, graph, target, node, forward = (before, after) =
     extension.integration.sha === freshness.snapshot && extension.integration.verifiedAt === freshness.verifiedAt) {
     freshness.effectiveExpiresAt = extension.effectiveExpiresAt;
     freshness.freshnessExtension = extension;
+    if (extension.noExpiration === true) freshness.noExpiration = true;
   }
   if (freshness.status !== "stale" || freshness.target !== graph.target || !freshness.thresholdMs ||
-    freshness.ageMs === null || observedAt >= (freshness.effectiveExpiresAt ?? freshness.expiresAt)) return freshness;
+    freshness.ageMs === null || (!freshness.noExpiration &&
+      observedAt >= (freshness.effectiveExpiresAt ?? freshness.expiresAt))) return freshness;
   return { ...freshness, status: forward(freshness.snapshot, target) ? "grace" : "stale" };
 }
 
@@ -89,7 +93,7 @@ function permitsForwardTarget(ctx, plan) {
   const extension = ctx.operationFreshness?.operation === plan.approval ? ctx.operationFreshness : null;
   return plan.action !== "merge" && plan.graph.integration?.sha === plan.target &&
     freshness.thresholdMs && freshness.ageMs !== null &&
-    now(ctx) < (extension?.effectiveExpiresAt ?? freshness.expiresAt);
+    (extension?.noExpiration === true || now(ctx) < (extension?.effectiveExpiresAt ?? freshness.expiresAt));
 }
 
 function verifyFreshnessInputs(ctx, journal, previousFacts) {
@@ -401,6 +405,9 @@ function verifyReconstructionReceipt(cwd, key, receipt) {
     (receipt.recipe.execution === null || /^[0-9a-f]{64}$/.test(receipt.recipe.execution)) &&
     typeof receipt.recipe.message === "string" && typeof receipt.message === "string",
   "Invalid reconstruction receipt; preserve it and inspect before reuse.");
+  requireValue(receipt.recipe.treeSync === undefined ||
+    (sha.test(receipt.recipe.treeSync) && receipt.recipe.treeSync === receipt.tree),
+  "Tree synchronization receipt differs from its approved tree.");
   requireValue(git.commitId(cwd, receipt.head) === receipt.head &&
     git.tree(cwd, receipt.head) === receipt.tree &&
     git.out(cwd, ["show", "-s", "--format=%P", receipt.head]) === receipt.recipe.before &&
@@ -908,7 +915,9 @@ function preparePlan(ctx, action, options = {}) {
         ? [`Permit forward-only movement of ${graph.target} until ${new Date(graph.integration.verifiedAt + MAIN_FRESHNESS_MS).toISOString()}; retain the approved authored snapshot and local target ref. Merge never uses this grace.`] : []),
       ...(options.commitTrailers ? [`Append these exact trailers to reconstruction commit messages, not PR titles:\n${options.commitTrailers.join("\n")}`] : []),
       ...(sourceRepairs ? [{ sourceRepairs },
-        "Reconstruct and retain the original combined tree, apply only the pinned source repairs through normal hooks, then verify the entire amended graph against that corrected tree. Preserve identities, edges and other owners; no hosted or backup writes.",
+        sourceRepairs.some((repair) => repair.earlyChange)
+          ? "Commit only the pinned disjoint early source repair through normal hooks before original composition. Retain the prepared commits and an original combined-tree proof excluding that exact preparation, then apply remaining repairs through hooks and verify the entire amended graph against the corrected tree. Preserve identities, edges and other owners; no hosted or backup writes."
+          : "Reconstruct and retain the original combined tree, apply only the pinned source repairs through normal hooks, then verify the entire amended graph against that corrected tree. Preserve identities, edges and other owners; no hosted or backup writes.",
       ] : []),
       ...(reuseWorktree ? [
         `Transfer ownership of clean detached worktree ${reuseWorktree.path} at ${reuseWorktree.head} from stopped operation ${reuseWorktree.operation}; retain its path and hook tooling without creating a new worktree.`,
@@ -985,10 +994,24 @@ function preparePlan(ctx, action, options = {}) {
 function planSourceRepairs(ctx, graph, repairs, localOnly) {
   requireValue(localOnly && Array.isArray(repairs) && repairs.length > 0,
     "Source repairs require local-only sync and a nonempty sourceRepairs array.");
+  const early = repairs.filter((repair) => repair?.earlyPaths !== undefined);
+  requireValue(early.length <= 1, "Only one universal-root owner may have early source repairs.");
+  const originalPaths = new Set(early.length ? git.withObjectView(ctx, (run) => graph.nodes
+    .filter((node) => !node.landing && !node.retired)
+    .flatMap((node) => [false, true].flatMap((reverse) => {
+      const result = run(["apply", "--numstat", "-z", ...(reverse ? ["--reverse"] : []), "-"],
+        node.change.patch);
+      requireValue(result.status === 0, `Cannot inspect original repair paths: ${result.stderr}`);
+      return result.stdout.split("\0").filter(Boolean).map((record) => {
+        const match = /^(?:\d+|-)\t(?:\d+|-)\t([\s\S]+)$/.exec(record);
+        requireValue(match, "Cannot inspect original repair path record.");
+        return match[1];
+      });
+    }))) : []);
   const owners = new Set();
   const prepared = repairs.map((repair) => {
     requireValue(repair && Object.keys(repair).every((key) =>
-      ["node", "reason", "base", "patch"].includes(key)) &&
+      ["node", "reason", "base", "patch", "earlyPaths"].includes(key)) &&
       typeof repair.reason === "string" && repair.reason.trim() &&
       typeof repair.patch === "string" && repair.patch.trim(),
     "Source repairs require an owner, exact recorded head base, nonempty patch and reason.");
@@ -1012,14 +1035,100 @@ function planSourceRepairs(ctx, graph, repairs, localOnly) {
       const result = run(args, input);
       requireValue(result.status === 0, `Cannot apply source repair for ${node.id}: ${result.stderr}`);
     }
+    let preparation;
+    if (repair.earlyPaths !== undefined) {
+      const paths = repair.earlyPaths;
+      requireValue(Array.isArray(paths) && paths.length > 0 &&
+        new Set(paths).size === paths.length && paths.every((file) =>
+          typeof file === "string" && file && !/[\\\x00-\x1f\x7f]/.test(file) &&
+          !file.startsWith("/") && !file.startsWith(":") &&
+          file.split("/").every((part) => part && part !== "." && part !== "..")),
+      "Early source repair paths must be unique, nonempty relative whole-file paths.");
+      requireValue(graph.nodes.filter((other) => !other.landing && !other.retired)
+        .every((other) => other.id === node.id ||
+          prerequisites(graph, other.id).some((dependency) => dependency.id === node.id)),
+      "Early source repairs require a universal active-root owner.");
+      requireValue(!prerequisites(graph, node.id).some((dependency) =>
+        !dependency.landing && !dependency.retired),
+      "Early source repairs require a universal active-root owner.");
+      const changed = run(["diff", "--cached", "--name-only", "--no-renames", "-z", node.head]);
+      requireValue(changed.status === 0, changed.stderr);
+      const changedPaths = new Set(changed.stdout.split("\0").filter(Boolean));
+      requireValue(paths.every((file) => changedPaths.has(file) && !originalPaths.has(file)),
+        "Early source repair paths must change whole files untouched by every original active owner.");
+      const flags = ["--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
+      const all = run(["write-tree"]);
+      requireValue(all.status === 0, all.stderr);
+      const selected = run(["diff", "--cached", ...flags, node.head, "--",
+        ...paths.map((file) => `:(literal)${file}`)]);
+      requireValue(selected.status === 0, selected.stderr);
+      for (const [args, input] of [
+        [["read-tree", node.head]],
+        [["apply", "--cached", "--whitespace=nowarn", "-"], selected.stdout],
+      ]) {
+        const result = run(args, input);
+        requireValue(result.status === 0, result.stderr);
+      }
+      const prepared = run(["write-tree"]);
+      requireValue(prepared.status === 0, prepared.stderr);
+      const remaining = run(["diff", ...flags, prepared.stdout.trim(), all.stdout.trim()]);
+      requireValue(remaining.status === 0, remaining.stderr);
+      preparation = { earlyPaths: [...paths],
+        earlyChange: normalizeChange(ctx.root, { base: repair.base, patch: selected.stdout }),
+        remainingChange: remaining.stdout.trim()
+          ? normalizeChange(ctx.root, { base: repair.base, patch: remaining.stdout }) : null };
+      const restored = run(["read-tree", all.stdout.trim()]);
+      requireValue(restored.status === 0, restored.stderr);
+    }
     const result = run(["diff", "--cached", "--binary", "--full-index", "--no-ext-diff",
       "--no-textconv", "--no-renames", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", node.base]);
     requireValue(result.status === 0, result.stderr);
     node.change = normalizeChange(ctx.root, { base: node.base, patch: result.stdout });
     node.validation = null;
     node.ready = false;
-    return { node: node.id, reason: repair.reason, change };
+    return { node: node.id, reason: repair.reason, change, ...preparation };
   }));
+}
+
+function prepareEarlySourceRepair(ctx, journal, cwd, previous, target, repair, apply) {
+  const checked = (run, args, input) => {
+    const result = run(args, input);
+    requireValue(result.status === 0, `Cannot verify early source-repair tree: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  const expected = git.withTemporaryIndex(cwd, (run) => {
+    checked(run, ["read-tree", target]);
+    checked(run, ["apply", "--cached", "--3way", "--whitespace=nowarn", "-"], repair.earlyChange.patch);
+    return checked(run, ["write-tree"]);
+  });
+  if (!journal.preparedBaseline) {
+    git.checkoutClean(cwd, target);
+    const prepared = apply(cwd, repair.earlyChange, `Prepare early source repair for ${repair.node}: ${repair.reason}`);
+    requireValue(git.tree(cwd, prepared) === expected,
+      "Early source-repair hooks changed the approved preparation tree; replan the exact repair.");
+    journal.preparedBaseline = prepared;
+    git.pin(ctx.root, journal.id, "preparedBaseline", prepared);
+    saveJournal(ctx, journal);
+  }
+  requireValue(git.tree(cwd, journal.preparedBaseline) === expected,
+    "Early source-repair preparation tree differs from the approved repair.");
+  journal.preparedCombined ??= verifyComposition(cwd, previous, journal.preparedBaseline, null, apply);
+  const unchanged = git.git(cwd, ["diff", "--quiet", journal.preparedBaseline, journal.preparedCombined,
+    "--", ...repair.earlyPaths.map((file) => `:(literal)${file}`)], undefined, true);
+  requireValue(unchanged.status === 0, "Original composition changed an early source-repair path.");
+  const delta = git.git(cwd, ["diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv",
+    "--no-renames", "--no-color", target, journal.preparedBaseline]).stdout;
+  const original = git.withTemporaryIndex(cwd, (run) => {
+    checked(run, ["read-tree", journal.preparedCombined]);
+    checked(run, ["apply", "--cached", "--reverse", "--whitespace=nowarn", "-"], delta);
+    return checked(run, ["write-tree"]);
+  });
+  requireValue(!journal.beforeCombinedTree || journal.beforeCombinedTree === original,
+    "Original source-repair tree proof changed.");
+  journal.beforeCombinedTree = original;
+  git.pin(ctx.root, journal.id, "beforeCombinedTree", original);
+  git.pin(ctx.root, journal.id, "preparedCombined", journal.preparedCombined);
+  saveJournal(ctx, journal);
 }
 
 function seal(plan) {
@@ -1141,10 +1250,18 @@ function verifyFacts(ctx, plan, provider, journal) {
 
 function applyOwned(ctx, journal, cwd, change, title, onApplied) {
   const before = git.commitId(cwd, "HEAD");
+  if (change.treeSync !== undefined) {
+    requireValue(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(change.treeSync) &&
+      before === change.base && git.tree(cwd, change.head) === change.treeSync &&
+      journal.plan.graph.historyPolicy === "append-only" && journal.commitCacheVersion === 2,
+    "Tree synchronization differs from its independently composed append-only inputs.");
+  }
   const message = journal.plan.commitTrailers?.length
     ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title;
   const recipe = journal.commitCacheVersion === 2 ? {
-    before, patch: digest(change.patch), message, execution: executionFingerprint(cwd),
+    before, patch: digest(change.treeSync === undefined ? change.patch :
+      { treeSync: change.treeSync, head: change.head }), message, execution: executionFingerprint(cwd),
+    ...(change.treeSync === undefined ? {} : { treeSync: change.treeSync }),
   } : null;
   const key = recipe ? digest(recipe) : digest({ before, patch: change.patch,
     ...(journal.plan.commitTrailers?.length ? { message } : {}) });
@@ -1172,7 +1289,16 @@ function applyOwned(ctx, journal, cwd, change, title, onApplied) {
   saveJournal(ctx, journal);
   let sha;
   try {
-    sha = applyChange(cwd, change, message);
+    if (change.treeSync === undefined) {
+      sha = applyChange(cwd, change, message);
+    } else {
+      requireValue(!git.out(cwd, ["status", "--porcelain", "--untracked-files=all"]),
+        "Tree synchronization requires a clean owned worktree.");
+      git.out(cwd, ["read-tree", "-m", "-u", before, change.head]);
+      requireValue(git.out(cwd, ["write-tree"]) === change.treeSync,
+        "Tree synchronization index differs from the independently composed tree.");
+      sha = git.commitStaged(cwd, message);
+    }
   } catch (error) {
     journal.pendingChange.conflictInputs = git.out(cwd, ["ls-files", "--unmerged", "-z"]);
     saveJournal(ctx, journal);
@@ -1223,6 +1349,7 @@ function ownedApply(ctx, journal) {
   let lastExecution;
   const apply = (cwd, change, title) => applyOwned(ctx, journal, cwd, change, title,
     (recipe) => { lastExecution = recipe?.execution; });
+  apply.treeSync = journal.commitCacheVersion === 2;
   apply.history = (cwd, other, title) => ownedHistoryJoin(ctx, journal, cwd, other, title);
   if (ctx.compositionPrefixes === false) return apply;
   apply.composition = compositionCache(journal, {
@@ -1823,14 +1950,21 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
       }
       if (SHAPE.has(plan.action) || ["sync", "publish", "retarget"].includes(plan.action)) {
         if (plan.sourceRepairs || ["deps", "split-node", "fold", "retarget", "absorb"].includes(plan.action)) {
-          journal.beforeCombined ??= verifyComposition(cwd, previous, target, null, apply);
-          if (plan.sourceRepairs) git.pin(ctx.root, journal.id, "beforeCombined", journal.beforeCombined);
+          const early = plan.sourceRepairs?.find((repair) => repair.earlyChange);
+          if (early) {
+            prepareEarlySourceRepair(ctx, journal, cwd, previous, target, early, apply);
+          } else {
+            journal.beforeCombined ??= verifyComposition(cwd, previous, target, null, apply);
+            if (plan.sourceRepairs) git.pin(ctx.root, journal.id, "beforeCombined", journal.beforeCombined);
+          }
+
           saveJournal(ctx, journal);
         }
         if (plan.sourceRepairs && !journal.repairedCombined) {
-          git.checkoutClean(cwd, journal.beforeCombined);
+          git.checkoutClean(cwd, journal.preparedCombined ?? journal.beforeCombined);
           for (const repair of plan.sourceRepairs) {
-            apply(cwd, repair.change, `Repair source for ${repair.node}: ${repair.reason}`);
+            const change = repair.earlyChange ? repair.remainingChange : repair.change;
+            if (change) apply(cwd, change, `Repair source for ${repair.node}: ${repair.reason}`);
           }
           journal.repairedCombined = git.commitId(cwd, "HEAD");
           git.pin(ctx.root, journal.id, "repairedCombined", journal.repairedCombined);
@@ -2087,6 +2221,16 @@ function reconciledPublication(ctx, journal, graph, observedPrs) {
     [node.id, node.pr ? { url: node.pr.url, body: node.pr.body } : null])) };
 }
 
+function guardRecordedSource(cwd, journal) {
+  const expected = journal.pendingChange?.expectedSource;
+  if (!expected) return null;
+  requireValue(git.commitId(cwd, "HEAD") === journal.pendingChange.before,
+    "Rejected-source resolution requires its original parent.");
+  requireValue(git.out(cwd, ["write-tree"]) === expected.tree,
+    "Resolution must equal the complete recorded original owner tree.");
+  return expected;
+}
+
 function recoveryPlan(ctx, action, options) {
   requireValue(!options.retainPublishedRefs || action === "abort", "--retain-published-refs is only valid for abort.");
   const journal = state.readJson(state.journalFile(ctx, options.operation));
@@ -2132,6 +2276,17 @@ function recoveryPlan(ctx, action, options) {
         ] : []),
         { previous: journal.plan.facts, observed: current, discovered }] });
   }
+  if (action === "resolve" && options.spec?.reopenRejectedSource !== undefined) {
+    requireValue(Object.keys(options.spec).length === 1 && typeof options.spec.reopenRejectedSource === "string",
+      "Invalid rejected-source recovery spec.");
+    requireWorktreeOwner(ctx, journal);
+    const reopenRejectedSource = rejectedSource(ctx, journal, graph, cwd, options.spec.reopenRejectedSource,
+      { verifyReceipt: verifyReconstructionReceipt, fingerprint: executionFingerprint });
+    return seal({ version: VERSION, action, repository: ctx.root, common: ctx.common, operation: journal.id,
+      journalDigest: digest(journal), reopenRejectedSource,
+      effects: ["Retain rejected commit and receipt; reopen only its staged source at its original parent. No product/helper branch or provider writes.",
+        "Separately resolve the exact complete recorded owner tree through normal hooks. Original freshness and preservation gates remain."] });
+  }
   if (action === "resolve") {
     requireValue(journal.status === "running" && journal.pendingChange, "No pending change to resolve.");
     requireWorktreeOwner(ctx, journal);
@@ -2139,6 +2294,18 @@ function recoveryPlan(ctx, action, options) {
     requireValue(!git.out(cwd, ["diff", "--name-only", "--diff-filter=U"]), "Unmerged index entries remain.");
     requireValue(git.git(cwd, ["diff", "--quiet"], undefined, true).status === 0, "Stage the approved resolution; unstaged changes remain.");
     requireValue(!git.out(cwd, ["ls-files", "--others", "--exclude-standard"]), "Untracked operation files require explicit handling.");
+    const expectedSource = guardRecordedSource(cwd, journal);
+    if (journal.pendingChange.recipe?.treeSync) {
+      const tree = git.out(cwd, ["write-tree"]);
+      requireValue(tree === journal.pendingChange.recipe.treeSync &&
+        git.commitId(cwd, "HEAD") === journal.pendingChange.before,
+      "Tree synchronization recovery differs from the approved tree or parent.");
+      return seal({ version: VERSION, action, repository: ctx.root, common: ctx.common,
+        operation: journal.id, journalDigest: digest(journal),
+        head: journal.pendingChange.before,
+        treeSync: { tree, recipe: journal.pendingChange.recipe },
+        effects: ["Commit the exact independently composed tree through normal hooks; then resume the original operation."] });
+    }
     let patch = git.git(cwd, ["diff", "--cached", "--binary", "--full-index"]).stdout;
     const existingCommit = patch.trim() ? null : existingResolutionCommit(cwd, journal);
     if (existingCommit) {
@@ -2150,7 +2317,8 @@ function recoveryPlan(ctx, action, options) {
       operation: journal.id, journalDigest: digest(journal),
       head: git.commitId(cwd, "HEAD"), patch,
       ...(existingCommit ? { existingCommit } : {}),
-      effects: [existingCommit ? { recordExistingCommit: existingCommit } : { commitResolution: patch },
+      ...(expectedSource ? { expectedSource } : {}),
+      effects: [existingCommit ? { recordExistingCommit: existingCommit } : resolveEffect(patch),
         "Record the approved resolution; then resume the original approved operation."] });
   }
   if (action === "abort") {
@@ -2228,6 +2396,30 @@ function applyRecovery(ctx, plan) {
     return applyValidationRecovery(ctx, plan, journal);
   }
   const cwd = worktreePath(ctx, journal);
+  if (plan.action === "resolve" && plan.reopenRejectedSource) {
+    requireWorktreeOwner(ctx, journal);
+    const actual = rejectedSource(ctx, journal, state.load(ctx, journal.plan.graph.id), cwd,
+      plan.reopenRejectedSource.node, { verifyReceipt: verifyReconstructionReceipt, fingerprint: executionFingerprint });
+    requireValue(digest(actual) === digest(plan.reopenRejectedSource), "Rejected-source recovery changed after approval.");
+    git.pin(ctx.root, journal.id, `rejected-resolutions/${plan.approval}`, actual.head);
+    journal.rejectedResolutions ??= [];
+    journal.rejectedResolutions.push({ plan, receipt: journal.reconstructionReceipts[actual.key] });
+    delete journal.commits[actual.key];
+    delete journal.reconstructionReceipts[actual.key];
+    journal.inheritedReconstructions = journal.inheritedReconstructions?.filter((key) => key !== actual.key);
+    journal.pendingChange = { key: actual.key, before: actual.recipe.before, title: actual.recipe.message,
+      worktree: cwd, recipe: actual.recipe, conflictInputs: actual.conflictInputs,
+      expectedSource: { head: actual.expectedHead, tree: actual.expectedTree } };
+    saveJournal(ctx, journal);
+    git.checkoutClean(cwd, actual.recipe.before);
+    git.out(cwd, ["read-tree", "-m", "-u", actual.recipe.before, actual.head]);
+    requireValue(git.out(cwd, ["write-tree"]) === actual.tree, "Reopened source differs from its retained resolution.");
+    journal.recoveries ??= [];
+    journal.recoveries.push({ operation: plan.approval, action: "reopen-rejected-source", recordedAt: Date.now() });
+    saveJournal(ctx, journal);
+    return { reopenedResolution: actual.key, worktree: cwd, expectedSourceTree: actual.expectedTree,
+      next: "Restore the recorded owner tree and separately plan resolve through normal hooks." };
+  }
   if (plan.action === "reconcile") {
     ctx = { ...ctx, operationFreshness: operationFreshness(ctx, journal) };
     const candidate = structuredClone(journal.candidate ?? journal.plan.graph);
@@ -2348,6 +2540,9 @@ function applyRecovery(ctx, plan) {
   }
   if (plan.action === "resolve") {
     requireWorktreeOwner(ctx, journal);
+    const expectedSource = guardRecordedSource(cwd, journal);
+    requireValue(digest(plan.expectedSource ?? null) === digest(expectedSource),
+      "Recorded source identity changed after approval.");
     let sha;
     if (plan.existingCommit) {
       const actual = existingResolutionCommit(cwd, journal);
@@ -2355,12 +2550,23 @@ function applyRecovery(ctx, plan) {
         git.git(cwd, ["diff", "--binary", "--full-index", actual.before, actual.head]).stdout === plan.patch,
       "Resolution changed after approval.");
       sha = actual.head;
+    } else if (plan.treeSync) {
+      requireValue(git.commitId(cwd, "HEAD") === plan.head &&
+        digest(journal.pendingChange.recipe) === digest(plan.treeSync.recipe) &&
+        git.out(cwd, ["write-tree"]) === plan.treeSync.tree &&
+        plan.treeSync.tree === journal.pendingChange.recipe.treeSync &&
+        !git.out(cwd, ["diff", "--name-only"]) &&
+        !git.out(cwd, ["ls-files", "--others", "--exclude-standard"]),
+      "Tree synchronization resolution changed after approval.");
+      sha = git.commitStaged(cwd, journal.pendingChange.title);
     } else {
       requireValue(git.commitId(cwd, "HEAD") === plan.head &&
         git.git(cwd, ["diff", "--cached", "--binary", "--full-index"]).stdout === plan.patch,
       "Resolution changed after approval.");
       sha = git.commitStaged(cwd, journal.pendingChange.title);
     }
+    if (expectedSource) requireValue(git.tree(cwd, sha) === expectedSource.tree,
+      "Resolution differs from the complete recorded original owner tree.");
     git.pin(ctx.root, journal.id, `commits/${journal.pendingChange.key}`, sha);
     journal.commits[journal.pendingChange.key] = sha;
     recordReconstruction(cwd, journal, sha);

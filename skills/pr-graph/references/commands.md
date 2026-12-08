@@ -22,7 +22,8 @@ Read the relevant action reference before preparing a plan:
   Its [validation-last contract](validation.md#explicit-publish-first-validate-last-plans)
   documents explicitly requested `--defer-validation` allocation/sync/publish plans.
 - [Backup and recovery commands](recovery-commands.md): checkpoint, adoption, local graph import,
-  backup/restore, interrupted operations, and cleanup.
+  backup/restore, operation-only freshness extensions (bounded or explicitly
+  non-expiring), tree-bound and rejected-source resolution, and cleanup.
 - [Approved setup replay](setup-replay.md): agent-side approval receipts and
   unchanged-input checks; no helper installer or new setup authorization.
 - [Portable history archives](history-archives.md): separately approved offline

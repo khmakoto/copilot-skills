@@ -119,6 +119,28 @@ test("clean release preserves checkout-hook work and retries failed hooks throug
   assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
 });
 
+test("checkpoint preserves an explicitly pinned checkout absent from stale graph metadata", (t) => {
+  const f = checkpointFixture(t);
+  git(f.root, "switch", "-c", "user/test/unrecorded-checkout");
+  assert.throws(f.plan, /not the recorded graph node/);
+  f.spec.source = { branch: "user/test/unrecorded-checkout", head: f.node.head };
+  const plan = f.plan();
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(git(f.root, "show", "-s", "--format=%P", result.commit), f.node.head);
+  assert.equal(refId(f.root, "refs/heads/user/test/unrecorded-checkout"), f.node.head);
+  assert.equal(git(f.root, "status", "--porcelain"), "");
+  assert.deepEqual(state.load(f.ctx, "example"), f.graph);
+});
+
+test("checkpoint rejects an explicit checkout with a different branch or head", (t) => {
+  const f = checkpointFixture(t);
+  for (const source of [{ branch: "other", head: f.node.head },
+    { branch: f.node.branch, head: f.base }, { branch: f.node.branch, head: f.node.head, extra: true }]) {
+    f.spec.source = source;
+    assert.throws(f.plan, /Explicit checkpoint source/);
+  }
+});
+
 test("checkpoint commits exactly staged work with hooks while leaving graph branch and metadata intact", (t) => {
   const f = checkpointFixture(t);
   const hook = path.join(f.root, ".git", "hooks", "pre-commit");

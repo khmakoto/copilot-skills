@@ -68,6 +68,9 @@ For an explicitly requested operation freshness extension, separately review
 YOLO delegates approval only: it never changes the default grace, original
 fetch clock, merge strictness, scope, ancestry, leases, ownership, hooks or
 validation checks. Continue with the unchanged original operation approval.
+Use `--extend-by never` only when no expiration was explicitly requested; YOLO
+does not select that exception on its own. Its terminal receipt affects only
+the exact interrupted operation, never graph defaults or merge freshness.
 
 ## Disclosure bounds without repeated prompts
 

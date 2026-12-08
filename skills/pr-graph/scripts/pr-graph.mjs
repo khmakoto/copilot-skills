@@ -42,7 +42,7 @@ Prepare a concrete execution/mutation plan:
            fetch-backup, restore, resolve, reconcile, abort, cleanup, unlock,
            record-landing, adopt, checkpoint, remove-retired, import-graph,
            export-history, import-history, publication-policy, review-freeze, validate, localize, transform, extend-freshness
-  extend-freshness --operation <digest> --extend-by 1h
+  extend-freshness --operation <digest> --extend-by 1h|never
                              Separate exact approval; add to this interrupted operation's expiry only
   validate --select <selector>  Rerun configured checks at pinned heads; no reconstruction or publication
   localize --spec <json>     Fixed baseline/candidate regression diagnostics; no graph receipts or publication
@@ -96,7 +96,8 @@ Interactive terminals use colors/spinners; redirected output uses plain lines.
 Quiet steps report a heartbeat every 2 minutes. Stdout results are unchanged.
 Node freshness is reported separately from branch identity and validation.
 Only main/master snapshots have a default 3-hour grace from the recorded fetch start; merge is strict.
-Only a separate approved extend-freshness receipt can extend one interrupted operation (24h cumulative cap).
+Only a separate approved extend-freshness receipt can extend one interrupted operation (bounded durations: 24h cumulative cap).
+Explicit --extend-by never removes only that operation's time expiry, not live identity/ancestry checks.
 Plans contain code/payloads; keep them outside the product working tree.
 `;
 

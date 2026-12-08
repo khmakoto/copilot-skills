@@ -147,6 +147,37 @@ automated checks and marks all active unlanded heads validation pending/not read
 Hooks, ownership, leases, freshness and full-tree composition still run. Source
 repair never authorizes hosted writes or changes an old operation's approved plan.
 
+#### Explicit early repair for a broken baseline
+
+When normal hooks cannot commit the unchanged baseline, one source-repair entry
+may explicitly add `earlyPaths: ["path/to/file"]`. This is a new exact plan, not
+permission to change an interrupted plan or accept a different original receipt.
+The named paths must be unique whole files changed by that repair and untouched
+by every original active owner's patch. The repair owner must be an active root
+and a prerequisite of every other active node. Overlapping repairs, directory
+selections, multiple early owners and unrelated roots are rejected. Ordinary
+source repairs retain their existing order when this option is absent.
+
+The complete normalized plan pins `earlyPaths`, `earlyChange` and
+`remainingChange` separately, in addition to the complete owned correction.
+Execution commits only the early portion through normal hooks, verifies its
+exact tree, and composes the original changes on that prepared baseline through
+normal hooks and conflict recovery. It retains `preparedBaseline` and
+`preparedCombined` commits. Original composition must not change an early path.
+An isolated index reverses only the verified realized preparation and pins the
+result as `beforeCombinedTree`: an original **tree proof**, not an unhooked commit.
+Remaining corrections produce the normal `repairedCombined` commit. The entire
+amended graph must still reproduce that corrected tree exactly, and append-only
+original prerequisite/owned source checks remain unchanged. No commit skips hooks.
+
+Unplanned preparation-hook output is rejected; review and replan it rather than
+silently adding it to the proof. A preparation patch that cannot apply cleanly to
+the target also needs a revised plan. Normal owned-commit failures and original
+composition conflicts retain exact `resolve`/`continue` recovery. Early repair
+does not authorize changing hooks, weakening checks, extending freshness,
+publishing, readiness or merging. Retain the old helper and operation and use
+supported abort/replanning rather than changing their receipts in place.
+
 ### Append-only source repair and sync
 
 Enable history preservation with a separately approved
@@ -166,6 +197,13 @@ merge commits; ancestry-only merges still execute normal commit hooks/signing
 and preserve pinned trailers. Full-tree proof and configured validation remain
 mandatory before ref writes.
 
+Version-2 reconstruction receipts synchronize by the independently composed
+tree ID rather than retaining a potentially monorepo-sized binary patch. The
+owned worktree must be clean; the staged and committed trees must exactly match
+that ID. A failed pre-commit hook can use a separate tree-bound `resolve` plan
+only while the original parent and exact staged tree remain unchanged. This
+does not authorize accepting hook-modified trees or uncertain history merges.
+
 Every applicable existing product/helper ref must fast-forward, in addition to
 the usual expected-old-SHA, occupancy and publication-lease checks. Helper refs
 are covered too. Original integration freshness and fetch-start clocks remain
@@ -173,9 +211,13 @@ unchanged. Selective publication still requires exact published prerequisites:
 publishing only a repaired dependent cannot implicitly publish its newly
 realized prerequisite. Local-only sync still makes no hosted changes.
 
-The initial implementation supports sync and publication, not reshaping,
-adoption, graph import/restore or retargeting of an append-only graph. Those
-operations are refused rather than falling back to replacement history.
+The implementation supports sync, publication and verified local graph import,
+not reshaping, adoption, restore or retargeting of an append-only graph. Those
+unsupported operations are refused rather than replacing published history.
+Import retains append-only policy and requires published product/helper
+ancestry; its explicit preservation exception applies only to divergent
+unpublished destination tips. See [local import](recovery-commands.md#importing-a-newer-dag-from-another-local-clone).
+
 Metadata, validation and existing readiness/merge gates are not relaxed.
 An uncertain history-merge outcome must be inspected and explicitly aborted for
 replanning; it is never automatically retried or accepted by single-parent

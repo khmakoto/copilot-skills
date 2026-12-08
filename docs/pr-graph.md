@@ -765,6 +765,13 @@ definitions. Repairs cannot change frozen owned content or authorize hosted
 writes. See the
 [source repair contract](../skills/pr-graph/references/lifecycle-commands.md).
 
+If baseline hooks cannot commit unchanged source, an exact new plan may add
+`earlyPaths` for disjoint whole files owned by an active root node. That node
+must be a prerequisite of every other active node. The helper prepares only
+those files through normal hooks. It retains a proof of the original tree
+without the preparation changes, then verifies the complete corrected graph.
+It never skips hooks or changes an interrupted plan's receipts.
+
 When you must preserve published history, separately approve
 `plan sync --history-policy append-only`, optionally with `--local-only` and
 source repairs. The helper preserves product and helper ancestry through tree
@@ -772,8 +779,12 @@ synchronization and identical-tree merge commits. Both use normal hooks.
 The policy remains in effect for publication. The helper does not remove the
 policy without authorization. Full-tree proof, freshness, validation, review
 freezes and checks of expected previous reference values remain mandatory.
-The helper rejects reshaping, adoption, graph import, restore and retargeting in
-this mode.
+The helper rejects reshaping, adoption, restore and retargeting in this mode.
+Verified local graph import remains available under its separate recovery
+contract. For version-2 reconstruction receipts, the helper commits the exact
+independently composed tree without storing its binary patch. If a synchronization
+hook fails, a separate resolution plan must pin that exact tree and its original
+parent.
 An uncertain history join requires an explicit abort and a new plan.
 Do not retry it automatically. See the
 [append-only contract](../skills/pr-graph/references/lifecycle-commands.md#append-only-source-repair-and-sync).
@@ -963,11 +974,17 @@ When the user explicitly requests an interrupted-operation extension, prepare
 Approve and apply that plan separately, then continue with the original
 approval. In ordinary auto mode, the user must approve extensions. In YOLO mode,
 the agent may approve a necessary exact extension within the task.
-Receipts add at most 24 hours in total to the original absolute expiry.
-They require original verified fetch-start evidence, live forward ancestry and
-unchanged pinned inputs. They preserve the original plan, journal and
-fetch-start timestamp. They never transfer to another operation, renew persisted
-graph freshness, grant validation or readiness, or permit merge grace. See the
+Bounded extensions add at most 24 hours in total to the original absolute expiry.
+Only an explicit request for no expiration permits a separately approved
+`--extend-by never` exception. Its receipt removes elapsed-time expiry for that
+exact interrupted operation. The helper still checks live ancestry and
+identities. The receipt cannot be extended again. Auto or YOLO alone never
+selects this exception.
+
+Both forms require original verified fetch-start evidence, live forward ancestry
+and unchanged pinned inputs. Both preserve the original plan, journal and
+fetch-start timestamp. Neither transfers to another operation, renews persisted
+graph freshness, grants validation or readiness, or permits merge grace. See the
 [complete extension contract](../skills/pr-graph/references/recovery-commands.md#explicit-operation-only-freshness-extension).
 
 ## Reconstruction and recovery
@@ -1010,6 +1027,22 @@ from the parent to the resulting commit. The `apply` command rechecks those
 inputs without rewriting the commit or bypassing hooks.
 Continuation never accepts the change without approval. Recovery does not establish
 validation or readiness. Historical inspection retains the recovery evidence.
+
+For large ordinary resolutions, the exact plan still contains the complete
+patch. The effect summary references that field by hash and byte count instead
+of duplicating it. Recovery for append-only tree synchronization instead pins
+the exact independently composed tree and its original parent.
+
+If a conflict resolution fails the original-owner tree check during local-only
+append-only sync, use `plan resolve --spec` with
+`{"reopenRejectedSource":"<node-id>"}` to request recovery. The helper retains
+the rejected commit and receipt before reopening its staged content at the
+original parent. Restoring the complete recorded owner tree requires a second
+exact resolution approval and normal hooks. The helper blocks this recovery if
+the operation changed branches or hosted state, has descendant receipts, or has
+changed execution inputs. An uncertain child-process outcome also blocks
+recovery. See the
+[complete recovery contract](../skills/pr-graph/references/recovery-commands.md#reopening-a-rejected-original-owner-resolution).
 
 Reconstruction plans accept `--commit-trailers-file <json>`. The helper records
 the required trailers in the approved payload. It adds them to generated commit
@@ -1081,6 +1114,9 @@ Adoption does not reconstruct or publish them.
 `checkpoint` preserves already-staged work on a new local branch to release an
 occupied graph node. It uses normal hooks and signing. General `adopt` and
 `checkpoint` require human approval even in auto mode.
+If graph membership is stale, add `source: {branch, head}` to pin the exact
+current symbolic branch and full `HEAD`. This preserves the staged source
+without changing graph metadata or establishing freshness.
 
 For a clean occupied checkout, checkpoint specifications can instead use
 `"mode": "release"` with graph `id` and a new local `branch`. Omit `message`.
@@ -1094,8 +1130,9 @@ rewritten, use `plan adopt --landings-only --spec <json>`. Include the graph
 identifier and pinned `targetSnapshot`. For each newly merged node, include its
 unchanged head, base, base branch, and provider landing commit hash. The helper
 rejects namespace changes, attempts to repair source references, unrelated pull
-request identity changes, and target rewinds. It retains owned changes and historical nodes. It clears
-validation and readiness for selected nodes and descendants.
+request identity changes, and target rewinds. It retains owned changes and
+historical nodes. It clears validation and readiness for selected nodes and
+descendants.
 It does not establish freshness or publish anything. Do not use general adoption
 without separate approval when these checks fail.
 
@@ -1103,6 +1140,15 @@ without separate approval when these checks fail.
 auto mode. Use it to import changed node ownership or dependencies from another
 verified local clone when `adopt` cannot represent the new graph.
 The plan records both manifests and live hosted identities.
+
+The optional specification accepts `detachClosedNodes` to name omitted nodes
+whose pull requests are verified closed drafts. The helper preserves their
+branches and the previous manifest. Set `preserveLocalRefs: true` to retain
+divergent unpublished destination tips in the same transaction that replaces
+them. Append-only imports preserve the ancestry of published product and helper
+branches. They cannot remove the append-only policy. Unpublished incoming
+candidates require an exact receipt from a completed local-only sync or absorb
+operation in the source clone. Their recorded publication must remain unchanged.
 
 The helper preserves prior snapshots and the destination's remote and backup
 settings. It atomically updates only approved, unoccupied local branches. It

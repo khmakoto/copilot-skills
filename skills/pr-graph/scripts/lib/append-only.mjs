@@ -4,9 +4,9 @@ import { digest, requireValue } from "./graph.mjs";
 export function requireAppendOnlyAction(graph, action) {
   requireValue(graph?.historyPolicy !== "append-only" || ![
     "init", "split", "add", "deps", "split-node", "fold", "remove", "absorb",
-    "adopt", "import-graph", "restore", "retarget",
+    "adopt", "restore", "retarget",
   ].includes(action),
-  "Append-only history currently supports sync and publication, not graph reshaping, adoption, import, restore or retargeting.");
+  "Append-only history currently supports sync, verified local import and publication, not graph reshaping, adoption, restore or retargeting.");
 }
 
 export function requireFastForward(cwd, graph, branch, before, after) {
@@ -22,9 +22,12 @@ export function preserveHistory(cwd, desired, anchor, title, apply) {
   const expectedTree = git.tree(cwd, desired);
   git.checkoutClean(cwd, anchor);
   if (git.tree(cwd, anchor) !== expectedTree) {
-    const patch = git.git(cwd, ["diff", "--binary", "--full-index", "--no-ext-diff",
-      "--no-textconv", "--no-renames", anchor, desired]).stdout;
-    apply(cwd, { base: anchor, head: desired, patch }, `Synchronize approved tree for ${title}`);
+    const change = apply.treeSync
+      ? { base: anchor, head: desired, treeSync: expectedTree }
+      : { base: anchor, head: desired, patch: git.git(cwd,
+        ["diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv",
+          "--no-renames", anchor, desired]).stdout };
+    apply(cwd, change, `Synchronize approved tree for ${title}`);
   }
   // Both sides have the independently composed tree before joining their histories.
   requireValue(git.tree(cwd, "HEAD") === expectedTree, "Append-only tree synchronization changed the approved tree.");

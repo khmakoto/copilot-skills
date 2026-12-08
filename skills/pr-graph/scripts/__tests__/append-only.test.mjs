@@ -229,3 +229,60 @@ test("append-only execution rereads configuration changed by a commit hook", (t)
   for (const receipt of Object.values(journal.historyMerges)) assert.ok(contexts.has(receipt.recipe.execution));
   assert.equal(git(f.root, "config", "--get", "commit.cleanup"), "verbatim");
 });
+
+test("append-only synchronization records exact binary trees without retaining monorepo patches", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const original = f.apply("split", { spec: f.spec }).graph;
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "payload.bin"), Buffer.alloc(8 * 1024 * 1024, 17));
+  fs.writeFileSync(path.join(f.root, "executable"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  git(f.root, "add", ".");
+  git(f.root, "update-index", "--chmod=+x", "executable");
+  git(f.root, "commit", "-qm", "advance with binary and executable");
+  git(f.root, "checkout", "source");
+  const result = f.apply("sync", { graph: "example", localOnly: true, historyPolicy: "append-only" });
+  const j = readJson(journalFile(f.ctx, result.operation));
+  const receipt = Object.values(j.reconstructionReceipts).find((r) => r.recipe.treeSync);
+  assert.ok(receipt);
+  assert.equal(receipt.tree, receipt.recipe.treeSync);
+  assert.ok(JSON.stringify(receipt).length < 2000);
+  assert.equal(git(f.root, "rev-parse", `${result.graph.nodes[0].head}:payload.bin`),
+    git(f.root, "rev-parse", "trunk:payload.bin"));
+  assert.equal(git(f.root, "ls-tree", result.graph.nodes[0].head, "executable").slice(0, 6), "100755");
+  assert.ok(ancestor(f.root, original.nodes[0].head, result.graph.nodes[0].head));
+});
+
+test("failed tree synchronization hooks require an exact tree-bound recovery", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  f.apply("split", { spec: f.spec });
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "target.txt"), "new target\n");
+  git(f.root, "add", ".");
+  git(f.root, "commit", "-qm", "advance target");
+  git(f.root, "checkout", "source");
+  const marker = path.join(f.dir, "allow-sync");
+  fs.writeFileSync(path.join(f.root, ".git/hooks/pre-commit"), `#!/usr/bin/env node
+const fs = require('node:fs');
+const staged = require('node:child_process').execFileSync('git', ['diff', '--cached', '--name-only'], { encoding: 'utf8' });
+if (staged.split('\\n').includes('target.txt') && !fs.existsSync(${JSON.stringify(marker)})) process.exit(7);
+`, { mode: 0o755 });
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true, historyPolicy: "append-only" });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /commit failed/);
+  const j = readJson(journalFile(f.ctx, plan.approval));
+  assert.ok(j.pendingChange.recipe.treeSync);
+  const resolve = createPlan(f.ctx, "resolve", { operation: plan.approval });
+  assert.equal(resolve.patch, undefined);
+  assert.equal(resolve.treeSync.tree, j.pendingChange.recipe.treeSync);
+  fs.writeFileSync(marker, "allow");
+  fs.writeFileSync(path.join(f.root, "unexpected.txt"), "untouched primary\n");
+  const worker = j.pendingChange.worktree;
+  fs.writeFileSync(path.join(worker, "target.txt"), "unapproved\n");
+  assert.throws(() => applyPlan(f.ctx, resolve, resolve.approval, true), /changed after approval/);
+  fs.writeFileSync(path.join(worker, "target.txt"), "new target\n");
+  applyPlan(f.ctx, resolve, resolve.approval, true);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(tree(f.root, result.graph.combined), tree(f.root, result.graph.nodes[0].head));
+  assert.equal(fs.readFileSync(path.join(f.root, "unexpected.txt"), "utf8"), "untouched primary\n");
+});

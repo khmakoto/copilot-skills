@@ -65,6 +65,15 @@ function identity(ctx, journal, journals) {
 }
 
 function validateWindow(plan, time) {
+  if (plan.noExpiration === true) {
+    requireValue(plan.extendByMs === null && plan.newExpiresAt === null &&
+      Number.isSafeInteger(plan.oldExpiresAt) &&
+      Number.isSafeInteger(plan.plannedAt) && plan.plannedAt >= plan.basis.integration.verifiedAt &&
+      plan.plannedAt <= time,
+    "Invalid non-expiring operation freshness receipt.");
+    return;
+  }
+  requireValue(plan.noExpiration === undefined, "Invalid freshness expiration mode.");
   requireValue(Number.isSafeInteger(plan.extendByMs) && plan.extendByMs > 0 &&
     plan.extendByMs <= MAX_FRESHNESS_EXTENSION_MS && Number.isSafeInteger(plan.oldExpiresAt) &&
     Number.isSafeInteger(plan.newExpiresAt) && plan.newExpiresAt === plan.oldExpiresAt + plan.extendByMs &&
@@ -78,7 +87,8 @@ function validateWindow(plan, time) {
 function receiptFor(plan, recordedAt) {
   const receipt = { version: VERSION, action: ACTION, extension: plan.approval, operation: plan.operation,
     basis: plan.basis, priorReceipt: plan.priorReceipt, extendByMs: plan.extendByMs,
-    oldExpiresAt: plan.oldExpiresAt, newExpiresAt: plan.newExpiresAt, recordedAt };
+    oldExpiresAt: plan.oldExpiresAt, newExpiresAt: plan.newExpiresAt, recordedAt,
+    ...(plan.noExpiration === true ? { noExpiration: true } : {}) };
   return { ...receipt, digest: digest(receipt) };
 }
 
@@ -93,7 +103,7 @@ function verifyReceipt(ctx, entry, basis, basisDigest, cache) {
   const recordedAt = entry.freshnessReceipt?.recordedAt;
   validateWindow(p, now(ctx));
   requireValue(Number.isSafeInteger(recordedAt) && recordedAt >= p.plannedAt && recordedAt <= now(ctx) &&
-    recordedAt < p.newExpiresAt && digest(entry.freshnessReceipt) === digest(receiptFor(p, recordedAt)),
+    (p.noExpiration === true || recordedAt < p.newExpiresAt) && digest(entry.freshnessReceipt) === digest(receiptFor(p, recordedAt)),
   "Forged or tampered freshness extension receipt.");
 }
 
@@ -148,14 +158,15 @@ function verifyOperationFreshness(ctx, journal, entries, fetchJournals) {
   while (receipts.length < entries.length) {
     const entry = successors.get(priorReceipt);
     requireValue(entry && !visited.has(entry.id), conflict);
-    requireValue(entry.plan.oldExpiresAt === effectiveExpiresAt,
+    requireValue(effectiveExpiresAt !== null && entry.plan.oldExpiresAt === effectiveExpiresAt,
       "Outdated freshness extension expiry; replan from the current receipt.");
     receipts.push(entry.id);
     visited.add(entry.id);
     priorReceipt = entry.id;
     effectiveExpiresAt = entry.plan.newExpiresAt;
   }
-  return { ...basis, originalExpiresAt, effectiveExpiresAt, receipt: priorReceipt, receipts };
+  return { ...basis, originalExpiresAt, effectiveExpiresAt, receipt: priorReceipt, receipts,
+    ...(effectiveExpiresAt === null ? { noExpiration: true } : {}) };
 }
 
 function currentBasis(ctx, operation, graphId) {
@@ -174,25 +185,32 @@ function currentBasis(ctx, operation, graphId) {
 }
 
 export function createFreshnessPlan(ctx, options, verify) {
-  const extendByMs = extensionDuration(options.extendBy);
+  const noExpiration = options.extendBy === "never";
+  const extendByMs = noExpiration ? null : extensionDuration(options.extendBy);
   const input = currentBasis(ctx, options.operation, options.graph);
   const previous = operationFreshness(ctx, input.journal, input.journals);
+  requireValue(!previous?.noExpiration, "This operation already has a non-expiring freshness receipt.");
   const oldExpiresAt = previous?.effectiveExpiresAt ?? input.basis.integration.verifiedAt + MAIN_FRESHNESS_MS;
   const plan = { version: VERSION, action: ACTION, repository: ctx.root, common: ctx.common,
     operation: input.journal.id, graphId: input.basis.graphId, basis: input.basis,
     journalDigest: input.journalDigest, journalStatus: input.journalStatus, graphDigest: input.graphDigest,
-    priorReceipt: previous?.receipt ?? null, extendByMs, oldExpiresAt, newExpiresAt: oldExpiresAt + extendByMs,
+    priorReceipt: previous?.receipt ?? null, extendByMs, oldExpiresAt,
+    newExpiresAt: noExpiration ? null : oldExpiresAt + extendByMs,
+    ...(noExpiration ? { noExpiration: true } : {}),
     plannedAt: now(ctx), effects: [
       "Record a separately approved, operation-scoped freshness receipt; preserve the original plan and journal.",
-      "Add duration to the existing absolute expiry, never to the current time or fetch-start clock (24h cumulative maximum).",
+      noExpiration
+        ? "Remove elapsed-time expiry for this exact interrupted operation only; retain the original fetch-start clock and snapshot."
+        : "Add duration to the existing absolute expiry, never to the current time or fetch-start clock (24h cumulative maximum).",
       "Recheck live target ancestry and all original ref/PR/graph identities. No fetch, ref, worktree, source, validation, readiness or provider writes.",
       "This receipt never applies to merge, another operation, the graph default, imports or restores.",
     ] };
   validateWindow(plan, now(ctx));
-  requireValue(plan.newExpiresAt > now(ctx), "Extended freshness already expired; approve a sufficient bounded duration or replan/sync.");
+  requireValue(noExpiration || plan.newExpiresAt > now(ctx), "Extended freshness already expired; approve a sufficient bounded duration or replan/sync.");
   plan.facts = verify({ ...ctx, operationFreshness: { ...input.basis,
     originalExpiresAt: input.basis.integration.verifiedAt + MAIN_FRESHNESS_MS,
-    effectiveExpiresAt: plan.newExpiresAt } }, input.journal);
+    effectiveExpiresAt: plan.newExpiresAt,
+    ...(plan.noExpiration === true ? { noExpiration: true } : {}) } }, input.journal);
   requireValue(digest(state.readJson(state.journalFile(ctx, plan.operation))) === input.journalDigest,
     "Operation changed during extension planning; replan.");
   return plan;
@@ -216,19 +234,20 @@ export function applyFreshnessPlan(ctx, plan, verify) {
     input.journalStatus === plan.journalStatus && input.graphDigest === plan.graphDigest,
   "Freshness extension inputs changed; create a fresh extension plan.");
   const previous = operationFreshness(ctx, input.journal, input.journals);
-  requireValue((previous?.receipt ?? null) === plan.priorReceipt &&
+  requireValue(!previous?.noExpiration && (previous?.receipt ?? null) === plan.priorReceipt &&
     (previous?.effectiveExpiresAt ?? input.basis.integration.verifiedAt + MAIN_FRESHNESS_MS) === plan.oldExpiresAt,
   "Conflicting or outdated freshness extension; replan.");
   validateWindow(plan, now(ctx));
-  requireValue(plan.newExpiresAt > now(ctx), "Extended freshness already expired; replan.");
+  requireValue(plan.noExpiration === true || plan.newExpiresAt > now(ctx), "Extended freshness already expired; replan.");
   const facts = verify({ ...ctx, operationFreshness: { ...input.basis,
     originalExpiresAt: input.basis.integration.verifiedAt + MAIN_FRESHNESS_MS,
-    effectiveExpiresAt: plan.newExpiresAt } }, input.journal, plan.facts);
+    effectiveExpiresAt: plan.newExpiresAt,
+    ...(plan.noExpiration === true ? { noExpiration: true } : {}) } }, input.journal, plan.facts);
   const comparable = { ...facts, remote: { ...facts.remote,
     [input.basis.target]: plan.facts.remote[input.basis.target] } };
   requireValue(digest(comparable) === digest(plan.facts), "Freshness extension live inputs changed; replan.");
   const recordedAt = now(ctx);
-  requireValue(recordedAt < plan.newExpiresAt, "Extended freshness expired during verification; replan.");
+  requireValue(plan.noExpiration === true || recordedAt < plan.newExpiresAt, "Extended freshness expired during verification; replan.");
   const entry = { id: plan.approval, plan, status: "done", freshnessReceipt: receiptFor(plan, recordedAt) };
   state.saveJournal(ctx, entry);
   return { operation: plan.approval, extendedOperation: plan.operation,

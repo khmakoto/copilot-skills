@@ -394,6 +394,12 @@ window may be extended only when the approved new expiry is still in the future
 and every original identity/ancestry gate succeeds. Never refetch or rebuild
 retained candidates merely to renew their clock, or edit timestamps by hand.
 
+Only an explicit request for no expiration permits `--extend-by never` in a
+separate exact extension plan. Its terminal receipt removes elapsed-time expiry
+for that one interrupted operation while retaining live ancestry and all other
+gates. It cannot be extended again. Auto or YOLO alone never selects it, and
+merge still requires the current target.
+
 Perform this gate before each subsequent operation, not just once per session.
 Fast-forwarding does not authorize changing graph ownership, adopting external
 changes, or marking validations current. If the fetched DAG heads differ from
@@ -822,6 +828,9 @@ Explicit owner source corrections use that reference's local-only `sourceRepairs
 extension: pin the exact recorded owner heads and patches, reconstruct the original
 and corrected combined trees, and preserve the full-tree proof and normal recovery.
 It composes with explicit `--defer-validation` without dropping check definitions.
+If unchanged baseline hooks fail, explicitly planned `earlyPaths` can prepare
+a disjoint universal-root repair through hooks while retaining original and
+corrected tree proofs. This requires a new exact plan, never altered receipts.
 When publication is not authorized, use an approved `sync --local-only` plan.
 It reconstructs and validates local branches without pushes, PR updates,
 draft changes, hosted footer refreshes, or backup uploads. Hosting identities
@@ -833,8 +842,15 @@ replacement. It preserves product and helper ancestry through hooked tree
 synchronization and identical-tree merge commits, persists the history policy
 for publication, and retains full-tree proof, freshness and validation gates.
 Read the [append-only contract](references/lifecycle-commands.md#append-only-source-repair-and-sync)
-before using it; unsupported reshape/adoption/import/restore/retarget operations
+before using it; unsupported reshape/adoption/restore/retarget operations
 are refused, and uncertain history joins require explicit abort/replanning.
+Verified local graph import is supported only under the separate
+[import contract](references/recovery-commands.md#importing-a-newer-dag-from-another-local-clone),
+including published ancestry and exact retention of replaced unpublished tips.
+Version-2 synchronization pins the independently composed tree instead of a
+potentially huge patch. Its hook-failure recovery requires that exact tree and
+parent. A rejected original-owner conflict resolution may be reopened only
+under the separate [recovery contract](references/recovery-commands.md#reopening-a-rejected-original-owner-resolution).
 Preserve the live draft/non-draft state of eligible existing PRs, whether changed
 by the graph or manually, even when sync reconstructs their branches. Return
 blocked or superseded PRs to draft; never infer freshness or validation from
