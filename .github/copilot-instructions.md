@@ -138,6 +138,9 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
   freshness, canonical digests, and managed PR footers. `lib/changes.mjs` pins
   own-change patches, composes prerequisite closures, realizes branches, and
   checks lossless reconstruction through complete Git-tree equality.
+- `lib/transformations.mjs` runs separately approved isolated tool proposals,
+  scoped complete-input output reuse and unassigned aggregate absorb inventories.
+  Proposal execution never changes graph receipts or allocates own deltas.
 - `lib/git.mjs` handles explicit-argv subprocesses, refs, hooks, and detached
   operation worktrees. `lib/execution.mjs` scopes opt-in plan-pinned subprocess
   deadlines; `lib/execution-worker.mjs` supervises owned process groups/trees and

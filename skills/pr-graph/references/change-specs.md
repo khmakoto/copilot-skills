@@ -180,6 +180,11 @@ proposal alone does not approve application. In auto mode, an unambiguous owner
 may be selected from semantic evidence, including for a whole-file unit; do not
 turn an indivisible change or a path suggestion into an automatic assignment.
 
+Approved [content-transformation proposals](transformations.md) can supply a
+pinned aggregate follow-up and unassigned inventory. Their per-node patches are
+contextual previews, not automatic own-change replacements. Proposal execution
+does not approve allocation or relax any ownership or full-tree proof below.
+
 Prepare a complete active-node spec containing the replacement own changes,
 validation argv/reasons, and these additional fields:
 

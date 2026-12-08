@@ -220,6 +220,23 @@ without changing graph validation receipts, readiness or historical outcomes.
 They do not establish full validation. Failed checks do not authorize fixes or
 setup. See [standalone validation](pr-graph.md#standalone-validation).
 
+When you request a formatter or fixer proposal across nodes, approve a separate
+`plan transform --graph <id> --spec <json>`. The helper previews each node's edits
+in a worktree that it owns. It transforms the combined snapshot separately to
+produce the aggregate preview.
+
+Output reuse requires verified deterministic behavior and complete file-local
+inputs. Unknown inputs disable reuse. The helper compares the tool, path,
+content, configuration and environment before reusing output within the current
+operation. It leaves ownership unassigned.
+
+Applying edits requires a separate exact absorb plan with semantic ownership
+evidence and complete-tree proofs. A failed validation check never authorizes
+fixes. In ordinary auto mode, the user must approve proposal execution. A
+proposal does not authorize source changes, validation or readiness receipts,
+publication or cleanup. See
+[content-transformation proposals](pr-graph.md#propose-content-transformations).
+
 When you request a regression investigation, approve a separate
 `plan localize --graph <id> --spec <json>`. The helper tests an explicit
 integration baseline and a fixed list of node combinations. Each combination
@@ -308,7 +325,7 @@ with this task and invocation and does not apply to other skills. Ordinary
 [examples](pr-graph.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations require

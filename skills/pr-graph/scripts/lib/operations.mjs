@@ -22,6 +22,7 @@ import { readPullRequests } from "./observations.mjs";
 import { planAbsorb, verifyAbsorb } from "./absorb.mjs";
 import { createValidationPlan, applyValidationPlan, validationRecoveryPlan, applyValidationRecovery } from "./validation.mjs";
 import { createLocalizationPlan, applyLocalizationPlan } from "./localization.mjs";
+import { createTransformationPlan, applyTransformationPlan } from "./transformations.mjs";
 import { createFreezePlan, applyFreezePlan, checkFreezePlan, assertFreezes,
   assertFrozenObservations, freezeReport, mergeFreezes } from "./freezes.mjs";
 import { createFreshnessPlan, applyFreshnessPlan, operationFreshness, freshnessReader } from "./freshness.mjs";
@@ -36,7 +37,7 @@ const FORWARD_TARGET = new Set(["retarget", "describe"]);
 const ACTIONS = new Set([...SHAPE, "publish", "sync", "retarget", "ready", "merge", "backup",
   "fetch-backup", "restore", "resolve", "abort", "cleanup", "describe", "reconcile", "unlock",
   "record-landing", "adopt", "checkpoint", "remove-retired", "import-graph", "export-history", "import-history",
-  "publication-policy", "review-freeze", "validate", "localize", "extend-freshness"]);
+  "publication-policy", "review-freeze", "validate", "localize", "transform", "extend-freshness"]);
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
 
@@ -613,6 +614,7 @@ function preparePlan(ctx, action, options = {}) {
   }
   if (action === "validate") return createValidationPlan(ctx, options, validationIO(ctx));
   if (action === "localize") return createLocalizationPlan(ctx, options, validationIO(ctx));
+  if (action === "transform") return createTransformationPlan(ctx, options, validationIO(ctx));
   if (["export-history", "import-history"].includes(action)) {
     return createHistoryTransferPlan(ctx, action, options);
   }
@@ -1722,6 +1724,7 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
     if (plan.action === "publication-policy") return applyPolicyPlan(ctx, plan);
     if (plan.action === "review-freeze") return applyFreezePlan(ctx, plan, validationIO(ctx));
     if (plan.action === "localize") return applyLocalizationPlan(ctx, plan, validationIO(ctx), state.journals(ctx));
+    if (plan.action === "transform") return applyTransformationPlan(ctx, plan, validationIO(ctx), state.journals(ctx));
     if (plan.action === "validate") {
       const journal = state.readJson(state.journalFile(ctx, plan.approval), true);
       const journals = state.journals(ctx);
@@ -2098,7 +2101,7 @@ function recoveryPlan(ctx, action, options) {
   requireValue(journal.id === options.operation, "Operation journal identity mismatch.");
   requireValue(!journal.worktreeReusedBy,
     `Operation worktree was transferred to ${journal.worktreeReusedBy}; recover or clean its latest owner instead.`);
-  if (["validate", "localize"].includes(journal.plan.action)) return seal(validationRecoveryPlan(ctx, action, options, journal));
+  if (["validate", "localize", "transform"].includes(journal.plan.action)) return seal(validationRecoveryPlan(ctx, action, options, journal));
   const graph = state.load(ctx, journal.plan.graph?.id ?? options.graph, true);
   const cwd = worktreePath(ctx, journal);
   if (action === "reconcile") {
@@ -2220,7 +2223,7 @@ function applyRecovery(ctx, plan) {
     "Subprocess termination is unresolved; do not recover while execution may remain active.");
   requireValue(!journal.pendingExecution || executionStopped(journal.pendingExecution),
     "Interrupted subprocess termination is unresolved; do not recover while execution may remain active.");
-  if (["validate", "localize"].includes(journal.plan.action)) {
+  if (["validate", "localize", "transform"].includes(journal.plan.action)) {
     requireValue(plan.validationRecovery, "Validation recovery requires its own exact plan.");
     return applyValidationRecovery(ctx, plan, journal);
   }
@@ -2481,11 +2484,13 @@ function operationDiagnostics(ctx, id, offline = false) {
       ...(j.executionTimeout ? { executionTimeout: j.executionTimeout } : {}),
       ...(j.pendingExecution ? { pendingExecution: j.pendingExecution } : {}),
       ...(extension ? { freshnessExtension: extension } : {}),
-      ...(["validate", "localize"].includes(j.plan.action) ? {
+      ...(["validate", "localize", "transform"].includes(j.plan.action) ? {
         worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
           j.validationResults.filter((r) => r.worktree).map((r) => r.worktree),
         validationResults: j.validationResults, pendingValidation: j.pendingValidation ?? null,
         ...(j.plan.action === "localize" ? { localization: { diagnosticOnly: true, spec: j.plan.spec },
+          pendingComposition: j.pendingComposition ?? null } : {}),
+        ...(j.plan.action === "transform" ? { transformation: { proposalOnly: true, spec: j.plan.spec },
           pendingComposition: j.pendingComposition ?? null } : {}),
         ...(j.pendingValidations ? { pendingValidations: j.pendingValidations } : {}),
         ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
