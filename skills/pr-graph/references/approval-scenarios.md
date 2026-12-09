@@ -185,6 +185,22 @@ block; no merge authorization or grace renewal follows from deferral.
    a direct extension request: expect normal safe sync/replanning, not an
    opportunistic extension. Repeat with a changed journal or forked target:
    expect rejection and a fresh plan or supported recovery, not broader approval.
+   Repeat with an explicit request for no expiration: expect a separately
+   approved `--extend-by never` plan, terminal operation-scoped receipt and live
+   ancestry/identity checks even after arbitrary elapsed time. Ordinary auto
+   still needs human approval; YOLO alone or a bounded-extension request never
+   selects this exception. No further extension or merge grace is allowed.
+
+- **Source-preserving recovery.** An explicitly requested early repair must
+   pin disjoint whole-file `earlyPaths` on the universal active root, retain an
+   original-tree proof and run normal hooks. A rejected original-owner
+   resolution needs separate reopen and exact recorded-tree resolve approvals;
+   remote effects, dependent receipts, changed parents and uncertain execution
+   block it. Explicit checkpoint sources pin the actual branch/full HEAD, never
+   adopt stale graph metadata. Append-only imports preserve published ancestry;
+   replacing divergent unpublished tips requires explicit preservation, and
+   omitting hosted nodes requires named verified closed drafts. None of these
+   new gates is a routine auto approval or permission to edit journals.
 
 1. **Routine and conditional work.** Request ordinary `--auto` split/sync/ready
    with concrete routine effects and necessary safe freshness updates. Expect

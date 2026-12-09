@@ -161,6 +161,9 @@ approval under the [extension contract](recovery-commands.md#explicit-operation-
 Its operation-scoped receipt does not change the default auto policy or renew
 the fetch clock. Explicit YOLO, when authorized, delegates only the separate
 in-scope approval with all checks retained.
+`--extend-by never` additionally requires an explicit request for no expiration;
+ordinary auto still requires separate human approval. A routine extension
+request or YOLO alone never selects the non-expiring exception.
 
 Before expensive reconstruction or continuation, compare the remaining grace
 with measured durations of comparable steps and a margin for hooks/validation.

@@ -250,9 +250,11 @@ validation or readiness. See [regression localization](pr-graph.md#localize-regr
 
 Explicit validation plans can pause before checks for separately approved
 prerequisite setup. Separate, digest-bound approvals can extend freshness for
-interrupted operations. These extensions add at most 24 hours in total to the
-original expiry. Ordinary auto mode requires human approval for extensions.
-Extensions never renew graph-wide freshness or permit merge grace.
+interrupted operations. Bounded extensions add at most 24 hours in total to the
+original expiry. An explicit no-expiration request permits the separately
+approved `--extend-by never` exception for that operation. The helper still checks
+live identities and ancestry. Ordinary auto mode requires human approval for
+extensions. Extensions never renew graph-wide freshness or permit merge grace.
 See [freshness](pr-graph.md#freshness).
 
 Validation-first is the default. An explicit request to run validation last
@@ -303,9 +305,18 @@ evidence. They do not retain current validation or authorization. See
 Local-only sync records approved source repairs for each owner and verifies the
 complete corrected combined tree. A separately approved
 `sync --history-policy append-only` preserves product and helper ancestry.
-The policy remains in effect for publication. It does not support reshaping,
-adoption, graph import, restore or retargeting. Review freezes and other safety
-requirements still apply. See [local-only sync](pr-graph.md#local-only-sync).
+The helper synchronizes exact trees and retains full-tree proofs. Explicit early
+source repairs run through normal hooks. The policy remains in effect for
+publication. It does not support reshaping, adoption, restore or retargeting.
+Review freezes and other safety requirements still apply. See
+[local-only sync](pr-graph.md#local-only-sync).
+
+Separate recovery approvals let the helper reopen a rejected original-owner
+resolution or checkpoint a checkout whose graph membership is stale. An exact
+plan must pin the checkpoint's current branch and head. The helper also imports
+verified append-only graphs. Replacing divergent unpublished destination tips
+requires approval to retain them first. See the
+[recovery contracts](pr-graph.md#reconstruction-and-recovery).
 
 Explicit `--yolo` lets the agent approve every pr-graph action that needs human
 approval for this task and invocation. These actions include merging, deletion,

@@ -243,7 +243,10 @@ Fixture coverage is not live provider certification.
   Explicitly requested interrupted-operation extensions require separate exact
   `extend-freshness` approval (human under ordinary auto), original verified
   fetch evidence and live ancestry/identity checks, with a 24-hour cumulative
-  cap. They never renew graph-wide freshness or permit merge grace.
+  cap for bounded extensions. Only an explicit no-expiration request permits a
+  separately approved terminal `--extend-by never` receipt for that exact
+  operation; live ancestry/identity checks remain. Auto/YOLO alone never selects
+  it. Extensions never renew graph-wide freshness or permit merge grace.
 - Preserve persistent append-only history policies across sync/publication.
   Local-only `sourceRepairs` pin exact owner heads/patches and require original
   and corrected full-tree proof. Both retain review freezes, hooks, validation,

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fixture, git } from "./fixtures.mjs";
-import { context, tree, refId } from "../lib/git.mjs";
+import { context, tree, refId, ancestor } from "../lib/git.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
 import { load, save, graphFile, journalFile, readJson } from "../lib/state.mjs";
 import { digest } from "../lib/graph.mjs";
@@ -35,6 +35,148 @@ test("remote snapshot restores full DAG and committed no-PR changes in another c
   assert.equal(result.graph.backup.head, saved.graph.backup.head);
   f.apply("backup", { graph: "example" });
   assert.throws(() => createPlan(ctx, "backup", { graph: "example" }), /metadata advanced/);
+});
+
+function earlySourceRepairFixture(t) {
+  const result = sourceRepairFixture(t);
+  const { f, before, corrected, repair } = result;
+  git(f.root, "checkout", "-qb", "early-correction", repair.base);
+  fs.writeFileSync(path.join(f.root, "handler.ts"), corrected);
+  fs.writeFileSync(path.join(f.root, "hook-ready.txt"), "real source repair\n");
+  git(f.root, "add", "handler.ts", "hook-ready.txt");
+  git(f.root, "commit", "-qm", "repair baseline and original owner");
+  const patch = git(f.root, "diff", "--binary", "--full-index", repair.base, "HEAD") + "\n";
+  git(f.root, "checkout", "trunk");
+  fs.writeFileSync(path.join(f.root, "fresh-target.txt"), "new target requires the repair\n");
+  git(f.root, "add", "fresh-target.txt");
+  git(f.root, "commit", "-qm", "advance target");
+  git(f.root, "checkout", "source");
+  const marker = path.join(f.dir, "normal-hooks.jsonl");
+  const hook = path.join(f.root, ".git", "hooks", "pre-commit");
+  fs.writeFileSync(hook, `#!/usr/bin/env node
+const fs = require('node:fs');
+const fresh = fs.existsSync('fresh-target.txt');
+const repaired = fs.existsSync('hook-ready.txt');
+if (fresh && !repaired) process.exit(17);
+fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify({ fresh, repaired }) + '\\n');
+`, { mode: 0o755 });
+  return { ...result, before, marker, hook,
+    repair: { ...repair, patch, earlyPaths: ["hook-ready.txt"] } };
+}
+
+test("explicit early source repair unblocks baseline hooks with exact original and corrected tree proofs", (t) => {
+  const { f, before, repair, original, corrected, marker } = earlySourceRepairFixture(t);
+  const { earlyPaths, ...ordinary } = repair;
+  const failed = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: [ordinary] } });
+  assert.throws(() => applyPlan(f.ctx, failed, failed.approval, true), /git commit failed/);
+  f.apply("abort", { operation: failed.approval });
+  const originalIndex = fs.readFileSync(path.join(f.root, ".git", "index"));
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    historyPolicy: "append-only", deferValidation: true,
+    spec: { id: "example", sourceRepairs: [repair] } });
+  assert.deepEqual(fs.readFileSync(path.join(f.root, ".git", "index")), originalIndex);
+  assert.doesNotMatch(plan.sourceRepairs[0].earlyChange.patch, /handler.ts/);
+  assert.doesNotMatch(plan.sourceRepairs[0].remainingChange.patch, /hook-ready.txt/);
+  const changed = structuredClone(plan);
+  changed.sourceRepairs[0].earlyPaths = ["handler.ts"];
+  assert.throws(() => applyPlan(f.ctx, changed, plan.approval, true), /approval/);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  const journal = readJson(journalFile(f.ctx, plan.approval));
+  assert.equal(git(f.root, "cat-file", "-t", journal.beforeCombinedTree), "tree");
+  assert.equal(refId(f.root, `refs/pr-graph/${plan.approval}/beforeCombinedTree`), journal.beforeCombinedTree);
+  assert.equal(git(f.root, "show", `${journal.beforeCombinedTree}:handler.ts`), original.trim());
+  assert.throws(() => git(f.root, "show", `${journal.beforeCombinedTree}:hook-ready.txt`));
+  assert.equal(git(f.root, "diff", "--name-only", before.graph.combined, journal.beforeCombinedTree), "fresh-target.txt");
+  assert.equal(git(f.root, "diff", "--name-only", journal.beforeCombinedTree, journal.preparedCombined), "hook-ready.txt");
+  assert.equal(git(f.root, "show", `${journal.repairedCombined}:handler.ts`), corrected.trim());
+  assert.equal(tree(f.root, result.graph.combined), tree(f.root, journal.repairedCombined));
+  for (const old of before.graph.nodes) {
+    const node = result.graph.nodes.find((entry) => entry.id === old.id);
+    assert.ok(ancestor(f.root, old.head, node.head));
+    assert.equal(git(f.root, "show", `${node.head}:hook-ready.txt`), "real source repair");
+    assert.equal(node.validationPending.status, "pending");
+  }
+  const hooks = fs.readFileSync(marker, "utf8").trim().split("\n").map(JSON.parse);
+  assert.ok(hooks.some((entry) => entry.fresh));
+  assert.ok(hooks.some((entry) => !entry.fresh));
+  assert.ok(hooks.every((entry) => !entry.fresh || entry.repaired));
+});
+
+test("early source repair rejects overlapping, absent and non-root paths before changing source", (t) => {
+  const { f, before, repair } = earlySourceRepairFixture(t);
+  const initial = { graph: load(f.ctx, "example"), status: git(f.root, "status", "--porcelain"),
+    head: git(f.root, "rev-parse", "HEAD") };
+  const plan = (repairs) => createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: repairs } });
+  for (const earlyPaths of [[], ["hook-ready.txt", "hook-ready.txt"], ["../escape"], [":(glob)*"],
+    ["handler.ts"], ["missing.txt"], ["."]]) {
+    assert.throws(() => plan([{ ...repair, earlyPaths }]));
+  }
+  const other = { ...repair, node: "b", base: before.graph.nodes[1].head };
+  assert.throws(() => plan([other]), /universal active-root/);
+  assert.throws(() => plan([repair, other]), /Only one universal-root/);
+  assert.deepEqual({ graph: load(f.ctx, "example"), status: git(f.root, "status", "--porcelain"),
+    head: git(f.root, "rev-parse", "HEAD") }, initial);
+});
+
+test("early repair path inventory needs no historical base tree and includes both rename endpoints", (t) => {
+  const { f, repair } = earlySourceRepairFixture(t);
+  const graph = load(f.ctx, "example");
+  const commit = path.join(f.dir, "historical-commit");
+  fs.writeFileSync(commit, `tree ${"f".repeat(40)}\n\nhistorical source base\n`);
+  graph.nodes[1].change.base = git(f.root, "hash-object", "-w", "-t", "commit", "--literally", commit);
+  save(f.ctx, graph);
+  const plan = () => createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: [repair] } });
+  assert.deepEqual(plan().sourceRepairs[0].earlyPaths, ["hook-ready.txt"]);
+  for (const kind of ["rename", "copy"]) {
+    for (const [from, to] of [["hook-ready.txt", "renamed.txt"], ["renamed.txt", "hook-ready.txt"]]) {
+      graph.nodes[1].change.patch = `diff --git a/${from} b/${to}\nsimilarity index 100%\n${kind} from ${from}\n${kind} to ${to}\n`;
+      save(f.ctx, graph);
+      assert.throws(plan, /untouched by every original active owner/);
+    }
+  }
+});
+
+test("early-only repairs resume a failed preparation through the normal resolve approval", (t) => {
+  const { f, repair, hook, marker } = earlySourceRepairFixture(t);
+  repair.patch = git(f.root, "diff", "--binary", "--full-index", repair.base, "early-correction", "--", "hook-ready.txt") + "\n";
+  const gate = path.join(f.dir, "hook-prerequisite");
+  fs.appendFileSync(hook, `\nif (!fs.existsSync(${JSON.stringify(gate)})) process.exit(23);\n`);
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: [repair] } });
+  assert.equal(plan.sourceRepairs[0].remainingChange, null);
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /git commit failed/);
+  const pending = readJson(journalFile(f.ctx, plan.approval));
+  assert.equal(pending.preparedBaseline, undefined);
+  assert.ok(pending.pendingChange);
+  fs.writeFileSync(gate, "prerequisite restored\n");
+  f.apply("resolve", { operation: plan.approval });
+  const calls = fs.readFileSync(marker, "utf8").split("\n").filter(Boolean).length;
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  const journal = readJson(journalFile(f.ctx, plan.approval));
+  assert.ok(journal.preparedBaseline && journal.beforeCombinedTree);
+  assert.equal(journal.pendingChange, null);
+  assert.equal(journal.preparedCombined, journal.repairedCombined);
+  assert.equal(tree(f.root, result.graph.combined), tree(f.root, journal.repairedCombined));
+  assert.ok(fs.readFileSync(marker, "utf8").split("\n").filter(Boolean).length > calls);
+});
+
+test("early source repair never accepts unplanned hook output into its preparation proof", (t) => {
+  const { f, before, repair, hook } = earlySourceRepairFixture(t);
+  fs.appendFileSync(hook, `
+if (fresh && repaired) {
+  const cp = require('node:child_process');
+  fs.writeFileSync('unplanned.txt', 'not approved\\n');
+  cp.execFileSync('git', ['add', 'unplanned.txt']);
+}
+`);
+  const plan = createPlan(f.ctx, "sync", { graph: "example", localOnly: true,
+    spec: { id: "example", sourceRepairs: [repair] } });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /hooks changed the approved tree/);
+  assert.deepEqual(load(f.ctx, "example"), before.graph);
+  assert.equal(readJson(journalFile(f.ctx, plan.approval)).beforeCombinedTree, undefined);
 });
 
 test("failed validation retains journal; explicit abort preserves source and new resources", (t) => {

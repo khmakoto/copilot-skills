@@ -8,6 +8,7 @@ import * as state from "../lib/state.mjs";
 import { context, refId } from "../lib/git.mjs";
 import { loadPolicy } from "../lib/publication.mjs";
 import { freezeReport } from "../lib/freezes.mjs";
+import { normalizeChange } from "../lib/changes.mjs";
 
 function setup(t) {
   const f = fixture({ remote: true, names: ["a", "b"] });
@@ -255,4 +256,138 @@ test("import allows verified forward target previews without renewing snapshot f
   assert.equal(result.graph.targetSha, f.base);
   assert.equal(result.graph.integration.verifiedAt, undefined);
   assert.equal(refId(f.root, "refs/heads/trunk"), f.base);
+});
+
+function unpublished(t) {
+  const f = setup(t);
+  const published = f.incoming.nodes[1].head;
+  git(f.source.root, "checkout", f.b.branch);
+  fs.writeFileSync(path.join(f.source.root, "local-repair.txt"), "preserve pending repair\n");
+  git(f.source.root, "add", "local-repair.txt");
+  git(f.source.root, "-c", "user.name=Import Test", "-c", "user.email=import@example.invalid",
+    "commit", "-qm", "Pending local repair");
+  f.b.head = git(f.source.root, "rev-parse", "HEAD");
+  f.b.change = normalizeChange(f.source.root, { base: f.b.base, head: f.b.head });
+  git(f.source.root, "branch", f.b.baseBranch, f.b.base);
+  f.incoming.historyPolicy = "append-only";
+  f.incoming.combined = f.b.head;
+  f.incoming.lastOperation = "9".repeat(64);
+  const receipt = { id: f.incoming.lastOperation, status: "done", remoteStarted: false,
+    plan: { action: "sync", localOnly: true, facts: {
+      remote: { [f.b.branch]: published }, prs: { [f.b.id]: structuredClone(f.b.pr) },
+    } }, candidate: structuredClone(f.incoming) };
+  state.atomicJson(state.journalFile(f.source, receipt.id), receipt);
+  state.save(f.source, f.incoming);
+  git(f.source.root, "checkout", "trunk");
+  return { ...f, receipt, published };
+}
+
+test("append-only import preserves unpublished candidate, published history and explicit divergent local tips", (t) => {
+  const f = unpublished(t);
+  assert.throws(f.plan, /preserveLocalRefs/);
+  const plan = createPlan(f.ctx, "import-graph", { graph: "example", sourceRepo: f.source.root,
+    spec: { id: "example", preserveLocalRefs: true } });
+  assert.equal(plan.preservedLocalRefs.length, 1);
+  const prior = f.graph.nodes[1].head;
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.graph.historyPolicy, "append-only");
+  assert.equal(result.graph.nodes[1].head, f.b.head);
+  assert.equal(result.graph.nodes[1].pr.head, f.published);
+  assert.equal(git(f.root, "show", `${f.b.head}:local-repair.txt`), "preserve pending repair");
+  assert.equal(refId(f.root, `refs/pr-graph/${plan.approval}/original/${prior}`), prior);
+  assert.equal(git(f.root, "ls-remote", "upstream", `refs/heads/${f.b.branch}`).split(/\s/)[0], f.published);
+  assert.deepEqual(state.load(f.source, "example"), f.incoming);
+});
+
+test("unpublished ADO import accepts case-equivalent PR URLs but rejects different identities and human edits", (t) => {
+  const f = unpublished(t);
+  const url = `https://dev.azure.com/org/Office/_git/repo/pullrequest/${f.b.pr.id}`;
+  f.b.pr.url = url;
+  f.prs[f.b.pr.id].url = url.toLowerCase();
+  f.receipt.candidate = structuredClone(f.incoming);
+  state.atomicJson(state.journalFile(f.source, f.receipt.id), f.receipt);
+  state.save(f.source, f.incoming);
+  const options = { graph: "example", sourceRepo: f.source.root,
+    spec: { preserveLocalRefs: true } };
+  const plan = createPlan(f.ctx, "import-graph", options);
+  f.prs[f.b.pr.id].body = "new human text";
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /PR changed/);
+  f.prs[f.b.pr.id].body = f.b.pr.body;
+  f.prs[f.b.pr.id].url = url.replace("/_git/repo/", "/_git/another/");
+  assert.throws(() => createPlan(f.ctx, "import-graph", options), /Live PR differs/);
+  f.prs[f.b.pr.id].url = url;
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.graph.nodes[1].head, f.b.head);
+});
+
+test("unpublished import rejects missing, altered or noncompleted source receipts and publication drift", (t) => {
+  const f = unpublished(t);
+  const plan = createPlan(f.ctx, "import-graph", { graph: "example", sourceRepo: f.source.root,
+    spec: { preserveLocalRefs: true } });
+  const file = state.journalFile(f.source, f.receipt.id);
+  state.atomicJson(file, { ...f.receipt, status: "aborted" });
+  assert.throws(f.plan, /completed local-only source candidate/);
+  state.atomicJson(file, { ...f.receipt, extra: "changed after approval" });
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /receipt changed/);
+  state.atomicJson(file, f.receipt);
+  f.prs[f.b.pr.id].body = "new human text";
+  assert.throws(() => createPlan(f.ctx, "import-graph", { graph: "example", sourceRepo: f.source.root,
+    spec: { preserveLocalRefs: true } }), /Live PR differs/);
+  assert.equal(refId(f.root, `refs/heads/${f.b.branch}`), f.graph.nodes[1].head);
+});
+
+test("append-only import refuses published-history replacement and policy removal", (t) => {
+  const f = setup(t);
+  f.incoming.historyPolicy = "append-only";
+  state.save(f.source, f.incoming);
+  // The destination's old published tip is not an ancestor of setup's replacement.
+  git(f.root, "push", "-q", "--force-with-lease", "upstream", `${f.graph.nodes[1].head}:${f.b.branch}`);
+  f.prs[f.b.pr.id] = structuredClone(f.graph.nodes[1].pr);
+  assert.throws(() => createPlan(f.ctx, "import-graph", { graph: "example", sourceRepo: f.source.root,
+    spec: { preserveLocalRefs: true } }), /Live PR differs/);
+  f.graph.historyPolicy = "append-only";
+  state.save(f.ctx, f.graph);
+  delete f.incoming.historyPolicy;
+  state.save(f.source, f.incoming);
+  assert.throws(f.plan, /remove append-only/);
+});
+
+test("private-tip preservation never permits a non-fast-forward published source candidate", (t) => {
+  const f = unpublished(t);
+  const replacement = git(f.source.root, "-c", "user.name=Import Test",
+    "-c", "user.email=import@example.invalid", "commit-tree", `${f.b.head}^{tree}`,
+    "-p", f.b.base, "-m", "Replacement missing published ancestry");
+  f.b.head = replacement;
+  f.b.change = normalizeChange(f.source.root, { base: f.b.base, head: replacement });
+  f.incoming.combined = replacement;
+  f.receipt.candidate = structuredClone(f.incoming);
+  git(f.source.root, "update-ref", `refs/heads/${f.b.branch}`, replacement);
+  state.atomicJson(state.journalFile(f.source, f.receipt.id), f.receipt);
+  state.save(f.source, f.incoming);
+  assert.throws(() => createPlan(f.ctx, "import-graph", { graph: "example", sourceRepo: f.source.root,
+    spec: { preserveLocalRefs: true } }), /non-fast-forward/);
+  assert.equal(git(f.root, "ls-remote", "upstream", `refs/heads/${f.b.branch}`).split(/\s/)[0], f.published);
+});
+
+test("explicit detachment retains omitted closed draft PR refs and rejects live or changed PRs", (t) => {
+  const f = setup(t);
+  const old = f.graph.nodes[1];
+  old.head = f.b.head;
+  old.pr = structuredClone(f.prs[old.pr.id]);
+  state.save(f.ctx, f.graph);
+  const retainedLocalHead = refId(f.root, `refs/heads/${old.branch}`);
+  f.incoming.nodes = [f.incoming.nodes[0]];
+  state.save(f.source, f.incoming);
+  const options = { graph: "example", sourceRepo: f.source.root,
+    spec: { detachClosedNodes: [old.id] } };
+  assert.throws(() => createPlan(f.ctx, "import-graph", options), /verified closed draft/);
+  f.prs[old.pr.id].state = "closed";
+  const plan = createPlan(f.ctx, "import-graph", options);
+  f.prs[old.pr.id].body = "changed after approval";
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /Detached PR changed/);
+  f.prs[old.pr.id].body = old.pr.body;
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.graph.nodes.length, 1);
+  assert.equal(refId(f.root, `refs/heads/${old.branch}`), retainedLocalHead);
+  assert.equal(state.readJson(state.journalFile(f.ctx, plan.approval)).plan.previous.nodes[1].pr.id, old.pr.id);
 });

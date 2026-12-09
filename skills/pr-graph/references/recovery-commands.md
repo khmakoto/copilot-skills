@@ -59,9 +59,22 @@ node "<helper>" plan import-graph --repo "<destination>" --graph feature --sourc
 
 Use this separately approved recovery when a verified local clone has newer
 node ownership or dependencies that `adopt` cannot represent. It can replace
-an existing graph's shape, but cannot omit unlanded nodes or hosted retired
-nodes, change integration targets, or change existing landing receipts.
+an existing graph's shape, but cannot normally omit unlanded nodes or hosted
+retired nodes, change integration targets, or change existing landing receipts.
 Approval is required even in auto mode.
+
+An optional `--spec` accepts only `id`, `detachClosedNodes` and
+`preserveLocalRefs`. Explicitly named omitted hosted nodes must be unlanded,
+closed drafts with exact retained source and live remote heads. Their complete
+observations are pinned and rechecked; their branches and old manifest remain.
+Unpublished incoming realizations require an exact completed local-only
+sync/absorb source receipt and unchanged recorded publication. Append-only
+policy cannot be removed, and every published product/helper ref must remain
+an ancestor of the imported tip. Divergent unpublished destination tips require
+explicit `preserveLocalRefs: true`; apply retains their exact old objects under
+operation-scoped `refs/pr-graph/<approval>/original/<sha>` in the same ref
+transaction before replacing the listed local refs. This does not authorize
+remote history replacement or transfer executable source journals.
 
 The plan pins both manifests, repository identities, source branches, live
 product/helper refs and PR bodies, states and heads. Apply fetches only exact
@@ -125,6 +138,9 @@ needs human approval unless task-scoped YOLO covers the exact requested plan.
 To release an occupied graph node while retaining an exact local source
 checkpoint, prepare `plan checkpoint --graph <id> --spec <json> --out <plan>`.
 Its spec contains `id`, a new local `branch`, and the exact commit `message`.
+For stale graph membership, optional `source: {branch, head}` must pin the
+exact current symbolic branch and full HEAD; omission keeps the recorded-node
+requirement. This exception preserves source without adopting graph metadata.
 Only already-staged content is accepted; unstaged/untracked work is refused.
 It switches this checkout to the new branch and commits through hooks, leaving
 the original graph branch and all remote refs untouched. This preservation
@@ -243,7 +259,16 @@ import or restore is not verified fetch evidence. The helper validates the
 recorded evidence, not the historical network fetch itself: the original
 preflight still must have verified its success.
 
-Durations are positive integer `ms`, `s`, `m`, `h` or `d` quantities, at most
+An explicit request for no time expiration permits `--extend-by never` in a
+separately approved plan. Its receipt pins `noExpiration: true`,
+`extendByMs: null` and `newExpiresAt: null`. This terminal receipt removes only
+the elapsed-time limit for its exact original operation; live ancestry, pinned
+identities, ownership, hooks, validation and publication checks still apply.
+No further extension can follow it. Neither ordinary auto nor YOLO alone
+requests this exception; retain the bounded default unless no expiration was
+explicitly requested. It never renews graph-wide freshness or permits merge grace.
+
+Bounded durations are positive integer `ms`, `s`, `m`, `h` or `d` quantities, at most
 24 hours per extension **and cumulatively** per operation, with safe-integer and
 date bounds. Extensions add to the existing expiry, not `now`. Repeated plans
 chain to the exact preceding receipt; conflicting plans, changed original
@@ -281,6 +306,34 @@ its approved effective window and live ancestry; it does not transfer the receip
 to the recovery operation or renew either clock. Receipts are local digest-verified approval evidence,
 not cryptographic attestations against an actor rewriting the whole local
 approval/state store; protect that store like other saved approvals.
+
+### Reopening a rejected original-owner resolution
+
+If a local-only append-only sync rejects its most recent conflict resolution
+because the original owned tree differs from the recorded source, a separate
+`plan resolve --operation <digest> --spec <json>` may specify only
+`{"reopenRejectedSource":"<node-id>"}`. This is new recovery approval, not a
+way to accept changed source or edit the original plan.
+
+The operation must have no local branch, remote or provider effects, pending
+change/history merge, dependent reconstruction receipts or transferred worker.
+The graph, owner recipe, execution fingerprint, current resolution and private
+commit pin must still match. Differences must be confined to originally
+conflicted files. Execution deadlines and termination-backed ownership checks
+remain mandatory. The exact plan retains the rejected commit/receipt before
+reopening its staged content at its original parent.
+
+Restore and stage the complete recorded owner tree, then separately plan and
+approve ordinary `resolve` through normal hooks. Different parents, unrelated
+commits and any other staged tree are refused. Continue the unchanged original
+operation only after resolution succeeds; all original preservation, freshness
+and validation gates remain. New semantic fixes still require human approval
+in ordinary auto mode.
+
+For ordinary large-patch resolution, the complete patch remains in the exact
+plan. Its effect summary references that patch by field name, SHA-256 and byte
+count rather than duplicating it. Tree-bound append-only recovery instead pins
+the independently composed tree and original parent; no patch is substituted.
 
 ### Backup and interrupted-operation commands
 

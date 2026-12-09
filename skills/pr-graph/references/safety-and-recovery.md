@@ -284,8 +284,11 @@ already-staged source on a new local branch before reconstructing its occupied
 graph node. The spec contains the graph `id`, new `branch`, and exact commit
 `message`. This separate preservation operation needs concrete approval and
 does not reconstruct against main/master, publish, or change graph metadata.
-The checkout HEAD must match its recorded node; a stale integration snapshot
-does not prevent preserving work on its original authored base.
+The checkout HEAD must match its recorded node unless optional
+`source: {branch, head}` pins the exact current symbolic branch and full HEAD
+despite stale graph membership. A stale integration snapshot does not prevent
+preserving work on its original authored base. Neither form adopts source
+into graph metadata.
 
 The plan refuses unstaged or untracked work rather than staging it implicitly.
 Apply rechecks the exact staged patch, creates and switches only this checkout

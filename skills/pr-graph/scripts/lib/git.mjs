@@ -103,6 +103,16 @@ export function commitId(cwd, ref) {
 
 export const tree = (cwd, ref) => out(cwd, ["rev-parse", "--verify", `${ref}^{tree}`]);
 
+export function withTemporaryIndex(cwd, fn) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pr-graph-index-"));
+  try {
+    return fn((args, input) => run("git", args, cwd, input,
+      { GIT_INDEX_FILE: path.join(directory, "index") }));
+  } finally {
+    if (!executionInterrupted()) fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 export function refId(cwd, ref) {
   const result = git(cwd, ["show-ref", "--verify", "--quiet", ref], undefined, true);
   requireValue([0, 1].includes(result.status), result.stderr);

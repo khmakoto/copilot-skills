@@ -698,7 +698,9 @@ test("extension scope cannot be copied to another operation and merge remains st
   const advanced = git(f.root, "commit-tree", `${f.base}^{tree}`, "-p", f.base, "-m", "Target advanced");
   git(f.root, "push", "-q", "upstream", `${advanced}:refs/heads/main`);
   assert.throws(() => applyPlan(f.ctx, merge, merge.approval, true), /Remote ref changed/);
-  assert.throws(() => createPlan(f.ctx, "extend-freshness", { operation: merge.approval, extendBy: "1h" }), /never merge/);
+  for (const extendBy of ["1h", "never"]) {
+    assert.throws(() => createPlan(f.ctx, "extend-freshness", { operation: merge.approval, extendBy }), /never merge/);
+  }
   assert.equal(git(f.root, "ls-remote", "upstream", "refs/heads/main").split(/\s/)[0], advanced);
   const other = interruptedFreshness(t);
   const extension = other.extend();
@@ -836,4 +838,52 @@ test("external local squash landing needs an exact approved mapping, not SHA gue
   const synced = f.apply("sync", { graph: "example" });
   assert.deepEqual(synced.eligible, ["b"]);
   assert.equal(tree(f.root, synced.graph.combined), tree(f.root, f.head));
+});
+
+test("non-expiring receipt resumes only its original operation after arbitrary elapsed time", (t) => {
+  const f = interruptedFreshness(t);
+  const originalFile = journalFile(f.ctx, f.sync.approval);
+  const original = fs.readFileSync(originalFile, "utf8");
+  const bounded = f.extend();
+  applyPlan(f.ctx, bounded, bounded.approval, true);
+  f.setClock(f.startedAt + 90 * 86400000);
+  const extension = f.extend("never");
+  assert.equal(extension.noExpiration, true);
+  assert.equal(extension.newExpiresAt, null);
+  assert.throws(() => applyPlan(f.ctx, extension, f.sync.approval, true), /approval/);
+  f.setClock(f.startedAt + 180 * 86400000);
+  applyPlan(f.ctx, extension, extension.approval, true);
+  assert.equal(fs.readFileSync(originalFile, "utf8"), original);
+  assert.throws(() => f.extend(), /already has a non-expiring/);
+  const status = inspect(f.ctx, f.graph.id);
+  assert.equal(status.freshness.a.integration.status, "stale");
+  const pending = status.operations.find((o) => o.id === f.sync.approval);
+  assert.equal(pending.freshness.a.integration.status, "grace");
+  assert.equal(pending.freshness.a.integration.noExpiration, true);
+  assert.equal(pending.freshnessExtension.effectiveExpiresAt, null);
+  assert.deepEqual(pending.freshnessExtension.receipts, [bounded.approval, extension.approval]);
+  const receiptFile = journalFile(f.ctx, extension.approval);
+  const receipt = fs.readFileSync(receiptFile, "utf8");
+  const forged = readJson(receiptFile);
+  delete forged.freshnessReceipt.noExpiration;
+  fs.writeFileSync(receiptFile, JSON.stringify(forged));
+  assert.throws(() => applyPlan(f.ctx, f.sync, f.sync.approval, true), /receipt/);
+  fs.writeFileSync(receiptFile, receipt);
+  fs.writeFileSync(f.allow, "approved fixture prerequisite");
+  const result = applyPlan(f.ctx, f.sync, f.sync.approval, true);
+  assert.equal(result.freshnessExtension.noExpiration, true);
+  assert.equal(result.graph.integration.verifiedAt, f.startedAt);
+  assert.equal(inspect(f.ctx, f.graph.id).freshness.a.integration.status, "stale");
+});
+
+test("CLI supports a separately approved non-expiring receipt", (t) => {
+  const f = interruptedFreshness(t, { startedAt: Date.now() - 10 * 86400000 });
+  const file = path.join(f.dir, "no-expiration.json");
+  const planned = cli(f.root, "plan", "extend-freshness", "--operation", f.sync.approval,
+    "--extend-by", "never", "--out", file, "--quiet");
+  assert.equal(planned.status, 0, planned.stderr);
+  const plan = JSON.parse(planned.stdout);
+  const applied = cli(f.root, "apply", "--plan", file, "--yes", "--approve", plan.approval, "--quiet");
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.equal(JSON.parse(applied.stdout).freshnessExtension.noExpiration, true);
 });

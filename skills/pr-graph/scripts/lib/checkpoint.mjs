@@ -37,7 +37,12 @@ export function createCheckpointPlan(ctx, options) {
     "Checkpoint branch already exists remotely.");
   const originalBranch = git.out(ctx.root, ["symbolic-ref", "--short", "HEAD"]);
   const head = git.commitId(ctx.root, "HEAD");
-  requireValue(graph.nodes.some((n) => n.branch === originalBranch && n.head === head),
+  if (spec.source !== undefined) {
+    requireValue(spec.source && Object.keys(spec.source).every((key) => ["branch", "head"].includes(key)) &&
+      spec.source.branch === originalBranch && spec.source.head === head,
+    "Explicit checkpoint source must match the exact current branch and full HEAD.");
+  }
+  requireValue(spec.source !== undefined || graph.nodes.some((n) => n.branch === originalBranch && n.head === head),
     "Checkpoint checkout is not the recorded graph node.");
   cleanOutsideIndex(ctx);
   const patch = staged(ctx);
