@@ -278,9 +278,10 @@ if (staged.split('\\n').includes('target.txt') && !fs.existsSync(${JSON.stringif
   fs.writeFileSync(marker, "allow");
   fs.writeFileSync(path.join(f.root, "unexpected.txt"), "untouched primary\n");
   const worker = j.pendingChange.worktree;
+  const originalTarget = fs.readFileSync(path.join(worker, "target.txt"));
   fs.writeFileSync(path.join(worker, "target.txt"), "unapproved\n");
   assert.throws(() => applyPlan(f.ctx, resolve, resolve.approval, true), /changed after approval/);
-  fs.writeFileSync(path.join(worker, "target.txt"), "new target\n");
+  fs.writeFileSync(path.join(worker, "target.txt"), originalTarget);
   applyPlan(f.ctx, resolve, resolve.approval, true);
   const result = applyPlan(f.ctx, plan, plan.approval, true);
   assert.equal(tree(f.root, result.graph.combined), tree(f.root, result.graph.nodes[0].head));
