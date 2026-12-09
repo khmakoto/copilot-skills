@@ -85,6 +85,16 @@ rebuilding. Storage tests measure serialized/written bytes, durable writes,
 retained size, and history-read work without elapsed-time thresholds. A future
 index needs separate measured justification and must remain rebuildable.
 
+Within one history read, snapshot digests, receipt-operation membership and
+snapshot-predecessor lookups are reused. A visited work queue traces persisted
+snapshots backwards from the current graph and completed journals whose
+candidates exactly match retained after snapshots. Legacy journal fallbacks
+and missing-predecessor diagnostics use those same boundary-local lookups.
+Receipt existence alone still does not prove persistence. Complete receipt and
+payload verification remains required, and subsequent history or operation-diff
+calls reread the evidence; no digest or persistence classification survives the
+read boundary.
+
 Online operation diagnostics group freshness-extension evidence by original
 operation once per read boundary, including entries identified by either their
 plan or receipt. Fetch-proof candidates are grouped by graph and exact fetch
@@ -132,6 +142,19 @@ instead of loading it twice. Sparse-receipt regressions retain exact verificatio
 and detect changed receipts and corrupt unselected payloads at the next boundary.
 These are bounded work-count measurements, not disk-latency or end-to-end speedup
 claims.
+
+Retained-history fixtures also compare digest-filename-ordered chains and
+branching evidence at 16, 32 and 64 transitions against repeated-scan
+reconciliation. They include receipt-only operations, legacy journals,
+digest-only predecessors and distinct interrupted candidates. Each decoded
+snapshot is hashed at most once per read, and membership/gap checks plus
+predecessor traversal have bounded relationship visits. Separate counters cover
+all hashed bytes, snapshot-only hashing and mandatory receipt verification.
+These bounds do not claim linear total history-query complexity: event sorting,
+node lineage, result construction and complete logical evidence sizes remain
+separate work. Regressions preserve persistence classifications across
+converging/duplicate/cyclic relationships and reject changed or corrupt evidence
+on the next read. No elapsed-time or end-to-end speedup is asserted.
 
 `scripts/__tests__/freshness-chain.test.mjs` measures valid chains of 8, 16, 32
 and 64 receipts, including shared approval text. Predecessor-property visits

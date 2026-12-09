@@ -69,6 +69,11 @@ export function history(ctx, graphId, nodeId, archive) {
 
 function retainedHistory(ctx, graphId) {
   const cache = new Map();
+  const digests = new WeakMap();
+  const snapshotDigest = (graph) => {
+    if (!digests.has(graph)) digests.set(graph, digest(graph));
+    return digests.get(graph);
+  };
   const current = state.load(ctx, graphId, true, cache);
   const journals = state.journals(ctx, (j) => j, cache).filter((j) => j.plan.graph?.id === graphId || j.plan.graphId === graphId);
   const byOperation = new Map(journals.map((j) => [j.id, j]));
@@ -87,9 +92,11 @@ function retainedHistory(ctx, graphId) {
   }) : [];
   const graphs = [current, ...records.flatMap((r) => [r.before, r.after]),
     ...journals.flatMap((j) => [j.plan.previous, j.candidate])].filter(Boolean);
-  const known = new Map(graphs.map((g) => [digest(g), g]));
+  const known = new Map(graphs.map((g) => [snapshotDigest(g), g]));
+  const operations = new Set(records.map((r) => r.operation));
   for (const journal of journals) {
-    if (records.some((r) => r.operation === journal.id)) continue;
+    if (operations.has(journal.id)) continue;
+    operations.add(journal.id);
     records.push({
       id: journal.id, operation: journal.id, action: journal.plan.action,
       source: journal.historyVersion === 1 ? "journal" : "legacy-journal",
@@ -99,26 +106,34 @@ function retainedHistory(ctx, graphId) {
   }
   // A receipt is written before the graph. Trace committed states backwards to
   // distinguish persisted history from an interrupted, not-yet-saved candidate.
-  const persisted = new Set(current ? [digest(current)] : []);
+  const persisted = new Set(current ? [snapshotDigest(current)] : []);
+  const predecessors = new Map();
+  const afterDigests = new Set();
   for (const r of records) {
+    if (!r.after) continue;
+    const after = snapshotDigest(r.after);
+    afterDigests.add(after);
+    if (r.before) {
+      if (!predecessors.has(after)) predecessors.set(after, new Set());
+      predecessors.get(after).add(snapshotDigest(r.before));
+    }
     const j = byOperation.get(r.operation);
-    if (j?.status === "done" && r.after && digest(j.candidate ?? null) === digest(r.after)) persisted.add(digest(r.after));
+    if (j?.status === "done" && j.candidate && snapshotDigest(j.candidate) === after) persisted.add(after);
   }
-  let grew;
-  do {
-    grew = false;
-    for (const r of records) {
-      if (r.before && r.after && persisted.has(digest(r.after)) && !persisted.has(digest(r.before))) {
-        persisted.add(digest(r.before));
-        grew = true;
+  const pending = [...persisted];
+  for (let i = 0; i < pending.length; i++) {
+    for (const before of predecessors.get(pending[i]) ?? []) {
+      if (!persisted.has(before)) {
+        persisted.add(before);
+        pending.push(before);
       }
     }
-  } while (grew);
-  return { current, journals, byOperation, records, graphs, persisted };
+  }
+  return { current, journals, byOperation, records, graphs, persisted, snapshotDigest, afterDigests };
 }
 
 function readHistory(ctx, graphId, nodeId, objects) {
-  const { current, journals, byOperation, records, graphs, persisted } = retainedHistory(ctx, graphId);
+  const { current, journals, byOperation, records, graphs, persisted, snapshotDigest, afterDigests } = retainedHistory(ctx, graphId);
   requireValue(typeof nodeId === "string" && /^[a-z0-9][a-z0-9-]*$/.test(nodeId), "Select --node explicitly.");
   const lineage = new Set([nodeId]);
   const links = graphs.flatMap((g) => g.nodes.flatMap((n) => [
@@ -145,11 +160,11 @@ function readHistory(ctx, graphId, nodeId, objects) {
   const addVersion = (graph, id) => {
     const value = snapshot(graph, id);
     if (!value) return null;
-    const key = digest({ graph: digest(graph), node: id });
+    const key = digest({ graph: snapshotDigest(graph), node: id });
     if (!versions.has(key)) {
       const missing = commitIds(value.node).filter((sha) => !available.get(sha));
       versions.set(key, { id: key, node: id, revision: graph.revision, snapshot: value,
-        persisted: persisted.has(digest(graph)), missingCommits: missing });
+        persisted: persisted.has(snapshotDigest(graph)), missingCommits: missing });
     }
     return key;
   };
@@ -172,7 +187,7 @@ function readHistory(ctx, graphId, nodeId, objects) {
       const { publication, validation } = matchingEvidence(journal, s, id);
       events.push({
         id: record.id, node: id, operation: record.operation, action: record.action,
-        status: journal?.status ?? "unknown", persisted: Boolean(record.after && persisted.has(digest(record.after))),
+        status: journal?.status ?? "unknown", persisted: Boolean(record.after && persisted.has(snapshotDigest(record.after))),
         source: record.source, recordedAt: record.recordedAt,
         before, after, changes: snapshotDifferences(before ? versions.get(before).snapshot : null, s),
         publication, validation, recoveries: journal?.recoveries ?? [], error: journal?.error ?? null,
@@ -181,9 +196,9 @@ function readHistory(ctx, graphId, nodeId, objects) {
   }
   const currentVersion = addVersion(current, nodeId);
   if (!current) gaps.add("No persisted graph exists; retained operation snapshots may be candidates only.");
-  else if (!records.some((r) => r.after && digest(r.after) === digest(current))) gaps.add("Current graph has no retained matching history event.");
+  else if (!afterDigests.has(snapshotDigest(current))) gaps.add("Current graph has no retained matching history event.");
   if (records.some((r) => r.before?.lastOperation &&
-    !records.some((previous) => previous.after && digest(previous.after) === digest(r.before)))) {
+    !afterDigests.has(snapshotDigest(r.before)))) {
     gaps.add("A before snapshot has no retained preceding history event.");
   }
   const ordered = [...versions.values()].sort((a, b) =>
@@ -273,6 +288,7 @@ export function operationDiff(ctx, graphId, operation) {
   requireValue(typeof operation === "string" && /^[0-9a-f]{64}$/.test(operation),
     "Operation diff requires an exact --operation <digest>.");
   const evidence = retainedHistory(ctx, graphId);
+  const { snapshotDigest } = evidence;
   const journal = evidence.byOperation.get(operation);
   const records = evidence.records.filter((r) => r.operation === operation);
   requireValue(records.length || journal, `Unknown retained operation for graph ${graphId}: ${operation}`);
@@ -280,13 +296,13 @@ export function operationDiff(ctx, graphId, operation) {
     "Operation journal identity mismatch; preserve it and inspect explicitly.");
   const gaps = new Set();
   if (!journal) gaps.add("No operation journal remains; execution status and verified effect receipts are unavailable.");
-  if (journal?.candidate && !records.some((r) => r.after && digest(r.after) === digest(journal.candidate))) {
+  if (journal?.candidate && !records.some((r) => r.after && snapshotDigest(r.after) === snapshotDigest(journal.candidate))) {
     records.push({ id: operation, operation, action: journal.plan.action, source: "journal-candidate",
       before: journal.plan.previous ?? records[0]?.before ?? null, after: journal.candidate, recordedAt: null });
   }
   const descriptor = (graph) => graph ? {
-    id: digest(graph), revision: graph.revision, lastOperation: graph.lastOperation ?? null,
-    persisted: evidence.persisted.has(digest(graph)),
+    id: snapshotDigest(graph), revision: graph.revision, lastOperation: graph.lastOperation ?? null,
+    persisted: evidence.persisted.has(snapshotDigest(graph)),
   } : null;
   const intended = journal?.plan.graph ?? null;
   for (const graph of [...records.flatMap((r) => [r.before, r.after]), intended].filter(Boolean)) {

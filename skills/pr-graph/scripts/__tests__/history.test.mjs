@@ -7,6 +7,7 @@ import * as state from "../lib/state.mjs";
 import { digest } from "../lib/graph.mjs";
 import { normalizeChange } from "../lib/changes.mjs";
 import { history, interdiff, operationDiff, renderOperationDiff } from "../lib/history.mjs";
+import { retainedHistoryFixture, referenceHistoryEvidence, assertHistoryEvidence } from "./retained-history-fixtures.mjs";
 
 function userState(f) {
   return {
@@ -29,6 +30,90 @@ function saveSnapshot(f, graph, action = "split-node") {
   graph.lastOperation = plan.approval;
   state.save(f.ctx, graph, plan);
 }
+
+test("reordered and branching retained histories preserve timelines, legacy fallback and persistence evidence", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const before = userState(f);
+  for (const shape of ["chain", "branching"]) {
+    const evidence = retainedHistoryFixture(f, graph, 24, shape);
+    const dir = path.join(evidence.ctx.dir, "history", graph.id);
+    const revisions = fs.readdirSync(dir).sort().map((file) => state.readJson(path.join(dir, file)).after.revision);
+    assert.ok(revisions.some((revision, i) => i && revision < revisions[i - 1]));
+    const expected = referenceHistoryEvidence(evidence);
+    const retainedBytes = () => fs.readdirSync(evidence.ctx.dir, { recursive: true }).sort()
+      .filter((file) => fs.statSync(path.join(evidence.ctx.dir, file)).isFile())
+      .map((file) => [file, fs.readFileSync(path.join(evidence.ctx.dir, file), "utf8")]);
+    const retained = retainedBytes();
+    const timeline = history(evidence.ctx, graph.id, "a");
+    assertHistoryEvidence(assert, timeline, expected);
+    assert.equal(timeline.current, digest({ graph: digest(evidence.current), node: "a" }));
+    assert.deepEqual(timeline.baselines, { "last-published": null, "last-validated": null });
+    assert.ok(timeline.events.some((event) => event.source === "legacy-journal"));
+    assert.ok(timeline.events.some((event) => event.source === "journal"));
+    if (shape === "branching") assert.ok(timeline.events.some((event) => !event.persisted));
+    assert.deepEqual(history(evidence.ctx, graph.id, "a"), timeline);
+    assert.deepEqual(retainedBytes(), retained);
+  }
+  assert.deepEqual(userState(f), before);
+});
+
+test("completed journals seed only matching snapshots and every history boundary rereads the evidence", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const evidence = retainedHistoryFixture(f, graph, 0, "chain");
+  const journal = evidence.journals[0];
+  fs.unlinkSync(state.graphFile(evidence.ctx, graph.id));
+  evidence.current = null;
+  const read = () => {
+    const timeline = history(evidence.ctx, graph.id, "a");
+    assertHistoryEvidence(assert, timeline, referenceHistoryEvidence(evidence));
+    return timeline;
+  };
+  assert.equal(read().events[0].persisted, false);
+  journal.candidate = structuredClone(evidence.records[0].after);
+  state.atomicJson(state.journalFile(evidence.ctx, journal.id), journal);
+  assert.equal(read().events[0].persisted, true);
+  assert.equal(operationDiff(evidence.ctx, graph.id, journal.id).comparisons[0].after.persisted, true);
+  journal.status = "running";
+  state.atomicJson(state.journalFile(evidence.ctx, journal.id), journal);
+  assert.equal(read().events[0].persisted, false);
+  assert.equal(operationDiff(evidence.ctx, graph.id, journal.id).comparisons[0].after.persisted, false);
+  delete journal.candidate;
+  journal.status = "done";
+  state.atomicJson(state.journalFile(evidence.ctx, journal.id), journal);
+  assert.equal(read().events[0].persisted, false);
+  const { source, ...receipt } = evidence.records[0];
+  state.storedJson(evidence.ctx, path.join(evidence.ctx.dir, "history", graph.id, `${receipt.id}.json`), receipt);
+  assert.equal(read().events[0].persisted, false);
+  const payloadDir = path.join(evidence.ctx.dir, "payloads");
+  const block = fs.readdirSync(payloadDir).find((file) =>
+    fs.readFileSync(path.join(payloadDir, file), "utf8") === receipt.after.description);
+  assert.ok(block);
+  fs.writeFileSync(path.join(payloadDir, block), "Corrupt after a successful history read");
+  assert.throws(() => history(evidence.ctx, graph.id, "a"), /Corrupt retained payload/);
+  assert.throws(() => operationDiff(evidence.ctx, graph.id, journal.id), /Corrupt retained payload/);
+});
+
+test("history predecessor traversal handles converging, duplicate and cyclic snapshot relationships", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const evidence = retainedHistoryFixture(f, graph, 8, "branching");
+  const snapshots = evidence.records.map((record) => record.after);
+  for (const [i, [before, after]] of [
+    [snapshots[2], evidence.current], [snapshots[2], evidence.current],
+    [evidence.current, snapshots[0]], [evidence.current, evidence.current],
+  ].entries()) {
+    const payload = { version: 1, operation: digest({ edge: i }), action: "describe", before, after };
+    const record = { ...payload, id: digest(payload), recordedAt: i };
+    evidence.records.push({ ...record, source: "receipt" });
+    state.atomicJson(path.join(evidence.ctx.dir, "history", graph.id, `${record.id}.json`), record);
+  }
+  assertHistoryEvidence(assert, history(evidence.ctx, graph.id, "a"), referenceHistoryEvidence(evidence));
+});
 
 test("history and interdiff separate shared-prerequisite reconstruction from owned edits without touching user state", (t) => {
   const f = fixture({ names: ["a", "b", "c", "d", "f"] });
