@@ -6,6 +6,7 @@ import { rejectedSource } from "./rejected-source.mjs";
 import {
   VERSION, digest, requireValue, validateGraph, topological, prerequisites,
   eligible, footer, updateFooter, helperBranch, integrationFreshness, MAIN_FRESHNESS_MS, selectNodes,
+  withGraphQuerySnapshot,
 } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
@@ -510,18 +511,20 @@ function prepareWorktree(ctx, journal, target) {
 function validatePublicationNodes(graph, nodes, facts, target) {
   requireValue(graph.targetSha === target,
     "Selective publication requires the existing integration snapshot; sync separately before publishing selected nodes.");
-  for (const id of nodes) {
-    const node = nodeById(graph, id);
-    requireValue(!node.landing && node.head && node.base && node.baseBranch,
-      `Selective publication requires a realized unlanded node: ${id}`);
-    for (const dependency of prerequisites(graph, id)) {
-      requireValue(dependency.landing || nodes.includes(dependency.id) ||
-        (dependency.pr?.state === "open" && facts.remote[dependency.branch] === dependency.head &&
-          facts.prs[dependency.id]?.head === dependency.head &&
-          facts.prs[dependency.id]?.baseBranch === dependency.baseBranch),
-      `Include unpublished or out-of-date prerequisite ${dependency.id} in the publication selection.`);
+  withGraphQuerySnapshot(graph, (queries) => {
+    for (const id of nodes) {
+      const node = nodeById(graph, id);
+      requireValue(!node.landing && node.head && node.base && node.baseBranch,
+        `Selective publication requires a realized unlanded node: ${id}`);
+      for (const dependency of queries.prerequisites(id)) {
+        requireValue(dependency.landing || nodes.includes(dependency.id) ||
+          (dependency.pr?.state === "open" && facts.remote[dependency.branch] === dependency.head &&
+            facts.prs[dependency.id]?.head === dependency.head &&
+            facts.prs[dependency.id]?.baseBranch === dependency.baseBranch),
+        `Include unpublished or out-of-date prerequisite ${dependency.id} in the publication selection.`);
+      }
     }
-  }
+  });
 }
 
 export function createPlan(ctx, action, options = {}) {
@@ -924,24 +927,24 @@ function preparePlan(ctx, action, options = {}) {
         "Record the transfer in both operation journals. The previous owner can no longer reuse or clean this worktree; all freshness, hooks, cleanliness checks, and validation remain required.",
         `Carry up to ${reuseWorktree.cachedReconstructions} pinned reconstruction receipts; reuse only exact parent, patch, message, and known execution-context matches. All composition and freshness checks remain required.`,
       ] : []),
-      ...(selection ? [{
+      ...(selection ? [withGraphQuerySnapshot(graph, (queries) => ({
         requested: selection.nodes,
-        prerequisites: topological(graph).filter((n) => selection.nodes.some((id) =>
-          prerequisites(graph, id).some((p) => p.id === n.id))).map((n) => ({
+        prerequisites: queries.topological().filter((n) => selection.nodes.some((id) =>
+          queries.prerequisites(id).some((p) => p.id === n.id))).map((n) => ({
           id: n.id, landed: Boolean(n.landing), selected: selection.nodes.includes(n.id),
         })),
-        helperBases: topological(graph).filter((n) => selection.nodes.includes(n.id) &&
+        helperBases: queries.topological().filter((n) => selection.nodes.includes(n.id) &&
           n.baseBranch !== graph.target).map((n) => ({ node: n.id, branch: n.baseBranch, head: n.base })),
-        sourceRefs: topological(graph).filter((n) => selection.nodes.includes(n.id))
+        sourceRefs: queries.topological().filter((n) => selection.nodes.includes(n.id))
           .map((n) => ({ node: n.id, branch: n.branch, head: n.head })),
-        validationNodes: topological(graph).filter((n) => !n.retired && !n.landing).map((n) => n.id),
+        validationNodes: queries.topological().filter((n) => !n.retired && !n.landing).map((n) => n.id),
         otherEffects: [
           options.deferValidation === true ? "Whole-graph composition; persist validation pending metadata, not validation receipts."
             : "Whole-graph composition and validation; persist graph metadata and validation receipts.",
           "Only selected source/helper refs and PRs may be written; prerequisites are not implicitly published.",
           ...(graph.backup.enabled ? ["Upload the enabled whole-graph backup under its separate approval boundary."] : []),
         ],
-      }] : []),
+      }))] : []),
       ...(["merge", "ready", "describe", "backup"].includes(action) ? [] :
         [options.publishNodes
           ? `Verify whole-graph composition${options.deferValidation === true ? "; automated validation pending" : " and validation"} in an isolated worktree; update only the selected unoccupied node branches and their helper bases.`

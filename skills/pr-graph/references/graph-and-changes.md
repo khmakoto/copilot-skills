@@ -46,6 +46,40 @@ An explicitly requested, separately approved
 is reported on that interrupted operation with its receipt and effective expiry;
 it never changes these persisted graph defaults or the original fetch clock.
 
+## Structural query read boundaries
+
+The helper's mutation-aware `topological`, `prerequisites`, `nodePosition`, and
+`eligible` functions continue to check current structural inputs and node
+identities on entry (eligibility can short-circuit inactive nodes). Bounded
+multi-query reads can instead use the internal
+`withGraphQuerySnapshot(graph, queries => ...)` API. It checks structure once,
+then shares topology, node lookup, positions and cached prerequisite closures
+without serializing the graph on each query. Rendering, selectors, outbound
+scope inventory, selective-publication checks/effect summaries and absorb's
+affected-node inventory use this boundary.
+
+The callback must be synchronous and keep node membership/order/identity, IDs,
+dependencies and retired state fixed. Do not span structural mutations, hooks,
+provider calls or other callbacks that might mutate structure. The context is
+revoked on callback return or exception, including extracted query functions;
+it must not be stored on graphs, plans, journals or across read phases. A new
+boundary checks all structural inputs again, including same-shape node
+replacement. This is a trusted caller boundary, not a mutation detector inside
+the callback or an immutable copy of the entire graph. Results are fresh arrays
+of the original node objects, not cloned nodes. Eligibility and footers still
+read current landing state; structural reuse grants no validation, readiness,
+freshness or merge receipt.
+
+`graph-properties.test.mjs` compares scoped queries with the independent DAG
+model through structural edits and tests expiry, node identity and live landing
+state. `read-performance.test.mjs` counts structural serializations and node
+entries on chains, diamonds and wide graphs of 32/64/128 nodes. One topology
+query plus one prerequisite query per node uses one structural check in a
+snapshot instead of N+1 checks. Repeated queries still copy result arrays, and
+chain closures have N(N-1)/2 entries per full pass. The tests report topology
+copy and prerequisite output sizes separately; these counts do not establish
+total linear query complexity or an end-to-end speedup.
+
 ## Pinned own changes
 
 A node owns a delta against an immutable base, not a whole accumulated branch:

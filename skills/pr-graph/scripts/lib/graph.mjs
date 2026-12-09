@@ -139,12 +139,18 @@ export function topological(graph) {
 }
 
 export function nodePosition(graph, node) {
-  const { positions, total } = graphQueries(graph);
+  return queryPosition(graphQueries(graph), node);
+}
+
+function queryPosition({ positions, total }, node) {
   return { node, index: positions.get(node.id) ?? 0, total };
 }
 
 export function prerequisites(graph, id) {
-  const { closures, ordered, byId } = graphQueries(graph);
+  return queryPrerequisites(graphQueries(graph), id);
+}
+
+function queryPrerequisites({ closures, ordered, byId }, id) {
   requireValue(byId.has(id), `Unknown node: ${id}`);
   if (closures.has(id)) return [...closures.get(id)];
   const selected = new Set();
@@ -166,12 +172,49 @@ export function eligible(graph, node) {
   return !node.retired && !node.landing && prerequisites(graph, node.id).every((n) => n.landing);
 }
 
+/**
+ * One synchronous read boundary with fixed node identities, order, IDs, edges
+ * and retired state. The callback must not mutate structure or cross a mutation
+ * callback. Landing state stays live; this is not a readiness/freshness receipt.
+ * The context expires on return (including throws); a new boundary rechecks the
+ * structure. Returned arrays are copies containing the original node objects.
+ */
+export function withGraphQuerySnapshot(graph, read) {
+  const queries = graphQueries(graph);
+  let active = true;
+  const use = (query) => (...args) => {
+    requireValue(active, "Graph query snapshot has expired; start a new read boundary.");
+    return query(...args);
+  };
+  const snapshot = Object.freeze({
+    topological: use(() => [...queries.ordered]),
+    node: use((id) => {
+      requireValue(queries.byId.has(id), `Unknown node: ${id}`);
+      return queries.byId.get(id);
+    }),
+    nodePosition: use((node) => queryPosition(queries, node)),
+    prerequisites: use((id) => queryPrerequisites(queries, id)),
+    eligible: use((node) => !node.retired && !node.landing &&
+      queryPrerequisites(queries, node.id).every((n) => n.landing)),
+    footer: use((node) => queryFooter(graph, node, snapshot)),
+  });
+  try {
+    return read(snapshot);
+  } finally {
+    active = false;
+  }
+}
+
 export function selectNodes(graph, selector, facts = {}) {
   requireValue(typeof selector === "string", "Specify a node selector.");
   const match = /^(node|dependents):([a-z0-9][a-z0-9-]*)$/.exec(selector);
   requireValue(match || ["eligible", "unpublished"].includes(selector),
     "Invalid selector. Use node:<id>, dependents:<id>, eligible, or unpublished.");
-  const ordered = topological(graph);
+  return withGraphQuerySnapshot(graph, (queries) => selectQueryNodes(graph, selector, facts, match, queries));
+}
+
+function selectQueryNodes(graph, selector, facts, match, queries) {
+  const ordered = queries.topological();
   const scope = new Set();
   if (match) {
     requireValue(ordered.some((n) => n.id === match[2]), `Unknown node: ${match[2]}`);
@@ -189,7 +232,7 @@ export function selectNodes(graph, selector, facts = {}) {
       (graph.repository?.provider?.kind === "local" && facts.remote?.[node.branch]));
     const reason = node.retired ? "retired" : node.landing ? "landed" :
       match ? scope.has(node.id) ? null : "outside selection" :
-        selector === "eligible" ? eligible(graph, node) ? null : "unlanded prerequisites" :
+        selector === "eligible" ? queries.eligible(node) ? null : "unlanded prerequisites" :
           published ? "already published" : null;
     if (reason) excluded.push({ id: node.id, reason });
     else nodes.push(node.id);
@@ -201,11 +244,14 @@ const BEGIN = "<!-- pr-graph:begin -->";
 const END = "<!-- pr-graph:end -->";
 
 export function footer(graph, node) {
+  return withGraphQuerySnapshot(graph, (queries) => queries.footer(node));
+}
+
+function queryFooter(graph, node, queries) {
   const snapshot = node.integration ?? (!node.retired && !node.landing
     && node.baseBranch === graph.target ? { target: graph.target, sha: node.base } : null);
-  const { byId } = graphQueries(graph);
   const deps = node.dependencies.map((id) => {
-    const dep = byId.get(id);
+    const dep = queries.node(id);
     const label = dep.pr?.url ? `[${id}](${dep.pr.url})` : `\`${id}\``;
     return dep.landing ? `~~${label}~~` : label;
   }).join(", ") || "none";
@@ -213,7 +259,7 @@ export function footer(graph, node) {
     BEGIN,
     `Graph: \`${graph.id}\` / node: \`${node.id}\``,
     `Dependencies: ${deps}`,
-    `Review: ${node.retired ? "SUPERSEDED; do not merge" : node.landing ? "landed" : eligible(graph, node) ? "eligible; readiness is explicit" : "BLOCKED until all prerequisites land"}.`,
+    `Review: ${node.retired ? "SUPERSEDED; do not merge" : node.landing ? "landed" : queries.eligible(node) ? "eligible; readiness is explicit" : "BLOCKED until all prerequisites land"}.`,
     ...(node.validationPending ? [`Validation: **validation ${node.validationPending.status}**; not review-ready. Run a separately approved validation plan against the exact realized head.`] : []),
     `Integration snapshot: \`${snapshot?.target ?? graph.target}@${snapshot?.sha ?? "unknown"}\`; last verified: ${snapshot?.verifiedAt === undefined ? "unknown" : new Date(snapshot.verifiedAt).toISOString()}. Freshness is checked live; merge requires the current tip.`,
     ...(node.replacedBy?.length ? [`Replaced by nodes: ${node.replacedBy.map((id) => `\`${id}\``).join(", ")}.`] : []),
@@ -236,15 +282,15 @@ export function updateFooter(body, block) {
 }
 
 export function render(graph, freshness = {}) {
-  return [
+  return withGraphQuerySnapshot(graph, (queries) => [
     `${graph.id} -> ${graph.target} (revision ${graph.revision})`,
-    ...topological(graph).map((n) =>
+    ...queries.topological().map((n) =>
       `${n.id} <- ${n.dependencies.join(" + ") || graph.target}: ${
-        n.retired ? "superseded" : n.landing ? "landed" : eligible(graph, n) ? "eligible" : "BLOCKED"
+        n.retired ? "superseded" : n.landing ? "landed" : queries.eligible(n) ? "eligible" : "BLOCKED"
       }${n.pr ? `; ${n.pr.draft ? "draft" : n.validationPending ? "non-draft" : "ready"} ${n.pr.url}` : "; unpublished"}; freshness: ${
         freshness[n.id]?.integration.status ?? "unknown"
       }; branch: ${freshness[n.id]?.branch.status ?? "unknown"}; validation: ${freshness[n.id]?.validation ?? n.validationPending?.status ?? "unknown"}${
         (graph.reviewFreezes?.records ?? []).filter((r) => r.node === n.id && !r.release)
           .map((r) => `; freeze: ${r.mode}`).join("")}`),
-  ].join("\n");
+  ].join("\n"));
 }

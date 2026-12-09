@@ -53,10 +53,12 @@ not prove current validation, authorization, provenance or safe recovery.
 immutable-read phases on bounded chains, diamonds, and wide graphs. It asserts
 Git subprocess counts with Trace2, not elapsed-time thresholds. Metadata readers
 are scoped to one repository/object view and one read boundary; do not retain
-them across mutations, fetches, or revalidation. Graph query caches check node
-identities and structural inputs on entry; eligibility still reads live landing
-state. Extend the read-boundary and missing-object differential tests when
-changing these caches.
+them across mutations, fetches, or revalidation. Mutation-aware graph query
+helpers check node identities and structural inputs on entry. Bounded reads of
+fixed structure may use `withGraphQuerySnapshot` to check once; its synchronous
+callback must not mutate structure, and its context expires on return/throw.
+Eligibility still reads live landing state. Extend the read-boundary and
+missing-object differential tests when changing these caches.
 
 To replay the tree-first research measurements and boundary checks:
 

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dag, generatedCase, reference, seeds } from "./generated.mjs";
-import { eligible, prerequisites, selectNodes, topological, validateGraph, nodePosition } from "../lib/graph.mjs";
+import { eligible, prerequisites, selectNodes, topological, validateGraph, nodePosition,
+  withGraphQuerySnapshot, footer } from "../lib/graph.mjs";
 
 function compare(graph, facts, queries = { prerequisites, eligible, selectNodes, topological }) {
   validateGraph(graph);
@@ -15,6 +16,19 @@ function compare(graph, facts, queries = { prerequisites, eligible, selectNodes,
     ...graph.nodes.flatMap((n) => [`node:${n.id}`, `dependents:${n.id}`])]) {
     assert.deepEqual(queries.selectNodes(graph, selector, facts), expected.select(selector, facts));
   }
+  withGraphQuerySnapshot(graph, (snapshot) => {
+    assert.deepEqual(snapshot.topological().map((n) => n.id), expected.order);
+    const active = expected.order.filter((id) => !snapshot.node(id).retired);
+    for (const node of graph.nodes) {
+      assert.equal(snapshot.node(node.id), node);
+      assert.deepEqual(snapshot.prerequisites(node.id).map((n) => n.id), expected.closure(node.id));
+      assert.equal(snapshot.eligible(node), Boolean(expected.eligible(node.id)));
+      assert.deepEqual(snapshot.nodePosition(node), {
+        node, index: active.indexOf(node.id) + 1, total: active.length,
+      });
+      assert.equal(snapshot.footer(node), footer(graph, node));
+    }
+  });
 }
 
 test("seeded DAG queries match an independent model through graph edits and landings", () => {
@@ -88,4 +102,69 @@ test("cached graph queries cannot be changed through returned arrays or stale no
   graph.nodes[root].dependencies.pop();
   compare(graph, {});
   assert.throws(() => prerequisites(graph, "unknown"), /Unknown node: unknown/);
+});
+
+test("query snapshots expire at read boundaries and recheck every structural input", () => {
+  const graph = dag(7, 4);
+  let expired;
+  const read = () => {
+    compare(graph, {});
+    withGraphQuerySnapshot(graph, (queries) => {
+      queries.topological().reverse();
+      queries.prerequisites("n03").splice(0);
+      expired = queries;
+    });
+    for (const query of Object.values(expired)) assert.throws(() => query(), /snapshot has expired/);
+    compare(graph, {});
+  };
+  read();
+  graph.nodes.reverse();
+  read();
+  const index = graph.nodes.findIndex((n) => n.id === "n00");
+  graph.nodes[index] = { ...graph.nodes[index], title: "Replacement identity" };
+  read();
+  withGraphQuerySnapshot(graph, (queries) => {
+    assert.equal(queries.prerequisites("n03").find((n) => n.id === "n00"), graph.nodes[index]);
+  });
+  graph.nodes[index].retired = !graph.nodes[index].retired;
+  read();
+  graph.nodes.find((n) => n.id === "n03").dependencies = ["n01"];
+  read();
+  graph.nodes[index].id = "renamed";
+  for (const node of graph.nodes) node.dependencies = node.dependencies.map((id) => id === "n00" ? "renamed" : id);
+  read();
+  graph.nodes[index].dependencies = ["missing"];
+  assert.throws(() => withGraphQuerySnapshot(graph, () => assert.fail("Invalid structure was accepted")), /Unknown node/);
+  assert.throws(() => topological(graph), /Unknown node/);
+  graph.nodes[index].dependencies = ["n03"];
+  assert.throws(() => withGraphQuerySnapshot(graph, () => assert.fail("Cycle was accepted")), /Dependency cycle/);
+  assert.throws(() => topological(graph), /Dependency cycle/);
+  graph.nodes[index].dependencies = [];
+  read();
+  assert.throws(() => withGraphQuerySnapshot(graph, (queries) => {
+    expired = queries;
+    throw new Error("interrupted read");
+  }), /interrupted read/);
+  assert.throws(() => expired.topological(), /snapshot has expired/);
+});
+
+test("a structural snapshot reads current landing state and rejects unknown query IDs", () => {
+  const graph = dag(7, 4);
+  for (const node of graph.nodes) {
+    delete node.landing;
+    delete node.retired;
+  }
+  withGraphQuerySnapshot(graph, (queries) => {
+    const node = queries.node("n03");
+    assert.equal(queries.eligible(node), false);
+    assert.match(queries.footer(node), /BLOCKED/);
+    for (const dependency of queries.prerequisites(node.id)) dependency.landing = { commit: "receipt" };
+    assert.equal(queries.eligible(node), true);
+    assert.match(queries.footer(node), /eligible; readiness is explicit/);
+    delete queries.node("n00").landing;
+    assert.equal(queries.eligible(node), false);
+    for (const query of [queries.node, queries.prerequisites]) {
+      assert.throws(() => query("missing"), /Unknown node: missing/);
+    }
+  });
 });
