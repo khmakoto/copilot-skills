@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import childProcess from "node:child_process";
+import crypto from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import { performance } from "node:perf_hooks";
 import { fixture, git } from "./fixtures.mjs";
@@ -13,6 +14,7 @@ import { history } from "../lib/history.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
 import { freshnessReader, operationFreshness } from "../lib/freshness.mjs";
 import * as state from "../lib/state.mjs";
+import { retainedHistoryFixture, referenceHistoryEvidence, assertHistoryEvidence } from "./retained-history-fixtures.mjs";
 
 let sequence = 0;
 function measure(f, action) {
@@ -41,6 +43,95 @@ function graphFor(shape, size) {
         : ["n000"] : [],
   }));
   return { nodes };
+}
+
+function historyWork(t, identities, action) {
+  const counts = { relationshipVisits: 0, hashes: 0, hashBytes: 0, snapshotHashes: 0, snapshotBytes: 0 };
+  const createHash = crypto.createHash;
+  const contains = Set.prototype.has;
+  const mocks = [];
+  const restoreArrays = [];
+  for (const [prototype, methods] of [[Map.prototype, ["get", "has"]], [Set.prototype, ["has", "add"]]]) {
+    for (const method of methods) {
+      const original = prototype[method];
+      mocks.push(t.mock.method(prototype, method, function (key, ...args) {
+        if (contains.call(identities, key)) counts.relationshipVisits++;
+        return original.call(this, key, ...args);
+      }));
+    }
+  }
+  for (const method of ["some", "find"]) {
+    const original = Array.prototype[method];
+    Array.prototype[method] = function (predicate, thisArg) {
+      return original.call(this, function (value, ...args) {
+        if (value && (contains.call(identities, value.operation) || contains.call(identities, value.id))) {
+          counts.relationshipVisits++;
+        }
+        return predicate.call(this, value, ...args);
+      }, thisArg);
+    };
+    restoreArrays.push(() => { Array.prototype[method] = original; });
+  }
+  mocks.push(t.mock.method(crypto, "createHash", function (...args) {
+    const hash = createHash.apply(this, args);
+    const update = hash.update;
+    counts.hashes++;
+    hash.update = function (data, ...rest) {
+      const bytes = Buffer.byteLength(data);
+      counts.hashBytes += bytes;
+      if (typeof data === "string" && data.startsWith("{") && data.includes('"nodes":')) {
+        const value = JSON.parse(data);
+        if (value.id === "example" && Array.isArray(value.nodes)) {
+          counts.snapshotHashes++;
+          counts.snapshotBytes += bytes;
+        }
+      }
+      return update.call(this, data, ...rest);
+    };
+    return hash;
+  }));
+  syncBuiltinESMExports();
+  try {
+    return { value: action(), counts };
+  } finally {
+    for (const restore of restoreArrays.reverse()) restore();
+    for (const mocked of mocks.reverse()) mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
+for (const shape of ["chain", "branching"]) {
+  test(`retained ${shape} history reconciles growing reordered evidence with linear relationship and hash work`, (t) => {
+    const f = fixture({ names: ["a"] });
+    t.after(() => f.dispose());
+    const { graph } = f.apply("split", { spec: f.spec });
+    let previous;
+    for (const size of [16, 32, 64]) {
+      const evidence = retainedHistoryFixture(f, graph, size, shape);
+      const expected = referenceHistoryEvidence(evidence);
+      const identities = new Set([...expected.graphs.map(digest),
+        ...evidence.journals.map((journal) => journal.id), ...expected.records.map((record) => record.operation)]);
+      const baseline = historyWork(t, identities, () => referenceHistoryEvidence(evidence));
+      const observed = historyWork(t, identities, () => history(evidence.ctx, graph.id, "a"));
+      assertHistoryEvidence(assert, observed.value, expected);
+      assert.ok(observed.counts.snapshotHashes <= expected.graphs.length,
+        "hash each decoded snapshot at most once in a history read");
+      assert.ok(observed.counts.snapshotBytes <= expected.graphs.reduce((sum, value) =>
+        sum + Buffer.byteLength(JSON.stringify(value)), 0));
+      assert.ok(observed.counts.relationshipVisits <= (expected.records.length + evidence.journals.length) * 20,
+        "membership, gap checks and predecessor traversal must not rescan receipt collections");
+      if (previous) {
+        assert.ok(observed.counts.hashBytes <= previous.hashBytes * 2.15);
+        assert.ok(observed.counts.relationshipVisits <= previous.relationshipVisits * 2.15);
+      }
+      if (size === 64) {
+        assert.ok(observed.counts.snapshotBytes < baseline.counts.snapshotBytes / 2);
+        assert.ok(observed.counts.relationshipVisits < baseline.counts.relationshipVisits);
+      }
+      previous = observed.counts;
+      t.diagnostic(JSON.stringify({ shape, size, repeatedScan: baseline.counts, history: observed.counts }));
+    }
+  });
 }
 
 test("validation object verification shares one exhaustive current-tree walk across selected heads", (t) => {
