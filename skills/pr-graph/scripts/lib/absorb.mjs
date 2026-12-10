@@ -11,6 +11,16 @@ function paths(cwd, base, head) {
     .split("\0").filter(Boolean);
 }
 
+function provenancePaths(run, node) {
+  const read = run(["read-tree", node.change.base]);
+  requireValue(read.status === 0, read.stderr);
+  const applied = run(["apply", "--cached", "--whitespace=nowarn", "-"], node.change.patch);
+  requireValue(applied.status === 0, applied.stderr);
+  const result = run(["diff", "--cached", "--name-only", "--no-renames", "-z", node.change.base]);
+  requireValue(result.status === 0, result.stderr);
+  return result.stdout.split("\0").filter(Boolean);
+}
+
 export function inspectAbsorb(ctx, graphId, base, head) {
   const graph = state.load(ctx, graphId);
   requireValue(graph.combined, "Absorb requires a realized graph.");
@@ -21,19 +31,11 @@ export function inspectAbsorb(ctx, graphId, base, head) {
   const files = paths(ctx.root, change.base, change.head);
   const sections = patch.split(/(?=^diff --git )/m).filter(Boolean);
   requireValue(files.length === sections.length, "Cannot inventory follow-up file patches.");
-  const provenance = graph.nodes.map((node) => ({
+  const provenance = git.withObjectView(ctx, (run, objects, fork) => graph.nodes.map((node) => ({
     id: node.id, state: node.retired ? "retired" : node.landing ? "landed" : "active",
     dependencies: node.dependencies, base: node.base, head: node.head, change: node.change,
-    paths: git.withObjectView(ctx, (run) => {
-      const read = run(["read-tree", node.change.base]);
-      requireValue(read.status === 0, read.stderr);
-      const applied = run(["apply", "--cached", "--whitespace=nowarn", "-"], node.change.patch);
-      requireValue(applied.status === 0, applied.stderr);
-      const result = run(["diff", "--cached", "--name-only", "--no-renames", "-z", node.change.base]);
-      requireValue(result.status === 0, result.stderr);
-      return result.stdout.split("\0").filter(Boolean);
-    }),
-  }));
+    paths: provenancePaths(fork(), node),
+  })));
   const units = sections.flatMap((section, index) => {
     const candidates = provenance.filter((node) => node.paths.includes(files[index])).map((node) => node.id);
     const hunkStart = section.search(/^@@ /m);

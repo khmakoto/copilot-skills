@@ -100,6 +100,21 @@ carry staged changes or cached observations across owners or planning calls.
 Original/corrected full-tree proofs and normal hooked execution remain mandatory. See
 [measurements and boundaries](../skills/pr-graph/references/source-repair-performance.md).
 
+To replay multi-node diagnostic setup measurements and writer-isolation checks:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/diagnostic-performance.test.mjs skills/pr-graph/scripts/__tests__/absorb.test.mjs skills/pr-graph/scripts/__tests__/history.test.mjs skills/pr-graph/scripts/__tests__/history-archive.test.mjs
+```
+
+Absorb provenance and operation-wide historical comparisons share one disposable
+repository per call, with an independent writable object directory/index per
+calculation. Generated objects must not supply a sibling's missing source
+evidence. Preserve exact bases, diagnostic results, no-network object views and
+dirty user state; no writer or observation survives a call. Fixtures compare
+fresh-per-node setup with shared setup on chains, diamonds and wide graphs,
+counting Git work rather than elapsed-time thresholds. See
+[measurements and boundaries](../skills/pr-graph/references/diagnostic-performance.md).
+
 To replay opt-in parallel standalone-validation overlap, workload measurements,
 worker ownership and interruption/recovery checks:
 

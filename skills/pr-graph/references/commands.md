@@ -808,6 +808,13 @@ thresholds. `git-differential.test.mjs` checks missing refs/objects, ref movemen
 object-view/repository isolation, binary-object metadata, malformed batch output,
 and no-lazy-fetch behavior; seeded graph-query tests cover mutation invalidation.
 
+Absorb inventory and operation-wide historical comparisons share one disposable
+repository per call, with isolated writable objects and indexes per calculation.
+Sibling-generated objects cannot supply missing source evidence, and no writer
+or observation survives the call. Diagnostic results and authorization boundaries
+are unchanged. See [diagnostic setup measurements](diagnostic-performance.md)
+for differential fixtures and bounded Git subprocess reductions.
+
 ```text
 node "<helper>" plan split --repo "<repo>" --spec "<spec.json>" --out "<plan.json>"
 node "<helper>" apply --repo "<repo>" --plan "<plan.json>" --yes --approve "<digest>"
