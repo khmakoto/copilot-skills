@@ -145,7 +145,7 @@ identities. One coordinator resolves ownership and dependencies across tasks
 before preparing a helper plan. Analysts cannot execute repository code or
 checks, change files or other state, or approve plans. The workflow requires no
 particular runtime or model. The evaluation does not establish a speedup. See
-[DAG design analysis](pr-graph.md#optional-read-only-dag-design-analysis).
+[DAG design analysis](pr-graph/workflows.md#optional-read-only-dag-design-analysis).
 
 The read-only `dependencies` command reports redundant edges and their alternate
 paths. It lists sequencing candidates for the agent to assess.
@@ -157,7 +157,7 @@ proposing a change. If evidence is missing, it reports the gap instead of
 recommending removal. The command does not run checks or reconstruct nodes.
 The helper applies approved dependency changes through `deps` plans.
 Those plans preserve the complete combined tree and run required validation. See
-[dependency advice](pr-graph.md#simplify-dependencies-and-review-sequencing).
+[dependency advice](pr-graph/workflows.md#simplify-dependencies-and-review-sequencing).
 
 The read-only `operation-diff` command reports graph and node changes for a
 retained operation. It includes lineage, validation and readiness evidence.
@@ -177,7 +177,7 @@ The command may inspect drift before the freshness preflight. It never fetches
 or pins objects. It does not renew validation or freshness. Retaining
 candidate objects and recovering the node each require separate authorization.
 See
-[divergent versions](pr-graph.md#divergent-logical-node-versions).
+[divergent versions](pr-graph/history.md#divergent-logical-node-versions).
 
 The helper stores immutable payloads by digest. Local journals and snapshots
 share these payloads. The helper reads legacy inline state. Older helpers cannot
@@ -218,7 +218,7 @@ references and pull requests.
 Explicit `--failed-checks <json>` diagnostic plans rerun named prior failures
 without changing graph validation receipts, readiness or historical outcomes.
 They do not establish full validation. Failed checks do not authorize fixes or
-setup. See [standalone validation](pr-graph.md#standalone-validation).
+setup. See [standalone validation](pr-graph/validation.md#standalone-validation).
 
 When you request a formatter or fixer proposal across nodes, approve a separate
 `plan transform --graph <id> --spec <json>`. The helper previews each node's edits
@@ -235,7 +235,7 @@ evidence and complete-tree proofs. A failed validation check never authorizes
 fixes. In ordinary auto mode, the user must approve proposal execution. A
 proposal does not authorize source changes, validation or readiness receipts,
 publication or cleanup. See
-[content-transformation proposals](pr-graph.md#propose-content-transformations).
+[content-transformation proposals](pr-graph/workflows.md#propose-content-transformations).
 
 When you request a regression investigation, approve a separate
 `plan localize --graph <id> --spec <json>`. The helper tests an explicit
@@ -246,7 +246,7 @@ deadlines. The report distinguishes individual failures, interactions and cases
 where a failing subset has a passing superset. Skipped, unbuildable, unavailable,
 dirty or flaky outcomes remain inconclusive. The helper does not identify a
 unique cause, add tests during execution, install prerequisites or grant graph
-validation or readiness. See [regression localization](pr-graph.md#localize-regressions-across-combinations).
+validation or readiness. See [regression localization](pr-graph/validation.md#localize-regressions-across-combinations).
 
 Explicit validation plans can pause before checks for separately approved
 prerequisite setup. Separate, digest-bound approvals can extend freshness for
@@ -255,7 +255,7 @@ original expiry. An explicit no-expiration request permits the separately
 approved `--extend-by never` exception for that operation. The helper still checks
 live identities and ancestry. Ordinary auto mode requires human approval for
 extensions. Extensions never renew graph-wide freshness or permit merge grace.
-See [freshness](pr-graph.md#freshness).
+See [freshness](pr-graph/recovery.md#freshness).
 
 Validation-first is the default. An explicit request to run validation last
 permits `--defer-validation` in approved allocation, sync or publication plans.
@@ -263,7 +263,7 @@ The helper retains all checks and safety requirements. Results and diagrams say
 **validation pending**. The helper clears validation and readiness receipts for
 all active unlanded nodes. Approve a separate validation plan for the exact
 resulting heads before any readiness operation. Auto mode and YOLO mode do not
-request deferral. See [publish-first ordering](pr-graph.md#explicit-publish-first-validate-last-ordering).
+request deferral. See [publish-first ordering](pr-graph/validation.md#explicit-publish-first-validate-last-ordering).
 
 All published nodes start as drafts. Blocked drafts use helper integration
 bases to show only their own changes. A node becomes eligible for review after
@@ -300,7 +300,7 @@ nodes and retain history. Ordinary auto mode requires human approval for both
 actions. It cannot unfreeze a node without that approval to satisfy freshness.
 The helper reports external drift. Supported transfers preserve policy and
 evidence. They do not retain current validation or authorization. See
-[review freezes](pr-graph.md#preserve-an-active-review-baseline).
+[review freezes](pr-graph/workflows.md#preserve-an-active-review-baseline).
 
 Local-only sync records approved source repairs for each owner and verifies the
 complete corrected combined tree. A separately approved
@@ -309,14 +309,14 @@ The helper synchronizes exact trees and retains full-tree proofs. Explicit early
 source repairs run through normal hooks. The policy remains in effect for
 publication. It does not support reshaping, adoption, restore or retargeting.
 Review freezes and other safety requirements still apply. See
-[local-only sync](pr-graph.md#local-only-sync).
+[local-only sync](pr-graph/workflows.md#local-only-sync).
 
 Separate recovery approvals let the helper reopen a rejected original-owner
 resolution or checkpoint a checkout whose graph membership is stale. An exact
 plan must pin the checkpoint's current branch and head. The helper also imports
 verified append-only graphs. Replacing divergent unpublished destination tips
 requires approval to retain them first. See the
-[recovery contracts](pr-graph.md#reconstruction-and-recovery).
+[recovery contracts](pr-graph/recovery.md#reconstruction-and-recovery).
 
 Explicit `--yolo` lets the agent approve every pr-graph action that needs human
 approval for this task and invocation. These actions include merging, deletion,
@@ -333,7 +333,7 @@ policies remain mandatory. `--yolo` is not a helper flag. Its permission ends
 with this task and invocation and does not apply to other skills. Ordinary
 `--auto` remains unchanged. See the
 [complete matrix](../skills/pr-graph/references/yolo-mode.md) and
-[examples](pr-graph.md#yolo-mode).
+[examples](pr-graph/authorization.md#yolo-mode).
 
 ```text
 /pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
@@ -356,7 +356,7 @@ retained recovery diagnostics. It needs no freshness fetches or hosting calls
 and changes no state. Graph and journal fields contain retained evidence, not
 verified remote facts, freshness, validation or readiness. The report does not
 authorize recovery. Online checks and later approvals remain unchanged. See
-[offline diagnostics](pr-graph.md#offline-recovery-diagnostics).
+[offline diagnostics](pr-graph/recovery.md#offline-recovery-diagnostics).
 
 During reconstruction, the helper can reuse verified sequences of previously
 composed changes when their exact inputs and known execution context match.
