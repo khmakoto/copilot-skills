@@ -1,0 +1,184 @@
+# `pr-graph`: Validation and diagnostics
+
+[Guide](../pr-graph.md) | [Workflows](workflows.md) | [Validation](validation.md) |
+[History](history.md) | [Authorization](authorization.md) | [Recovery](recovery.md)
+
+Run configured checks, explicitly defer validation, or investigate failing node combinations.
+The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
+the complete workflow and safety contracts.
+
+## Explicit publish-first, validate-last ordering
+
+```text
+/pr-graph Publish graph feature first, then run the configured automated validation last. Keep validation pending until checks pass; do not mark ready or merge.
+```
+
+Validation-first is the default. A direct request for validation-last ordering
+permits `--defer-validation` on each exact allocation, sync or publication plan.
+Auto mode and YOLO mode do not request validation-last ordering. The option
+applies only to the current invocation. The helper retains every check definition.
+It clears validation and readiness receipts for all active unlanded nodes.
+This includes unselected nodes in selective publication.
+Unselected Git references and pull requests remain unchanged. Hooks, ownership
+verification, full-tree composition, leases, freshness and provider checks still run.
+
+The plan records `deferValidation: true`. Results, views, footers and diagrams
+label affected nodes **validation pending**. An existing non-draft pull request
+does not make a node review-ready. After mutation, approve a separate
+`plan validate --select <selector>` for the exact resulting pending heads.
+Changed inputs require a new plan. The helper collects check failures when the
+worktree stays clean. The helper stops if identities change or worktree safety
+checks fail.
+The helper clears pending markers for passing nodes. It leaves unsuccessful
+nodes unvalidated and labels them failed. Validation alone never grants
+readiness, merge permission or a freshness extension.
+See the [full deferral contract](../../skills/pr-graph/references/validation.md#explicit-publish-first-validate-last-plans)
+for accepted allocation actions, selection and approval requirements.
+
+## Standalone validation
+
+```text
+/pr-graph Run the configured checks for model and its transitive dependents in graph feature. Rerun successful checks too, report every result, and do not reconstruct, fix or publish anything.
+```
+
+Prepare `plan validate --graph feature --select dependents:model`, then approve
+its exact digest and apply it. The plan records the selected node identifiers
+and existing realized heads. It records each executable and its exact argument
+array. Other selectors include `node:<id>`, `eligible` and `unpublished`.
+All selectors exclude landed and retired nodes. Validation executes repository
+code. It is not read-only inspection. Auto mode lets the agent approve a plan
+within the task's scope.
+A validation-only request does not authorize setup, fixes, sync or publication
+in either auto or YOLO mode.
+
+When the user requests failure diagnostics, add `--failed-checks <json>` to
+`plan validate`. The JSON names a completed or aborted validation operation and
+the original checks by zero-based index. For example:
+
+`{"operation":"<digest>","checks":[{"node":"model","index":2}]}`.
+
+The helper reruns only the named recorded failures at current pinned heads.
+Commands remain unchanged. The helper records diagnostic results in the journal.
+Graph validation, readiness and historical outcomes remain unchanged. See the
+[full diagnostic contract](../../skills/pr-graph/references/validation.md#diagnostic-only-failed-check-reruns).
+
+Ordinary validation reruns all configured checks, even previously successful checks.
+When multiple nodes have checks, the skill prefers parallel execution after
+verifying that commands, checkout hooks and shared writable resources are safe
+to use concurrently. No separate parallel request is required. The skill uses
+serial execution when safety or resources are insufficient, only one node has
+checks, or the user requests it. Direct helper calls remain serial without an
+approved concurrency policy. Each node uses a separate owned worktree unless
+approved warm reuse applies.
+An approved `--validation-environment <json>` policy lets the helper manage one
+to four owned validation workers. The policy identifies ignored cache directories
+and pins environment, toolchain and configuration inputs. It sets a cache-byte
+budget for each worker. The helper reuses worktrees and build artifacts for
+compatible nearby revisions. It reruns checks and does not replay setup.
+
+Reuse across runs requires an exact ownership transfer from the worker's latest
+owner. The helper does not reuse a worker with failures or contaminated output.
+The helper runs one check at a time by default. If it exhausts the worker budget,
+it reports remaining nodes as unavailable. It does not add workers or clean output.
+Clean mode starts each node in a fresh worker without inherited artifacts.
+See the validation contract for the policy schema and metrics.
+
+The skill records the concurrency settings for standalone checks in an exact
+`--validation-concurrency <json>` policy. For example:
+`{"maxParallel":2,"safety":"Reviewed commands and checkout hooks use only separate worktrees/caches and no shared writable resources."}`.
+
+The plan sets a limit of one to four concurrent checks. The usual limit is two,
+subject to the number of nodes with checks and the resource budgets. The plan
+also records the task's reviewed concurrency assumptions. Normal exact-plan
+approval applies. Worktree isolation or independent nodes alone do not prove
+safety. The helper preserves command order within each node. It limits the number
+of active nodes and runs their commands in rounds. Concurrent checks never share
+writable workers or caches. Managed concurrency cannot exceed `maxWorkers`.
+The helper's serial default is unchanged. Checks during reconstruction,
+publication and merging remain serial. Never add concurrency to an already
+approved plan.
+
+One coordinator records every in-flight command. When an execution outcome is
+uncertain, the helper cancels other active checks and retains all output. It
+blocks continuation without recovery. Abort and cleanup require separate exact
+approval and verified termination of every child process.
+See [the concurrency contract](../../skills/pr-graph/references/validation.md#opt-in-bounded-parallel-standalone-validation)
+and [workload-specific measurements](../../skills/pr-graph/references/validation-parallel-performance.md).
+
+If a command fails without changing its worktree, the helper runs the remaining
+checks. If a command changes tracked files or creates untracked files, the
+helper retains those files and skips that node's remaining checks. Other nodes
+run in separate uncontaminated workers. Unknown execution outcomes or changes to
+identities or inputs stop the operation. Validation accepts current snapshots
+and the existing verified-forward freshness grace for `main` and `master`. It never
+renews that grace or refreshes integration snapshots.
+
+Results distinguish newly executed checks, retained receipts from the same
+operation, explicit no-check reasons, unavailable or stale inputs, and skipped
+checks. All selected nodes must pass or have explicit no-check reasons for the
+helper to exit with code zero. Otherwise, the helper returns the full JSON report
+and an error summary, then exits with a nonzero code. `--quiet` suppresses progress,
+not the summary or report.
+
+The helper rechecks identities, configuration and freshness before updating
+local validation receipts. It records new receipts for passing nodes and nodes
+with an explicit no-check reason. It clears prior receipts for unsuccessful
+selected nodes. It leaves unselected nodes and readiness intent unchanged.
+The helper leaves the source checkout and index unchanged. It does not rewrite
+source branches, integration snapshots or helper branches. It does not update
+pull requests or upload backups. Checks are not sandboxed. Review their effects
+before approval.
+
+Reapplying a completed plan returns receipts without another test run. Prepare
+a new plan to rerun checks. Inspect interrupted commands with uncertain outcomes
+and approve an abort instead of retrying without evidence. The helper retains all
+worktrees and output. Cleanup requires separate approval and clean
+worktrees. See the [validation contract](../../skills/pr-graph/references/validation.md).
+
+When requested, `plan validate --pause-before-checks` retains each
+owned node worktree at a prerequisite checkpoint before its first check.
+Inspect and separately approve any necessary setup, then continue with the
+original approval. The helper retains completed checks. The checkpoint does
+not run setup or waive checks. `--await-freshness-extension` instead pauses
+validation before worktree creation. To resume, the user or agent must approve a
+separate operation-only freshness extension under the applicable authorization
+mode.
+Neither flag installs dependencies or renews the integration timestamp.
+See the [checkpoint contract](../../skills/pr-graph/references/validation.md#explicit-operation-only-extension-and-prerequisite-checkpoints).
+
+## Localize regressions across combinations
+
+When a combined feature fails a check, investigate which node combinations fail:
+
+```text
+/pr-graph Localize this failing check across model, api and their combination in graph feature. Test the integration baseline too; do not fix, install or publish anything.
+```
+
+The agent prepares `plan localize --graph feature --spec <diagnostics.json>`.
+The plan records the integration commit hash, one executable with its argument
+array, the candidate combinations and the trial limit. Each candidate must
+include every active prerequisite of its nodes. Review these details before
+approving the exact digest.
+
+The helper tests the baseline without active node changes, then each candidate.
+It runs trials serially in new worktrees that it owns. It applies the exact
+node patches with normal hooks and signing, without changing product branches.
+You can choose one to three repetitions to check for differing outcomes.
+The limit is 32 trials, including baseline trials. Optional execution deadlines
+limit command duration. The trial count does not limit duration.
+
+The report distinguishes individual failures, observed interactions and baseline
+failures. It marks skipped, unbuildable, unavailable, dirty and flaky outcomes as
+inconclusive. It records exact node sets, commit hashes, trees and command output.
+It also reports a failing subset with a passing tested superset. The helper does
+not assume that adding nodes preserves failure. It does not infer results for
+untested combinations or identify a unique cause. A failing or inconclusive
+baseline prevents attributing failures to nodes. New candidates or commands
+need a new approved plan. The helper does not choose new tests during execution.
+
+Localization records diagnostic evidence only. It grants no validation or
+readiness receipt. It does not authorize setup, dependency installation, fixes,
+publication or merge. The helper stops after uncertain execution or failed hooks.
+Inspect the evidence and approve an abort before replanning. The helper retains
+worktrees and output. Cleanup requires separate approval.
+See the [spec, exit conventions and recovery contract](../../skills/pr-graph/references/localization.md).

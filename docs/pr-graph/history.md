@@ -1,0 +1,170 @@
+# `pr-graph`: History and comparisons
+
+[Guide](../pr-graph.md) | [Workflows](workflows.md) | [Validation](validation.md) |
+[History](history.md) | [Authorization](authorization.md) | [Recovery](recovery.md)
+
+Inspect retained node versions, operation-wide changes and portable historical evidence.
+The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
+the complete workflow and safety contracts.
+
+## Node history and interdiff
+
+The read-only `history --graph <id> --node <id>` command lists retained versions,
+operation status, recovery receipts and changes. It includes earlier
+operations that split or folded nodes. A node keeps its identity when its Git
+commit hashes change.
+
+Receipts record the before and after snapshots. The local clone retains these
+receipts and pins available commits. The command reports missing evidence,
+including gaps in legacy records. It reports where an import or restore
+interrupts the available history. It does not repair these gaps.
+
+The helper stores large plans, patches, snapshots and execution evidence in
+shared payloads addressed by digest. It verifies and expands each payload before
+checking approval digests or history identities. The helper stops if a payload
+is missing or corrupt. It does not repair payloads automatically.
+
+The helper reads legacy inline records and migrates each record only on its next
+authorized write. Older helpers cannot read the new storage format. Include
+`payloads/` when copying local state. The helper retains all history and preserves
+the existing write and flush order. Portable archives remain self-contained. See
+the [storage format and compatibility contract](../../skills/pr-graph/references/state-storage.md).
+
+Use `interdiff --graph <id> --node <id> --from <version|last-published|last-validated>`
+to compare a retained version against `current`. Use `--to` to select another
+comparison version. The command reports changes to the node's authored patch
+separately from changes to its base or prerequisites.
+
+The helper applies each version's diff between its realized base and head to a
+common base. It then compares the results. The comparison includes
+conflict-resolution changes. The `last-published` baseline requires the helper
+to read back and verify the published result. An attempted write is not enough.
+The `last-validated` baseline may include a
+recorded reason for running no automated checks. The output labels that reason
+rather than reporting passing tests. Missing baselines produce errors. The helper
+does not infer them.
+
+Both commands default to JSON and accept `--format text`. They preserve user
+worktrees, Git references, and indexes. Neither command fetches objects or writes
+to the hosting service. Neither renews validation, readiness, or freshness evidence.
+The normal skill preflight still applies. Conflicting comparisons are
+inconclusive. Equal trees after applying both diffs to a common base do not prove
+semantic equivalence or merge safety. See the
+[historical inspection contract](../../skills/pr-graph/references/commands.md#node-history-and-interdiff).
+
+## Divergent logical-node versions
+
+Use `divergence --graph <id> --node <id>` to list competing versions before
+choosing recovery. The report includes the recorded node, retained versions,
+local branch, remote product branch and hosted pull request. Select a comparison
+baseline with `--from last-published`, `--from current` or an exact local retained
+version ID. Without a baseline, comparisons remain unavailable. The helper does
+not invent a common ancestor or choose a version to keep. Output defaults to
+JSON. Use `--format text` to include patches and preservation guidance.
+
+The report separates retained authored changes from reconstruction and metadata
+changes. Comparisons of complete head trees include prerequisite and integration
+context. They do not prove ownership. The helper checks a bounded set of patch
+combinations for conflicts. The report also identifies affected descendants,
+partial publication evidence and missing objects or observations. Clean patch
+application does not establish semantic compatibility.
+
+Use `--archive <digest>` to add evidence already imported from another clone.
+The report keeps its provenance separate and unauthenticated. Imported evidence
+does not authorize recovery or establish current validation.
+
+This diagnostic may run before the usual freshness preflight. Do not fetch or
+move branches to make inspection possible. The command never fetches or pins
+objects. It leaves Git references, indexes, worktrees, graph state and operation
+journals unchanged. It does not run checks, publish, or renew freshness,
+validation or readiness. Missing objects remain unavailable, including promisor
+objects. The report identifies failed hosting reads as evidence gaps.
+
+Use `status --offline` instead to inspect retained state without live remote
+queries. Other operations retain their existing approval and safety requirements.
+Opt-in subprocess deadlines retain execution intent and output under the shared
+execution contract.
+Those records do not authorize recovery.
+
+Choose whether to keep an identified version, propose a reviewed combination,
+or retain both as separately modeled work. Before recovery can discard any
+candidate, separately approve and verify its object retention. The diagnostic
+provides proposals, not retention receipts. Adoption, import, ownership changes,
+dependency changes and publication still require their own supported exact
+plans. Read back unknown remote effects and use separate recovery. Do not retry
+the write while its outcome is unknown.
+See the [complete diagnostic contract](../../skills/pr-graph/references/divergence.md).
+
+## Operation-wide diffs
+
+Use `operation-diff --graph <id> --operation <operation-digest>` to inspect what
+a sync, reshape or other retained operation changed. Get the exact operation
+digest from status, history or an apply result. The command defaults to JSON.
+Use `--format text` to group graph changes and node comparisons with patches.
+
+The report separates authored patch changes from changes to realized bases and
+heads. It lists the nodes the operation added, removed or retired. It
+reports split and fold lineage, dependencies, metadata and changes that
+invalidate validation. It reports changes to readiness and landing records.
+It compares retained before and after snapshots rather than using today's graph.
+It separates the planned graph and intended effects from execution records.
+
+Use matching publication receipts for individual nodes to verify partial
+publication after an interruption. Attempted remote writes, reference records
+and pull request responses alone do not verify publication. The helper may write
+a receipt before saving the resulting graph. A receipt alone does not prove that
+the helper saved the graph.
+The report lists gaps for missing or legacy snapshots, unavailable objects and
+unmatched receipts. It does not infer success from incomplete evidence.
+
+Inspection preserves worktrees, indexes, Git references and operation state.
+It does not fetch, repair, run checks, publish or renew freshness. It cannot undo
+an operation or reverse remote effects. The normal skill preflight still applies.
+Equal comparisons do not establish semantic equivalence, current validation or
+merge safety.
+See the [operation report contract](../../skills/pr-graph/references/commands.md#operation-wide-diffs).
+
+## Portable historical evidence
+
+Use `plan export-history --graph <id> --archive <file>` to export historical
+snapshots and a self-contained Git pack. Use `plan import-history` with the same
+flags to import them. Each plan requires approval of its exact contents. The user
+may approve it directly. The agent may approve it under the separate transfer
+opt-in described below, or under YOLO authorization that covers the task and
+disclosure.
+
+The archive preserves version identifiers, interrupted candidate versions and
+records of splits and folds. It retains historical publication and validation
+baselines. You can inspect them offline without the source checkout. Missing
+objects block export. The archive reports gaps in legacy records when evidence
+is incomplete.
+
+Review the full export contents before approval. Discarded code, commit ancestry
+and old descriptions may contain sensitive material. Keeping full history
+increases storage and retention costs.
+
+`history-archives --graph <id>` lists imports. Select one exact
+`--archive <digest>` with `history` or `interdiff`. The output identifies the
+archive's origin and the source of each baseline. Imported baselines never
+replace local selectors. Imported archives do not support `current`. Choose an
+exact `--to` version instead.
+
+Digests detect changes to the archive. They do not authenticate its author or
+verify its reported results. Import does not restore current validation,
+readiness, or freshness. It never executes imported commands, resumes recovery,
+moves product references, or changes user worktrees, indexes, or existing approvals.
+The helper stores evidence and object-retention references in separate archive
+namespaces.
+
+The helper transfers archives offline without the skill's normal live freshness
+preflight. `--auto` alone does not authorize these transfers. The user may
+authorize transfers in a separate approval for the current invocation. That
+permission must cover the exact source, destination, and retained data, including
+discarded source, ancestry, metadata, and retention costs. The agent may approve
+reviewed plans only within those limits. If the limits change or are unclear, it
+must ask again.
+Backup, restore, and `import-graph` require their own approval. They do not include
+the source clone's history unless separately authorized. The helper does not
+transfer archives remotely or delete them without approval. It retains evidence
+and private references until the user approves their removal. See the
+[archive format, trust and retention contract](../../skills/pr-graph/references/history-archives.md).

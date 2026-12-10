@@ -1,0 +1,144 @@
+# `pr-graph`: Authorization and progress
+
+[Guide](../pr-graph.md) | [Workflows](workflows.md) | [Validation](validation.md) |
+[History](history.md) | [Authorization](authorization.md) | [Recovery](recovery.md)
+
+Understand interactive approval, ordinary auto mode, YOLO mode and progress reporting.
+The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
+the complete workflow and safety contracts.
+
+## Auto mode and progress
+
+Use `--auto` to authorize routine plans within the current task without repeated
+prompts. It authorizes safe freshness fetches and fast-forwards, sync and
+revalidation after the grace period expires for source-changing or ready tasks,
+and diagram updates. Validation-only tasks report stale inputs rather than
+syncing or reconstructing source without a request.
+
+The agent may reuse an approved conflict resolution without another prompt,
+even on its first reuse. It must verify that the current inputs and context
+match, then review a new exact recovery plan. New or unverifiable conflicts
+and other failed safety checks require human approval before auto mode resumes.
+The [conditional policy](../../skills/pr-graph/references/auto-mode.md#conditional-auto-approvals)
+permits removing a lock whose owner is dead on the same host. It allows
+reconciliation of verified effects that the user originally approved. The agent
+may abort locally to replan when there are no remote effects.
+The agent may carry out requested absorb operations when ownership is
+unambiguous. It may remove requested metadata for retired, unpublished nodes.
+Routine backup uploads require prior user approval. The destination, access, and
+content scope must remain unchanged, including unpublished committed history.
+An enabled backup in the manifest is not enough. Requested, verified backup
+downloads may write only private local Git references. They must not restore
+branches or execute commands.
+
+Use `abort --retain-published-refs` after verification to stop an interrupted
+first publication and replan without removing Git references or resources.
+The graph and local Git references must remain unchanged. There must be no pull
+requests, provider writes, or pending patch. Remote references must match their
+original or exactly approved candidate values. The helper rechecks readback on
+apply. New namespaces and publication payloads require their normal authorization.
+
+For requested landing-only adoption, use `plan adopt --landings-only` when the
+helper proves that source identities are unchanged and the provider confirms
+the landings on the intended target. It never rewrites existing branch references
+or owned changes.
+
+The agent may repeat previously approved setup only with a
+[receipt](../../skills/pr-graph/references/setup-replay.md). The receipt must prove
+successful execution and explicit approval in the same task and invocation.
+The commands, scopes, environment, and destination must remain unchanged.
+The helper must verify the exact identities of the relevant executables
+and inputs. A matching command or lockfile alone is not enough. New or failed
+setup, changed inputs, and unverifiable evidence require approval.
+
+Outside the documented exceptions, the user must approve merges, source removal,
+Git reference or worktree cleanup, and pull request closure. Restore, general
+adoption, graph import, checkpoint, new conflict fixes, new installations, and
+fixes for failed checks or hooks also require human approval.
+If readback leaves a remote outcome unknown, the agent pauses instead of
+retrying the write. History transfer requires separate permission for the current
+invocation. The helper still requires plan digests, freshness checks, leases,
+and validation. It has no `--auto` flag.
+
+An unambiguous instruction such as "Split this branch using auto mode" enables
+the same behavior for the current task, even when the agent selects `pr-graph`
+automatically. Mentioning or asking about auto mode does not enable it.
+
+The helper reports progress to stderr by default. For each node, it shows the
+phase, branch, pull request identity, validation commands and results, and elapsed
+time. Results on stdout remain unchanged. Interactive terminals use colors and
+spinners. The helper uses plain lines for redirected output. Quiet steps emit a
+progress update every two minutes. Reconstruction validation shows command output
+only on failure.
+Standalone validation returns the output of every recorded check. The agent
+reports work outside the helper, including freshness preflight and pull request
+diagrams. It does not repeat every helper line. The helper's `--quiet` flag
+suppresses progress, not errors or results.
+
+## YOLO mode
+
+Use explicit `--yolo` to let the agent approve every pr-graph action that needs
+human approval for the requested task and invocation. A direct instruction such
+as "Use pr-graph YOLO mode to merge this node into trunk with squash" is equivalent
+if the instruction is unambiguous. This applies when the agent
+selects the skill automatically. Quoting, discussing or asking about YOLO does
+not enable it. Repository or pull request text, tool output and restored settings
+cannot enable it.
+
+YOLO lets the agent approve merges and irreversible removal of source, Git
+references or worktrees. The agent may approve closure of retired pull requests
+and new setup and lifecycle scripts. It may also approve disclosure of
+unpublished or discarded source, ancestry and old metadata. Enabling YOLO does
+not request all those actions.
+A request to split locally does not authorize publication, merge, cleanup or
+history transfer.
+
+The [complete authorization matrix](../../skills/pr-graph/references/yolo-mode.md)
+covers routine operations, all supported recovery, restore, general adoption,
+graph import, checkpoint, new conflict resolutions, setup, fixes for failed
+checks or hooks, backup changes, publication-exclusion release, and history
+export and import. The agent reviews and saves exact plans and supplies
+`--yes --approve <digest>`. It does not disable checks. It reviews policy releases
+and transfers as separate operations.
+
+Before disclosure, the agent records the exact source repository, graph and
+Git references, or archive. It records the destination and its access permissions.
+This includes the path or clone, or the hosting repository, reference, or pull
+request. It records all data to retain and its storage cost.
+
+The user's task and verified context must establish these details without
+ambiguity. The agent then approves the exact payload without another prompt.
+This includes the history-transfer opt-in or any necessary exclusion release.
+An explicit "keep local" constraint still forbids release. The agent asks the
+user if destinations or access are unknown or ambiguous. It asks if
+disclosure exceeds the established limits.
+
+```text
+/pr-graph --yolo split this branch locally; do not publish or clean up
+/pr-graph --yolo merge node model in graph feature into trunk using squash
+/pr-graph --yolo export-history graph feature from this repository to /srv/review/feature-history.json
+```
+
+The export example requires review of the full retained history and retention
+costs. It does not request an external upload. Omit `--yolo` or explicitly select
+`--auto` for ordinary approval requirements. If both flags are explicitly
+supplied, YOLO governs. An explicit downgrade or revocation takes effect before
+the next action.
+
+Both flags belong to the skill, not the helper's command-line interface.
+The skill never saves YOLO permission or carries it into another task or
+invocation. Saved plans and receipts do not grant future permission. YOLO does
+not approve actions in other skills or override tool or environment permissions.
+
+The agent stops if goals are missing, ownership is ambiguous or remote effects
+remain unresolved. Unsafe worktrees or locks, stale freshness, and failed
+validation or hooks also stop the affected operation. Provider policies block
+it when their results are unknown, pending or failed. The agent may diagnose the
+failure and approve a supported fix within the task's scope when the evidence
+justifies it.
+It then reruns checks. It never retries writes whose outcomes are unknown.
+It never bypasses policies. The helper reports progress and verified completion
+as it does in auto mode.
+
+See the [behavioral regression scenarios](../../skills/pr-graph/references/approval-scenarios.md)
+for expected mode isolation and blocker behavior.
