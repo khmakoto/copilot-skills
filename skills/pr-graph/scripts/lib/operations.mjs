@@ -11,9 +11,11 @@ import {
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { executionFile, executionLimits, executionStopped, withExecution } from "./execution.mjs";
-import { normalizeChange, applyChange, realize, verifyComposition } from "./changes.mjs";
-import { compositionCache, verifyPrefixes } from "./composition.mjs";
-import { requireAppendOnlyAction, requireFastForward, joinHistory, verifyHistoryReceipt } from "./append-only.mjs";
+import { normalizeChange, realize, verifyComposition } from "./changes.mjs";
+import { verifyPrefixes } from "./composition.mjs";
+import { requireAppendOnlyAction, requireFastForward } from "./append-only.mjs";
+import { createReconstruction, executionFingerprint, recordReconstruction,
+  verifyReconstructionReceipt } from "./reconstruction.mjs";
 import { resolveProvider, identity, providerFor } from "./providers/index.mjs";
 import { createAdoptionPlan, applyAdoptionPlan } from "./adoption.mjs";
 import { createCheckpointPlan, applyCheckpointPlan } from "./checkpoint.mjs";
@@ -43,6 +45,8 @@ const ACTIONS = new Set([...SHAPE, "publish", "sync", "retarget", "ready", "merg
   "publication-policy", "review-freeze", "validate", "localize", "transform", "extend-freshness"]);
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
+
+export { verifyReconstructionReceipt };
 
 function mergeBase(ctx, graph, before, after) {
   requireValue([before, after].every((sha) => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha)),
@@ -350,79 +354,6 @@ function planWorktreeReuse(ctx, operation, graphId) {
   return { operation, journalDigest: digest(source), ...info,
     cachedReconstructions: Object.values(source.reconstructionReceipts ?? {})
       .filter((receipt) => receipt.recipe?.execution).length };
-}
-
-function executionFingerprint(cwd) {
-  try {
-    const config = git.configValues(cwd, ["core.hooksPath", "core.autocrlf", "commit.cleanup",
-      "commit.gpgSign", "gpg.format", "gpg.program", "gpg.ssh.program",
-      "gpg.x509.program", "user.name", "user.email", "user.signingKey",
-      "i18n.commitEncoding"]);
-    const directory = path.resolve(cwd, config["core.hooksPath"] ??
-      git.out(cwd, ["rev-parse", "--git-path", "hooks"]));
-    const hooks = [];
-    if (fs.existsSync(directory)) {
-      if (!fs.lstatSync(directory).isDirectory()) return null;
-      let entries = 0;
-      let bytes = 0;
-      const visit = (parent, prefix = "") => {
-        for (const name of fs.readdirSync(parent).sort()) {
-          const file = path.join(parent, name);
-          const relative = prefix ? `${prefix}/${name}` : name;
-          const stat = fs.lstatSync(file);
-          if (++entries > 10000) throw new Error("Hook fingerprint entry limit exceeded.");
-          if (stat.isDirectory()) {
-            hooks.push([relative, stat.mode & 0o7777, "directory"]);
-            visit(file, relative);
-          } else if (stat.isFile()) {
-            bytes += stat.size;
-            if (bytes > 16 * 1024 * 1024) throw new Error("Hook fingerprint byte limit exceeded.");
-            hooks.push([relative, stat.mode & 0o7777, digest(fs.readFileSync(file).toString("base64"))]);
-          } else {
-            throw new Error("Unsupported hook fingerprint input.");
-          }
-        }
-      };
-      visit(directory);
-    }
-    const authoring = Object.fromEntries(["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
-      "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
-      "GIT_COMMITTER_DATE"].map((key) => [key, process.env[key] ?? null]));
-    // Persist only an opaque fingerprint, never configuration or identity values.
-    const implementation = ["operations.mjs", "changes.mjs", "git.mjs", "composition.mjs", "append-only.mjs"]
-      .map((name) => [name, digest(fs.readFileSync(path.join(import.meta.dirname, name)).toString("base64"))]);
-    return digest({ config, hooks, authoring, implementation, node: process.version,
-      git: git.out(cwd, ["--version"]) });
-  } catch {
-    return null;
-  }
-}
-
-export function verifyReconstructionReceipt(cwd, key, receipt, objects = git.readObjects(cwd)) {
-  const sha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-  requireValue(receipt?.recipe && digest(receipt.recipe) === key &&
-    sha.test(receipt.recipe?.before) && sha.test(receipt.head) && sha.test(receipt.tree) &&
-    /^[0-9a-f]{64}$/.test(receipt.recipe?.patch) &&
-    (receipt.recipe.execution === null || /^[0-9a-f]{64}$/.test(receipt.recipe.execution)) &&
-    typeof receipt.recipe.message === "string" && typeof receipt.message === "string",
-  "Invalid reconstruction receipt; preserve it and inspect before reuse.");
-  requireValue(receipt.recipe.treeSync === undefined ||
-    (sha.test(receipt.recipe.treeSync) && receipt.recipe.treeSync === receipt.tree),
-  "Tree synchronization receipt differs from its approved tree.");
-  const commit = objects.commitEvidence([receipt.head]).get(receipt.head);
-  requireValue(commit.id === receipt.head && commit.tree === receipt.tree &&
-    commit.parents === receipt.recipe.before && commit.message === receipt.message,
-  "Reconstruction receipt no longer matches its exact commit.");
-}
-
-function recordReconstruction(cwd, journal, sha) {
-  const recipe = journal.pendingChange?.recipe;
-  if (!recipe) return;
-  journal.reconstructionReceipts ??= {};
-  journal.reconstructionReceipts[digest(recipe)] = {
-    recipe, head: sha, tree: git.tree(cwd, sha),
-    message: git.out(cwd, ["show", "-s", "--format=%B", sha]),
-  };
 }
 
 function existingResolutionCommit(cwd, journal) {
@@ -1255,129 +1186,12 @@ function verifyFacts(ctx, plan, provider, journal) {
   return current;
 }
 
-function applyOwned(ctx, journal, cwd, change, title, onApplied) {
-  const before = git.commitId(cwd, "HEAD");
-  if (change.treeSync !== undefined) {
-    requireValue(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(change.treeSync) &&
-      before === change.base && git.tree(cwd, change.head) === change.treeSync &&
-      journal.plan.graph.historyPolicy === "append-only" && journal.commitCacheVersion === 2,
-    "Tree synchronization differs from its independently composed append-only inputs.");
-  }
-  const message = journal.plan.commitTrailers?.length
-    ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title;
-  const recipe = journal.commitCacheVersion === 2 ? {
-    before, patch: digest(change.treeSync === undefined ? change.patch :
-      { treeSync: change.treeSync, head: change.head }), message, execution: executionFingerprint(cwd),
-    ...(change.treeSync === undefined ? {} : { treeSync: change.treeSync }),
-  } : null;
-  const key = recipe ? digest(recipe) : digest({ before, patch: change.patch,
-    ...(journal.plan.commitTrailers?.length ? { message } : {}) });
-  const inherited = journal.inheritedReconstructions?.includes(key);
-  const cached = !inherited || recipe?.execution ? journal.commits[key] : null;
-  journal.reconstruction ??= { cached: 0, inheritedCached: 0, applied: 0 };
-  journal.reconstruction.visits = (journal.reconstruction.visits ?? 0) + 1;
-  if (cached) {
-    if (recipe) {
-      const receipt = journal.reconstructionReceipts?.[key];
-      verifyReconstructionReceipt(cwd, key, receipt);
-      requireValue(receipt.head === cached, "Cached commit differs from its reconstruction receipt.");
-    }
-    journal.reconstruction.cached++;
-    if (inherited) journal.reconstruction.inheritedCached++;
-    saveJournal(ctx, journal);
-    git.checkoutClean(cwd, cached);
-    onApplied?.(recipe);
-    return cached;
-  }
-  journal.inheritedReconstructions = journal.inheritedReconstructions?.filter((item) => item !== key);
-  journal.reconstruction.applied++;
-  journal.pendingChange = { key, before, title: message, worktree: cwd,
-    ...(recipe ? { recipe } : {}) };
-  saveJournal(ctx, journal);
-  let sha;
-  try {
-    if (change.treeSync === undefined) {
-      sha = applyChange(cwd, change, message);
-    } else {
-      requireValue(!git.out(cwd, ["status", "--porcelain", "--untracked-files=all"]),
-        "Tree synchronization requires a clean owned worktree.");
-      git.out(cwd, ["read-tree", "-m", "-u", before, change.head]);
-      requireValue(git.out(cwd, ["write-tree"]) === change.treeSync,
-        "Tree synchronization index differs from the independently composed tree.");
-      sha = git.commitStaged(cwd, message);
-    }
-  } catch (error) {
-    journal.pendingChange.conflictInputs = git.out(cwd, ["ls-files", "--unmerged", "-z"]);
-    saveJournal(ctx, journal);
-    throw error;
-  }
-  git.pin(ctx.root, journal.id, `commits/${key}`, sha);
-  journal.commits[key] = sha;
-  recordReconstruction(cwd, journal, sha);
-  journal.pendingChange = null;
-  saveJournal(ctx, journal);
-  onApplied?.(recipe);
-  return sha;
-}
-
-function ownedHistoryJoin(ctx, journal, cwd, other, title) {
-  const before = git.commitId(cwd, "HEAD");
-  if (git.ancestor(cwd, other, before)) return before;
-  const message = journal.plan.commitTrailers?.length
-    ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title;
-  const recipe = { kind: "history-join", before, other, tree: git.tree(cwd, before),
-    message, execution: executionFingerprint(cwd) };
-  const key = digest(recipe);
-  const cached = recipe.execution ? journal.historyMerges?.[key] : null;
-  if (cached) {
-    verifyHistoryReceipt(cwd, key, cached);
-    requireValue(git.refId(ctx.root, `refs/pr-graph/${journal.id}/history-merges/${key}`) === cached.head,
-      "History merge lost its operation pin.");
-    git.checkoutClean(cwd, cached.head);
-    return cached.head;
-  }
-  requireValue(!journal.pendingHistoryMerge, "History merge outcome is uncertain; inspect and abort/replan.");
-  journal.pendingHistoryMerge = { key, recipe, worktree: cwd };
-  saveJournal(ctx, journal);
-  return step(`Joining append-only ancestry: ${title}`, () => {
-    const head = joinHistory(cwd, other, message);
-    const receipt = { recipe, head, message: git.out(cwd, ["show", "-s", "--format=%B", head]) };
-    verifyHistoryReceipt(cwd, key, receipt);
-    git.pin(ctx.root, journal.id, `history-merges/${key}`, head);
-    journal.historyMerges ??= {};
-    journal.historyMerges[key] = receipt;
-    journal.pendingHistoryMerge = null;
-    saveJournal(ctx, journal);
-    return head;
-  });
-}
-
 function ownedApply(ctx, journal) {
-  let lastExecution;
-  const apply = (cwd, change, title) => applyOwned(ctx, journal, cwd, change, title,
-    (recipe) => { lastExecution = recipe?.execution; });
-  apply.treeSync = journal.commitCacheVersion === 2;
-  apply.history = (cwd, other, title) => ownedHistoryJoin(ctx, journal, cwd, other, title);
-  if (ctx.compositionPrefixes === false) return apply;
-  apply.composition = compositionCache(journal, {
-    fingerprint: executionFingerprint,
-    recordFingerprint: () => lastExecution,
-    message: (title) => journal.plan.commitTrailers?.length
-      ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title,
-    verifyCommits: (cwd, receipts) => {
-      const objects = git.readObjects(cwd);
-      objects.commitEvidence(receipts.map(([, receipt]) => receipt.head));
-      for (const [key, receipt] of receipts) {
-        verifyReconstructionReceipt(cwd, key, receipt, objects);
-        requireValue(git.refId(ctx.root, `refs/pr-graph/${journal.id}/commits/${key}`) === receipt.head,
-          "Composition prefix lost its operation pin.");
-      }
-    },
-    verifyObjects: (cwd, heads) => git.out(cwd,
-      ["rev-list", "--objects", "--quiet", "--missing=error", "--no-walk", "--stdin"],
-      `${heads.join("\n")}\n`),
+  return createReconstruction(journal, {
+    root: ctx.root,
+    persist: (current) => saveJournal(ctx, current),
+    compositionPrefixes: ctx.compositionPrefixes,
   });
-  return apply;
 }
 
 function validateNodes(ctx, graph, journal, cwd) {

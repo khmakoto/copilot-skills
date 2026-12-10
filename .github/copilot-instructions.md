@@ -155,6 +155,9 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
   freshness, canonical digests, and managed PR footers. `lib/changes.mjs` pins
   own-change patches, composes prerequisite closures, realizes branches, and
   checks lossless reconstruction through complete Git-tree equality.
+- `lib/reconstruction.mjs` owns execution fingerprints, exact reconstruction
+  receipts, journal-aware patch/history application and composition-cache wiring.
+  The coordinator supplies journal persistence and retains lock and recovery ownership.
 - `lib/transformations.mjs` runs separately approved isolated tool proposals,
   scoped complete-input output reuse and unassigned aggregate absorb inventories.
   Proposal execution never changes graph receipts or allocates own deltas.
