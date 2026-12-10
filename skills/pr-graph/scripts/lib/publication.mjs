@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { digest, requireValue, footer, updateFooter, helperBranch, prerequisites } from "./graph.mjs";
+import { digest, requireValue, updateFooter, helperBranch, withGraphQuerySnapshot } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 
@@ -213,29 +213,33 @@ export function applyPolicyPlan(ctx, plan) {
 
 export function outboundScope(plan, graph = plan.graph) {
   if (!graph || plan.localOnly) return [];
+  return withGraphQuerySnapshot(graph, (queries) => outboundQueryScope(plan, graph, queries));
+}
+
+function outboundQueryScope(plan, graph, queries) {
   const scopes = [];
   const publication = ["publish", "sync", "retarget"].includes(plan.action);
   const nodes = graph.nodes.filter((n) => !plan.publishNodes || plan.publishNodes.includes(n.id));
   if (publication) for (const n of nodes.filter((n) => !n.retired && !n.landing &&
     (plan.action === "publish" || n.pr))) {
-    scopes.push({ route: `product:${n.id}`, nodes: [n.id, ...prerequisites(graph, n.id).map((p) => p.id)],
+    scopes.push({ route: `product:${n.id}`, nodes: [n.id, ...queries.prerequisites(n.id).map((p) => p.id)],
       roots: [n.head ?? n.change.head, n.base ?? n.change.base].filter(Boolean),
-      metadata: [n.title, updateFooter(n.pr?.body ?? n.description, footer(graph, n))] });
-    if (n.dependencies.length) scopes.push({ route: `helper:${n.id}`, nodes: prerequisites(graph, n.id).map((p) => p.id),
+      metadata: [n.title, updateFooter(n.pr?.body ?? n.description, queries.footer(n))] });
+    if (n.dependencies.length) scopes.push({ route: `helper:${n.id}`, nodes: queries.prerequisites(n.id).map((p) => p.id),
       roots: [n.base].filter(Boolean), metadata: [helperBranch(graph, n.id)] });
   }
   if (["ready", "merge", "describe"].includes(plan.action)) {
     for (const n of nodes.filter((n) => plan.descriptions ? Object.hasOwn(plan.descriptions, n.id) : n.id === plan.node)) {
       scopes.push({ route: `${plan.action}:${n.id}`, nodes: [n.id],
         roots: [n.head, n.base].filter(Boolean), metadata: [n.title,
-          updateFooter(plan.descriptions?.[n.id] ?? plan.description ?? n.pr?.body ?? n.description, footer(graph, n))] });
+          updateFooter(plan.descriptions?.[n.id] ?? plan.description ?? n.pr?.body ?? n.description, queries.footer(n))] });
     }
   }
   const shape = ["init", "split", "add", "deps", "split-node", "fold", "remove"].includes(plan.action);
   const refresh = ["publish", "sync", "retarget", "ready", "merge"].includes(plan.action);
   for (const n of nodes.filter((n) => n.pr && ((shape && (n.retired || n.requiresDraft)) || refresh))) {
     scopes.push({ route: `metadata:${n.id}`, nodes: [n.id, ...n.dependencies, ...(n.replacedBy ?? [])],
-      roots: [], metadata: [updateFooter(n.pr.body, footer(graph, n))] });
+      roots: [], metadata: [updateFooter(n.pr.body, queries.footer(n))] });
   }
   if (graph.backup.enabled && ["publish", "sync", "retarget", "backup", "merge", "ready", "describe"].includes(plan.action)) {
     scopes.push({ route: "backup", nodes: graph.nodes.map((n) => n.id),

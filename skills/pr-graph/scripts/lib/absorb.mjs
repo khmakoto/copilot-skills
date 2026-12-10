@@ -1,4 +1,4 @@
-import { digest, requireValue, prerequisites, topological } from "./graph.mjs";
+import { digest, requireValue, withGraphQuerySnapshot } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { normalizeChange } from "./changes.mjs";
@@ -99,9 +99,10 @@ export function planAbsorb(ctx, previous, graph, spec, source) {
         `Own change modified without an allocation: ${old.id}`);
     }
   }
-  const affected = topological(graph).filter((node) => !node.retired && !node.landing &&
-    (owners.includes(node.id) || prerequisites(graph, node.id).some((n) => owners.includes(n.id))))
-    .map((node) => node.id);
+  const affected = withGraphQuerySnapshot(graph, (queries) => queries.topological()
+    .filter((node) => !node.retired && !node.landing &&
+      (owners.includes(node.id) || queries.prerequisites(node.id).some((n) => owners.includes(n.id))))
+    .map((node) => node.id));
   return { ...inventory, allocations, owners, affected,
     identities: graph.nodes.map((node) => ({ id: node.id, branch: node.branch, preserved: true })),
     dependencyChanges: [],

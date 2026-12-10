@@ -8,7 +8,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { performance } from "node:perf_hooks";
 import { fixture, git } from "./fixtures.mjs";
 import { localBranches, refId, out, readObjects, withObjectView } from "../lib/git.mjs";
-import { digest, prerequisites, topological } from "../lib/graph.mjs";
+import { digest, prerequisites, topological, withGraphQuerySnapshot, render, selectNodes } from "../lib/graph.mjs";
+import { outboundScope } from "../lib/publication.mjs";
 import { reference } from "./generated.mjs";
 import { history } from "../lib/history.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
@@ -44,6 +45,61 @@ function graphFor(shape, size) {
   }));
   return { nodes };
 }
+
+function structuralWork(t, action) {
+  const counts = { serializations: 0, nodeEntries: 0 };
+  const stringify = JSON.stringify;
+  const mocked = t.mock.method(JSON, "stringify", function (value, ...args) {
+    if (Array.isArray(value) && value.length && value.every((entry) =>
+      Array.isArray(entry) && entry.length === 3 && typeof entry[0] === "string" &&
+      Array.isArray(entry[1]) && typeof entry[2] === "boolean")) {
+      counts.serializations++;
+      counts.nodeEntries += value.length;
+    }
+    return stringify.call(this, value, ...args);
+  });
+  try {
+    return { value: action(), counts };
+  } finally {
+    mocked.mock.restore();
+  }
+}
+
+for (const shape of ["chain", "diamond", "wide"]) {
+  test(`${shape} graph snapshots check structure once, separately from query output work`, (t) => {
+    for (const size of [32, 64, 128]) {
+      const graph = graphFor(shape, size);
+      const model = reference(graph);
+      const expected = { order: model.order, closures: model.order.map(model.closure) };
+      const read = (ordered, closure) => ({
+        order: ordered.map((n) => n.id),
+        closures: ordered.map((n) => closure(n.id).map((dep) => dep.id)),
+      });
+      const baseline = structuralWork(t, () => read(topological(graph), (id) => prerequisites(graph, id)));
+      const snapshot = structuralWork(t, () => withGraphQuerySnapshot(structuredClone(graph), (queries) =>
+        Array.from({ length: 3 }, () => read(queries.topological(), queries.prerequisites))));
+      assert.deepEqual(baseline.value, expected);
+      for (const result of snapshot.value) assert.deepEqual(result, expected);
+      assert.deepEqual(baseline.counts, { serializations: size + 1, nodeEntries: size * (size + 1) });
+      assert.deepEqual(snapshot.counts, { serializations: 1, nodeEntries: size });
+      const prerequisiteEntries = expected.closures.reduce((sum, closure) => sum + closure.length, 0);
+      if (shape === "chain") assert.equal(prerequisiteEntries, size * (size - 1) / 2);
+      t.diagnostic(JSON.stringify({ shape, size, mutationAware: baseline.counts, snapshot: snapshot.counts,
+        snapshotPasses: 3, topologyCopyEntries: size * 3, prerequisiteOutputEntries: prerequisiteEntries * 3 }));
+    }
+  });
+}
+
+test("bounded rendering, selection and outbound scope each share a structural check", (t) => {
+  const graph = { ...graphFor("chain", 32), id: "queries", revision: 1, target: "trunk", backup: { enabled: false } };
+  for (const node of graph.nodes) Object.assign(node, {
+    title: node.id, description: "Human text", change: { base: "base", head: "head" },
+  });
+  for (const read of [() => render(graph), () => selectNodes(graph, "eligible"),
+    () => outboundScope({ action: "publish", graph })]) {
+    assert.deepEqual(structuralWork(t, read).counts, { serializations: 1, nodeEntries: graph.nodes.length });
+  }
+});
 
 function historyWork(t, identities, action) {
   const counts = { relationshipVisits: 0, hashes: 0, hashBytes: 0, snapshotHashes: 0, snapshotBytes: 0 };
