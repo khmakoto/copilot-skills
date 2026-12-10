@@ -5,8 +5,9 @@ import path from "node:path";
 import { fixture, git } from "./fixtures.mjs";
 import { dag, generatedCase, reference, seeds } from "./generated.mjs";
 import { applyChange, normalizeChange } from "../lib/changes.mjs";
-import { tree, checkoutClean } from "../lib/git.mjs";
+import { tree, checkoutClean, readObjects } from "../lib/git.mjs";
 import { digest } from "../lib/graph.mjs";
+import { verifyReconstructionReceipt } from "../lib/operations.mjs";
 import { atomicJson, journalFile, readJson } from "../lib/state.mjs";
 
 function specFor(f, seed) {
@@ -53,6 +54,33 @@ function replay(f, spec, trailers) {
 const cases = ["matching", "missing", "unknown-context", "context", "message", "target",
   "patch", "order", "invalid-receipt", "missing-pin", "missing-object", "validation", "conflict"];
 
+test("batched reconstruction receipts agree with independent exact commit checks", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const message = git(f.root, "show", "-s", "--format=%B", f.head);
+  const original = { recipe: { before: f.base, patch: digest("patch"), message, execution: null },
+    head: f.head, tree: tree(f.root, f.head), message };
+  const objects = readObjects(f.root);
+  objects.commitEvidence([original.head]);
+  for (const kind of ["matching", "parent", "message", "tree", "recipe", "tree-sync"]) {
+    const receipt = structuredClone(original);
+    if (kind === "parent") receipt.recipe.before = f.changes.a.head;
+    if (kind === "message") receipt.message += " revised";
+    if (kind === "tree") receipt.tree = tree(f.root, f.base);
+    if (kind === "tree-sync") receipt.recipe.treeSync = tree(f.root, f.base);
+    const key = kind === "recipe" ? digest("wrong recipe") : digest(receipt.recipe);
+    const expected = digest(receipt.recipe) === key &&
+      (receipt.recipe.treeSync === undefined || receipt.recipe.treeSync === receipt.tree) &&
+      git(f.root, "rev-parse", "--verify", `${receipt.head}^{commit}`) === receipt.head &&
+      tree(f.root, receipt.head) === receipt.tree &&
+      git(f.root, "show", "-s", "--format=%P", receipt.head) === receipt.recipe.before &&
+      git(f.root, "show", "-s", "--format=%B", receipt.head) === receipt.message;
+    const verify = () => verifyReconstructionReceipt(f.root, key, receipt, objects);
+    if (expected) assert.doesNotThrow(verify);
+    else assert.throws(verify, /receipt/i, kind);
+  }
+});
+
 for (const [index, kind] of cases.entries()) {
   test(`seeded retained reconstruction versus uncached replay: ${kind}`, (t) => {
     for (const key of ["GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"]) {
@@ -96,7 +124,7 @@ for (const [index, kind] of cases.entries()) {
         assert.throws(() => cached.apply("fold", {
           graph: "example", spec, commitTrailers: trailers, reuseWorktree: original.operation,
         }), kind === "invalid-receipt" ? /receipt no longer matches/ :
-          kind === "missing-pin" ? /lost its source operation pin/ : /rev-parse failed/);
+          kind === "missing-pin" ? /lost its source operation pin/ : /Missing\/invalid commit evidence/);
         assert.equal(readJson(file).worktreeReusedBy, undefined);
         for (const node of original.graph.nodes) {
           assert.equal(git(cached.root, "rev-parse", node.branch), node.head);

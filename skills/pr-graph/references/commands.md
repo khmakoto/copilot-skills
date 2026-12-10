@@ -776,6 +776,24 @@ bound to its repository/object view. Absence and failures are not cached.
 History and publication inspection retain their isolated, no-lazy-fetch views;
 there is no persisted object cache or cached provider state.
 
+Reconstruction transfers and composition-prefix verification batch exact commit
+identity, tree, ordered parents, and messages within each fixed verification
+boundary. Append-only history receipts use the same reader. Batches contain at
+most 1,024 unique full IDs; Git's native `show` formatting retains its configured
+message conversion and the existing trimming behavior. Framing, identities,
+object types and tree availability are checked before evidence is reused.
+Missing or unsupported evidence fails closed without hydration; lazy fetch is
+disabled and all transports are denied, including on older Git versions without
+`GIT_NO_LAZY_FETCH`. Receipt digests, private pins
+and complete-object walks remain independent checks. No reader survives a
+checkout, hook, fetch, continuation or required revalidation boundary.
+
+The receipt fixtures compare independent reads with batched verification for
+32 reconstruction and 32 history receipts on chains, diamonds and wide graphs:
+288 Git processes become 6 within that shared read boundary. These are isolated
+verification work counts, not end-to-end speedup claims; live pin readbacks,
+full-object checks, hooks and execution fingerprints are not included.
+
 Graph queries reuse node maps, stable topological order, requested prerequisite
 closures, and active progress positions. Each entry checks structural inputs and
 node identities, so in-place dependency/ID/retirement edits and replaced nodes

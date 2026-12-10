@@ -12,7 +12,8 @@ import { digest, prerequisites, topological, withGraphQuerySnapshot, render, sel
 import { outboundScope } from "../lib/publication.mjs";
 import { reference } from "./generated.mjs";
 import { history } from "../lib/history.mjs";
-import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
+import { createPlan, applyPlan, inspect, verifyReconstructionReceipt } from "../lib/operations.mjs";
+import { verifyHistoryReceipt } from "../lib/append-only.mjs";
 import { freshnessReader, operationFreshness } from "../lib/freshness.mjs";
 import * as state from "../lib/state.mjs";
 import { retainedHistoryFixture, referenceHistoryEvidence, assertHistoryEvidence } from "./retained-history-fixtures.mjs";
@@ -44,6 +45,60 @@ function graphFor(shape, size) {
         : ["n000"] : [],
   }));
   return { nodes };
+}
+
+for (const shape of ["chain", "diamond", "wide"]) {
+  test(`${shape} receipt collections batch exact reconstruction and history evidence`, (t) => {
+    const f = fixture({ names: ["a"] });
+    t.after(() => f.dispose());
+    const graph = graphFor(shape, 32);
+    const tree = git(f.root, "rev-parse", `${f.head}^{tree}`);
+    const heads = new Map();
+    const reconstructions = [];
+    const joins = [];
+    for (const node of graph.nodes) {
+      const before = heads.get(node.dependencies[0]) ?? f.head;
+      const message = `Reconstruct ${node.id}`;
+      const head = git(f.root, "commit-tree", tree, "-p", before, "-m", message);
+      const recipe = { before, patch: digest(node.id), message, execution: null };
+      reconstructions.push([digest(recipe), { recipe, head, tree, message }]);
+      heads.set(node.id, head);
+      const other = heads.get(node.dependencies.at(-1)) ?? f.head;
+      const joinMessage = `Join ${node.id}`;
+      const join = { kind: "history-join", before: head, other, tree, message: joinMessage, execution: null };
+      const joined = git(f.root, "commit-tree", tree, "-p", head, "-p", other, "-m", joinMessage);
+      joins.push([digest(join), { recipe: join, head: joined, message: joinMessage }]);
+    }
+    const baseline = measure(f, () => {
+      for (const [, r] of reconstructions) {
+        assert.equal(git(f.root, "rev-parse", "--verify", `${r.head}^{commit}`), r.head);
+        assert.equal(git(f.root, "rev-parse", "--verify", `${r.head}^{tree}`), r.tree);
+        assert.equal(git(f.root, "show", "-s", "--format=%P", r.head), r.recipe.before);
+        assert.equal(git(f.root, "show", "-s", "--format=%B", r.head), r.message);
+      }
+      for (const [, r] of joins) {
+        for (const id of [r.recipe.before, r.recipe.other, r.head]) {
+          assert.equal(git(f.root, "rev-parse", "--verify", `${id}^{tree}`), r.recipe.tree);
+        }
+        assert.equal(git(f.root, "show", "-s", "--format=%P", r.head), `${r.recipe.before} ${r.recipe.other}`);
+        assert.equal(git(f.root, "show", "-s", "--format=%B", r.head), r.message);
+      }
+    });
+    const batched = measure(f, () => {
+      const objects = readObjects(f.root);
+      objects.commitEvidence(reconstructions.map(([, r]) => r.head));
+      for (const [key, receipt] of reconstructions) verifyReconstructionReceipt(f.root, key, receipt, objects);
+      objects.trees(joins.flatMap(([, r]) => [r.recipe.before, r.recipe.other]));
+      objects.commitEvidence(joins.map(([, r]) => r.head));
+      for (const [key, receipt] of joins) verifyHistoryReceipt(f.root, key, receipt, objects);
+    });
+    assert.equal(baseline.commands.length, 32 * 9);
+    assert.equal(batched.commands.filter((args) => args.includes("show")).length, 2);
+    assert.equal(batched.commands.filter((args) => args.includes("cat-file")).length, 4);
+    assert.equal(batched.commands.length, 6);
+    t.diagnostic(`${shape}, 32 reconstruction + 32 history receipts: ${baseline.commands.length} -> ` +
+      `${batched.commands.length} Git processes; immutable reads shared only within this verification boundary.`);
+  });
 }
 
 function structuralWork(t, action) {

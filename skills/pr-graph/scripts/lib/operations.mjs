@@ -398,7 +398,7 @@ function executionFingerprint(cwd) {
   }
 }
 
-function verifyReconstructionReceipt(cwd, key, receipt) {
+export function verifyReconstructionReceipt(cwd, key, receipt, objects = git.readObjects(cwd)) {
   const sha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
   requireValue(receipt?.recipe && digest(receipt.recipe) === key &&
     sha.test(receipt.recipe?.before) && sha.test(receipt.head) && sha.test(receipt.tree) &&
@@ -409,10 +409,9 @@ function verifyReconstructionReceipt(cwd, key, receipt) {
   requireValue(receipt.recipe.treeSync === undefined ||
     (sha.test(receipt.recipe.treeSync) && receipt.recipe.treeSync === receipt.tree),
   "Tree synchronization receipt differs from its approved tree.");
-  requireValue(git.commitId(cwd, receipt.head) === receipt.head &&
-    git.tree(cwd, receipt.head) === receipt.tree &&
-    git.out(cwd, ["show", "-s", "--format=%P", receipt.head]) === receipt.recipe.before &&
-    git.out(cwd, ["show", "-s", "--format=%B", receipt.head]) === receipt.message,
+  const commit = objects.commitEvidence([receipt.head]).get(receipt.head);
+  requireValue(commit.id === receipt.head && commit.tree === receipt.tree &&
+    commit.parents === receipt.recipe.before && commit.message === receipt.message,
   "Reconstruction receipt no longer matches its exact commit.");
 }
 
@@ -481,12 +480,17 @@ function prepareWorktree(ctx, journal, target) {
       if (journal.commitCacheVersion === 2 && source.commitCacheVersion === 2) {
         journal.inheritedReconstructions ??= [];
         journal.reconstructionReceipts ??= {};
-        for (const [key, receipt] of Object.entries(source.reconstructionReceipts ?? {})) {
-          if (receipt.recipe?.execution === null) continue;
-          verifyReconstructionReceipt(ctx.root, key, receipt);
+        const receipts = Object.entries(source.reconstructionReceipts ?? {})
+          .filter(([, receipt]) => receipt.recipe?.execution !== null);
+        const objects = git.readObjects(ctx.root);
+        objects.commitEvidence(receipts.map(([, receipt]) => receipt.head));
+        for (const [key, receipt] of receipts) {
+          verifyReconstructionReceipt(ctx.root, key, receipt, objects);
           requireValue(source.commits[key] === receipt.head &&
             git.refId(ctx.root, `refs/pr-graph/${source.id}/commits/${key}`) === receipt.head,
           "Reconstruction receipt lost its source operation pin.");
+        }
+        for (const [key, receipt] of receipts) {
           git.pin(ctx.root, journal.id, `commits/${key}`, receipt.head);
           journal.commits[key] = receipt.head;
           journal.reconstructionReceipts[key] = receipt;
@@ -1360,10 +1364,14 @@ function ownedApply(ctx, journal) {
     recordFingerprint: () => lastExecution,
     message: (title) => journal.plan.commitTrailers?.length
       ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title,
-    verifyCommit: (cwd, key, receipt) => {
-      verifyReconstructionReceipt(cwd, key, receipt);
-      requireValue(git.refId(ctx.root, `refs/pr-graph/${journal.id}/commits/${key}`) === receipt.head,
-        "Composition prefix lost its operation pin.");
+    verifyCommits: (cwd, receipts) => {
+      const objects = git.readObjects(cwd);
+      objects.commitEvidence(receipts.map(([, receipt]) => receipt.head));
+      for (const [key, receipt] of receipts) {
+        verifyReconstructionReceipt(cwd, key, receipt, objects);
+        requireValue(git.refId(ctx.root, `refs/pr-graph/${journal.id}/commits/${key}`) === receipt.head,
+          "Composition prefix lost its operation pin.");
+      }
     },
     verifyObjects: (cwd, heads) => git.out(cwd,
       ["rev-list", "--objects", "--quiet", "--missing=error", "--no-walk", "--stdin"],

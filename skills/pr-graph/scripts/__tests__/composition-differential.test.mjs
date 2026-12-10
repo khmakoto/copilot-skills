@@ -10,12 +10,15 @@ import { setProgressSink } from "../lib/progress.mjs";
 
 function measured(t, ctx, action) {
   const counts = { subprocesses: 0, checkouts: 0, journalWrites: 0, journalBytes: 0,
-    phasesMs: {} };
+    phasesMs: {}, evidenceBatchSizes: [] };
   const spawn = childProcess.spawnSync;
   const previousStorageEvent = ctx.storageEvent;
   const spawnMock = t.mock.method(childProcess, "spawnSync", function(command, args, ...rest) {
     counts.subprocesses++;
     if (command === "git" && args[0] === "checkout") counts.checkouts++;
+    if (command === "git" && args.includes("--format=%H%x00%T%x00%P%x00%B")) {
+      counts.evidenceBatchSizes.push(rest[0].input.trim().split("\n").length);
+    }
     return spawn.call(this, command, args, ...rest);
   });
   ctx.storageEvent = (event) => {
@@ -80,6 +83,8 @@ for (const shape of ["chain", "diamond", "wide"]) {
     assert.equal(after.applied, before.applied);
     assert.ok(after.visits < before.visits);
     assert.equal(after.prefixAvoided, before.visits - after.visits);
+    assert.ok(old.counts.evidenceBatchSizes.every((size) => size === 1));
+    if (shape !== "wide") assert.ok(next.counts.evidenceBatchSizes.some((size) => size > 1));
     if (shape !== "wide") assert.ok(next.counts.subprocesses < old.counts.subprocesses);
     assert.ok(next.counts.checkouts < old.counts.checkouts);
     assert.ok(next.counts.journalWrites < old.counts.journalWrites);

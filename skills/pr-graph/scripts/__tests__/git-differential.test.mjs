@@ -2,9 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { fixture, git } from "./fixtures.mjs";
 import { generatedCase, random, seeds } from "./generated.mjs";
-import { ancestor, refId, refIds, localBranches, tree, withObjectView, objectReader, readObjects } from "../lib/git.mjs";
+import { ancestor, refId, refIds, localBranches, tree, withObjectView, objectReader, readObjects, run } from "../lib/git.mjs";
 import { createPlan, applyPlan } from "../lib/operations.mjs";
 
 for (const objectFormat of ["sha1", "sha256"]) {
@@ -168,6 +170,103 @@ test("batch metadata rejects malformed, truncated and changed responses", () => 
   assert.deepEqual(batches, [1024, 1024, 2]);
 });
 
+for (const objectFormat of ["sha1", "sha256"]) {
+  test(`batched commit evidence matches independent Git formatting and exact parents (${objectFormat})`, (t) => {
+    const f = fixture({ names: ["a"], objectFormat });
+    t.after(() => f.dispose());
+    const treeId = tree(f.root, f.head);
+    const write = (parents, message, encoding) => {
+      const header = `tree ${treeId}\n${parents.map((id) => `parent ${id}\n`).join("")}` +
+        "author Test <test@example.invalid> 1 +0000\ncommitter Test <test@example.invalid> 1 +0000\n" +
+        (encoding ? `encoding ${encoding}\n` : "") + "\n";
+      const result = run("git", ["hash-object", "-t", "commit", "-w", "--stdin",
+        ...(message.includes(0) ? ["--literally"] : [])], f.root,
+        Buffer.concat([Buffer.from(header), message]));
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const root = write([], Buffer.from(" \nroot\r\n\n"));
+    const merge = write([f.head, f.base], Buffer.from("\u00a0Unicode \u00e9 \u65e5\n\nbody\r\n\u00a0"));
+    const reverse = write([f.base, f.head], Buffer.from("reversed\n"));
+    const latin = write([merge], Buffer.from([99, 97, 102, 233, 10]), "ISO-8859-1");
+    const nul = write([latin], Buffer.from("before\0after\n"));
+    const ids = [f.base, f.head, root, merge, reverse, latin, nul, merge];
+    for (const encoding of ["UTF-8", "ISO-8859-1"]) {
+      git(f.root, "config", "i18n.logOutputEncoding", encoding);
+      const objects = readObjects(f.root);
+      const observed = objects.commitEvidence(ids);
+      assert.deepEqual([...observed], [...new Set(ids)].map((id) => [id, {
+        id: git(f.root, "rev-parse", "--verify", `${id}^{commit}`), tree: tree(f.root, id),
+        parents: git(f.root, "show", "-s", "--format=%P", id),
+        message: git(f.root, "show", "-s", "--format=%B", id),
+      }]));
+      assert.equal(observed.get(merge).parents, `${f.head} ${f.base}`);
+      assert.equal(observed.get(reverse).parents, `${f.base} ${f.head}`);
+      assert.equal(objects.commitEvidence([latin]).get(latin), observed.get(latin));
+      assert.throws(() => objects.commitEvidence(["HEAD"]), /full commit IDs/);
+      assert.throws(() => objects.commitEvidence([treeId]), /Missing\/invalid commit evidence/);
+    }
+    git(f.root, "replace", "--graft", merge, f.base);
+    assert.equal(readObjects(f.root).commitEvidence([merge]).get(merge).parents,
+      git(f.root, "show", "-s", "--format=%P", merge));
+    git(f.root, "replace", "-d", merge);
+    fs.writeFileSync(path.join(f.ctx.common, "shallow"), `${merge}\n`);
+    assert.equal(readObjects(f.root).commitEvidence([merge]).get(merge).parents,
+      git(f.root, "show", "-s", "--format=%P", merge));
+  });
+}
+
+test("commit evidence rejects incomplete framing, changed identities and missing trees without caching failed evidence", () => {
+  const id = "a".repeat(40);
+  const treeId = "b".repeat(40);
+  const valid = `${id}\0${treeId}\0\0message\n\0`;
+  let output;
+  let missingTree = false;
+  const calls = [];
+  const objects = objectReader((args, input) => {
+    calls.push(args);
+    if (args[0] === "show") return { status: 0, stdout: output };
+    return { status: 0, stdout: input.trim().split("\n").map((query) => query === treeId
+      ? missingTree ? `${query} missing\n` : `${query} tree 1\n`
+      : `${query} commit 1\n`).join("") };
+  });
+
+  for (const malformed of ["", valid.slice(0, -1), valid + "extra\0", valid.replace(id, treeId),
+    valid.replace(`${treeId}\0`, "invalid\0"), valid.replace("\0\0message", "\0invalid\0message")]) {
+    output = malformed;
+    assert.throws(() => objects.commitEvidence([id]), /Invalid Git commit evidence batch/);
+  }
+  output = valid;
+  missingTree = true;
+  assert.throws(() => objects.commitEvidence([id]), /Missing\/invalid commit tree/);
+  missingTree = false;
+  assert.equal(objects.commitEvidence([id, id]).get(id).message, "message");
+  const count = calls.length;
+  objects.commitEvidence([id]);
+  assert.equal(calls.length, count);
+  assert.throws(() => objectReader(() => ({ status: 128, stderr: "corrupt commit" }))
+    .commitEvidence([id]), /corrupt commit/);
+});
+
+test("commit evidence deduplicates reads and bounds large collections", () => {
+  const treeId = "f".repeat(40);
+  const ids = Array.from({ length: 2050 }, (_, i) => i.toString(16).padStart(40, "0"));
+  const batches = [];
+  const objects = objectReader((args, input) => {
+    const queries = input.trim().split("\n");
+    batches.push({ command: args[0], size: queries.length });
+    return { status: 0, stdout: args[0] === "show"
+      ? queries.map((id) => `${id}\0${treeId}\0\0message ${id}\n\0`).join("")
+      : queries.map((id) => `${id} ${id === treeId ? "tree" : "commit"} 1\n`).join("") };
+  });
+  assert.equal(objects.commitEvidence([...ids, ...ids]).size, ids.length);
+  assert.deepEqual(batches.filter((batch) => batch.command === "show").map((batch) => batch.size), [1024, 1024, 2]);
+  assert.ok(batches.every((batch) => batch.size <= 1024));
+  const count = batches.length;
+  objects.commitEvidence(ids.toReversed());
+  assert.equal(batches.length, count);
+});
+
 test("batched isolated reads never hydrate missing commits from a promisor remote", (t) => {
   const f = fixture({ remote: true, names: ["a"] });
   t.after(() => f.dispose());
@@ -181,7 +280,25 @@ test("batched isolated reads never hydrate missing commits from a promisor remot
   withObjectView(f.ctx, (run, reader) => {
     assert.equal(reader.commits([f.base, f.head]).get(f.head), false);
     assert.throws(() => reader.trees([f.head]), /Missing\/invalid commit tree/);
+    assert.throws(() => reader.commitEvidence([f.head]), /Missing\/invalid commit evidence/);
   });
+  const spawn = childProcess.spawnSync;
+  let guarded = false;
+  const mocked = t.mock.method(childProcess, "spawnSync", function (command, args, options) {
+    const env = { ...options.env };
+    guarded ||= command === "git" && env.GIT_ALLOW_PROTOCOL === "";
+    // Exercise transport denial without modern Git's lazy-fetch switch.
+    delete env.GIT_NO_LAZY_FETCH;
+    return spawn.call(this, command, args, { ...options, env });
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => readObjects(f.root).commitEvidence([f.head]), /Missing\/invalid commit evidence/);
+    assert.equal(guarded, true);
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
   assert.equal(fs.existsSync(file), false);
   assert.deepEqual(fs.readdirSync(path.join(objects, "pack")), []);
 });
@@ -191,11 +308,14 @@ test("new object readers recheck removed trees and commits instead of reusing ea
   t.after(() => f.dispose());
   const expected = tree(f.root, f.head);
   assert.equal(readObjects(f.root).trees([f.head]).get(f.head), expected);
+  assert.equal(readObjects(f.root).commitEvidence([f.head]).get(f.head).tree, expected);
   const objects = git(f.root, "rev-parse", "--path-format=absolute", "--git-path", "objects");
   fs.unlinkSync(path.join(objects, expected.slice(0, 2), expected.slice(2)));
   assert.throws(() => tree(f.root, f.head), /rev-parse failed/);
   assert.throws(() => readObjects(f.root).trees([f.head]), /Missing\/invalid commit tree/);
+  assert.throws(() => readObjects(f.root).commitEvidence([f.head]), /Missing\/invalid commit tree|unable to read tree/);
   fs.unlinkSync(path.join(objects, f.head.slice(0, 2), f.head.slice(2)));
   assert.equal(readObjects(f.root).commits([f.head]).get(f.head), false);
+  assert.throws(() => readObjects(f.root).commitEvidence([f.head]), /Missing\/invalid commit evidence/);
   assert.throws(() => readObjects(f.root).ancestor(f.base, f.head), /not a valid commit/i);
 });

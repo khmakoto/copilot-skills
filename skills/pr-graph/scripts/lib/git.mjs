@@ -149,7 +149,9 @@ const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const OBJECT_QUERY = /^(?:[0-9a-f]{40}|[0-9a-f]{64})(?:\^\{(?:commit|tree)\})?$/;
 
 export function readObjects(cwd) {
-  return objectReader((args, input, encoding) => run("git", args, cwd, input, {}, encoding));
+  // Deny every transport as a backstop on Git versions without GIT_NO_LAZY_FETCH.
+  return objectReader((args, input, encoding) => run("git", args, cwd, input,
+    { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" }, encoding));
 }
 
 // Each reader belongs to one fixed repository/object view and one read boundary.
@@ -157,6 +159,7 @@ export function readObjects(cwd) {
 export function objectReader(execute) {
   const metadata = new Map();
   const ancestry = new Map();
+  const evidence = new Map();
   const inspect = (ids) => {
     requireValue(ids.every((id) => typeof id === "string" && OBJECT_QUERY.test(id)),
       "Object reads require full immutable IDs.");
@@ -186,6 +189,41 @@ export function objectReader(execute) {
   };
   return {
     inspect,
+    commitEvidence(ids) {
+      requireValue(ids.every((id) => typeof id === "string" && OID.test(id)),
+        "Commit evidence requires full commit IDs.");
+      const pending = [...new Set(ids)].filter((id) => !evidence.has(id));
+      for (let offset = 0; offset < pending.length; offset += 1024) {
+        const queries = pending.slice(offset, offset + 1024);
+        const info = inspect(queries);
+        for (const id of queries) requireValue(info.get(id)?.type === "commit", `Missing/invalid commit evidence: ${id}`);
+        // Native pretty formatting preserves Git's encoding conversion and the
+        // existing show/out trimming semantics, unlike decoding raw commit bytes.
+        const result = execute(["show", "-s", "--no-walk=unsorted",
+          "--format=%H%x00%T%x00%P%x00%B", "-z", "--stdin"], `${queries.join("\n")}\n`);
+        requireValue(result.status === 0, `Cannot read Git commit evidence: ${result.stderr}`);
+        const fields = result.stdout.split("\0");
+        requireValue(fields.pop() === "" && fields.length === queries.length * 4,
+          "Invalid Git commit evidence batch response.");
+        const found = queries.map((id, i) => {
+          const [head, tree, parents, message] = fields.slice(i * 4, i * 4 + 4);
+          requireValue(head === id && OID.test(tree) &&
+            (parents === "" || parents.split(" ").every((parent) => OID.test(parent))),
+          "Invalid Git commit evidence batch record.");
+          return Object.freeze({ id, tree, parents, message: message.trim() });
+        });
+        const trees = inspect(found.map((commit) => commit.tree));
+        for (const commit of found) {
+          requireValue(trees.get(commit.tree)?.type === "tree", `Missing/invalid commit tree: ${commit.id}`);
+        }
+        for (const commit of found) {
+          evidence.set(commit.id, commit);
+          metadata.set(`${commit.id}^{commit}`, info.get(commit.id));
+          metadata.set(`${commit.id}^{tree}`, trees.get(commit.tree));
+        }
+      }
+      return new Map(ids.map((id) => [id, evidence.get(id)]));
+    },
     commits(ids) {
       const valid = [...new Set(ids)].filter((id) => typeof id === "string" && OID.test(id));
       const info = inspect(valid.map((id) => `${id}^{commit}`));
