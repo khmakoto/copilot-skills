@@ -244,13 +244,17 @@ export function interdiff(ctx, graphId, nodeId, from, to = "current", archive) {
 }
 
 export function compareVersions(ctx, old, next, commonBase = next.snapshot.node.base) {
+  return compareRealizedVersions(old, next, commonBase, (fn) => git.withObjectView(ctx, fn));
+}
+
+function compareRealizedVersions(old, next, commonBase, withWriter) {
   if ([old, next].some((v) => !v.snapshot.node.base || !v.snapshot.node.head ||
     v.missingCommits.some((sha) => [v.snapshot.node.base, v.snapshot.node.head].includes(sha)))) {
     return { status: "unavailable", scope: "realized-own-change",
       reason: "A realized base/head snapshot is missing locally.", patch: null };
   }
   try {
-    return git.withObjectView(ctx, (run) => {
+    return withWriter((run) => {
       const checked = (args, input) => {
         const r = run(args, input);
         requireValue(r.status === 0, r.stderr.trim() || `git ${args[0]} failed.`);
@@ -309,7 +313,7 @@ export function operationDiff(ctx, graphId, operation) {
     requireValue(validateGraph(graph).id === graphId, "Operation graph identity mismatch.");
   }
   if (!evidence.current) gaps.add("No persisted graph exists; retained snapshots may be candidates only.");
-  const comparisons = git.withObjectView(ctx, (run, objects) => {
+  const comparisons = git.withObjectView(ctx, (run, objects, fork) => {
     const available = objects.commits(records.flatMap((r) => [r.before, r.after]).filter(Boolean)
       .flatMap((g) => g.nodes.flatMap(commitIds)));
     return records.map((record) => {
@@ -349,7 +353,7 @@ export function operationDiff(ctx, graphId, operation) {
         let comparison = { status: "unavailable", scope: "realized-own-change", patch: null,
           reason: "Both before and after node snapshots are required; inspect presence and lineage separately." };
         if (old && next) {
-          comparison = compareVersions(ctx, old, next);
+          comparison = compareRealizedVersions(old, next, next.snapshot.node.base, (fn) => fn(fork()));
           if (["unavailable", "inconclusive"].includes(comparison.status)) {
             gaps.add(`Node ${id}: ${comparison.reason}`);
           }
