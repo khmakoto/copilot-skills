@@ -1,11 +1,10 @@
-# `pr-graph`: History and comparisons
+# `pr-graph` history and comparisons
 
 [Guide](../pr-graph.md) | [Workflows](workflows.md) | [Validation](validation.md) |
 [History](history.md) | [Authorization](authorization.md) | [Recovery](recovery.md)
 
-Inspect retained node versions, operation-wide changes and portable historical evidence.
 The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
-the complete workflow and safety contracts.
+the workflow and requirements for historical evidence.
 
 ## Node history and interdiff
 
@@ -58,9 +57,9 @@ Use `divergence --graph <id> --node <id>` to list competing versions before
 choosing recovery. The report includes the recorded node, retained versions,
 local branch, remote product branch and hosted pull request. Select a comparison
 baseline with `--from last-published`, `--from current` or an exact local retained
-version ID. Without a baseline, comparisons remain unavailable. The helper does
-not invent a common ancestor or choose a version to keep. Output defaults to
-JSON. Use `--format text` to include patches and preservation guidance.
+version identifier. Without a baseline, comparisons remain unavailable. The
+helper does not invent a common ancestor or choose a version to keep. Output
+defaults to JSON. Use `--format text` to include patches and preservation guidance.
 
 The report separates retained authored changes from reconstruction and metadata
 changes. Comparisons of complete head trees include prerequisite and integration
@@ -87,8 +86,8 @@ execution contract.
 Those records do not authorize recovery.
 
 Choose whether to keep an identified version, propose a reviewed combination,
-or retain both as separately modeled work. Before recovery can discard any
-candidate, separately approve and verify its object retention. The diagnostic
+or retain both as separately modeled work. Before discarding any candidate during
+recovery, separately approve and verify its object retention. The diagnostic
 provides proposals, not retention receipts. Adoption, import, ownership changes,
 dependency changes and publication still require their own supported exact
 plans. Read back unknown remote effects and use separate recovery. Do not retry
@@ -99,7 +98,7 @@ See the [complete diagnostic contract](../../skills/pr-graph/references/divergen
 
 Use `operation-diff --graph <id> --operation <operation-digest>` to inspect what
 a sync, reshape or other retained operation changed. Get the exact operation
-digest from status, history or an apply result. The command defaults to JSON.
+digest from `status`, `history` or an `apply` result. The command defaults to JSON.
 Use `--format text` to group graph changes and node comparisons with patches.
 
 The report separates authored patch changes from changes to realized bases and
@@ -135,7 +134,7 @@ disclosure.
 
 The archive preserves version identifiers, interrupted candidate versions and
 records of splits and folds. It retains historical publication and validation
-baselines. You can inspect them offline without the source checkout. Missing
+baselines. Inspect them offline without the source checkout. Missing
 objects block export. The archive reports gaps in legacy records when evidence
 is incomplete.
 

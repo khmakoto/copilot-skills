@@ -72,6 +72,46 @@ and exit nonzero. Errors include the retained operation ID when applicable.
 `history`, `interdiff`, `operation-diff`, and `divergence` also accept `--format text`;
 their default is JSON.
 
+### Structured refusal errors
+
+Thrown helper failures retain the existing human-readable `error` string and
+nonzero exit status. Their final stderr JSON also includes a stable `code` and,
+when established, a bounded `context`. Quiet execution and the progress worker
+emit the same fields. Stdout result shapes are unchanged; standalone validation's
+unsuccessful-result report and its existing stderr summary are unchanged.
+
+| Code | Initial coverage |
+| --- | --- |
+| `PR_GRAPH_APPROVAL_MISMATCH` | Missing or mismatched exact-plan approval. |
+| `PR_GRAPH_PLAN_STALE` | Apply-time source-reference, graph-state, local/remote ref, integration-expiry and PR observation checks in the coordinator. |
+| `PR_GRAPH_EVIDENCE_MISSING` | A required JSON input/record or referenced retained payload cannot be read because it is missing. |
+| `PR_GRAPH_CHANGE_CONFLICT` | Owned reconstruction failed and retained nonempty unmerged-index evidence. A failed hook or patch application alone does not establish this code. |
+| `PR_GRAPH_EXECUTION_UNCERTAIN` | Apply/continue is blocked by recorded interrupted or unreconciled timed-out subprocess execution. |
+| `PR_GRAPH_VALIDATION_FAILED` | A configured check failed during reconstruction's node validation. |
+| `PR_GRAPH_UNKNOWN` | Unclassified or internal failure, including refusal paths not yet migrated. Never infer a more specific code from message text. |
+
+`context` permits only `operation` (a full 64-character operation digest),
+`graph` and `node` (valid IDs), and `evidencePath` and `worktree` (local paths).
+Values must be nonempty NUL-free strings of at most 4096 UTF-8 bytes; invalid or
+oversized fields are omitted, not truncated. Paths identify recorded/expected
+evidence locations, not proof that evidence exists or that a worktree is still
+owned. Missing referenced payloads identify the payload path even through nested
+record-read errors. Fields not established at the refusal site are omitted.
+Only explicitly constructed domain errors carry categories/context; arbitrary
+exception properties, nested causes, stacks, environment and subprocess-output
+properties are not serialized. Existing human error messages and captured failure
+diagnostics remain unchanged and may still contain subprocess output.
+
+```json
+{"error":"This operation has an interrupted subprocess execution. Inspect its durable intent/outcome and explicitly recover; do not retry it blindly.","code":"PR_GRAPH_EXECUTION_UNCERTAIN","context":{"operation":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","graph":"feature","evidencePath":"/repo/.git/pr-graph/operations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json"}}
+```
+
+Codes/context are diagnostics, not automatic-retry permission or evidence of
+no effects. They do not authorize reconciliation, unlocking, recovery, mutation,
+or bypassing approvals and live readback. With progress enabled, stderr still
+contains progress lines before the final JSON error; use `--quiet` for error-only
+stderr, not to change refusal behavior.
+
 ## Execution deadlines
 
 Existing commands remain unlimited unless explicitly configured. For read-only

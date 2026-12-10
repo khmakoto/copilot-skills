@@ -1,11 +1,10 @@
-# `pr-graph`: Authorization and progress
+# `pr-graph` authorization and progress
 
 [Guide](../pr-graph.md) | [Workflows](workflows.md) | [Validation](validation.md) |
 [History](history.md) | [Authorization](authorization.md) | [Recovery](recovery.md)
 
-Understand interactive approval, ordinary auto mode, YOLO mode and progress reporting.
 The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
-the complete workflow and safety contracts.
+the workflow and approval requirements.
 
 ## Auto mode and progress
 
@@ -23,7 +22,7 @@ The [conditional policy](../../skills/pr-graph/references/auto-mode.md#condition
 permits removing a lock whose owner is dead on the same host. It allows
 reconciliation of verified effects that the user originally approved. The agent
 may abort locally to replan when there are no remote effects.
-The agent may carry out requested absorb operations when ownership is
+The agent may apply requested absorb plans when ownership is
 unambiguous. It may remove requested metadata for retired, unpublished nodes.
 Routine backup uploads require prior user approval. The destination, access, and
 content scope must remain unchanged, including unpublished committed history.
@@ -121,9 +120,9 @@ disclosure exceeds the established limits.
 
 The export example requires review of the full retained history and retention
 costs. It does not request an external upload. Omit `--yolo` or explicitly select
-`--auto` for ordinary approval requirements. If both flags are explicitly
-supplied, YOLO governs. An explicit downgrade or revocation takes effect before
-the next action.
+`--auto` for ordinary approval requirements. If the user supplies both flags,
+YOLO governs. The agent applies an explicit downgrade or revocation before its
+next action.
 
 Both flags belong to the skill, not the helper's command-line interface.
 The skill never saves YOLO permission or carries it into another task or
@@ -138,7 +137,7 @@ failure and approve a supported fix within the task's scope when the evidence
 justifies it.
 It then reruns checks. It never retries writes whose outcomes are unknown.
 It never bypasses policies. The helper reports progress and verified completion
-as it does in auto mode.
+in both YOLO and auto modes.
 
 See the [behavioral regression scenarios](../../skills/pr-graph/references/approval-scenarios.md)
 for expected mode isolation and blocker behavior.

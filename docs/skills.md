@@ -16,8 +16,8 @@ It covers product behavior, engineering practices, reliability, security,
 accessibility, delivery, and design.
 
 The skill presents one suggestion at a time for the user to refine or triage.
-It can prepare a GitHub issue or Azure DevOps work item once the user confirms
-the exact contents.
+The user must confirm the exact contents before the skill prepares a GitHub
+issue or Azure DevOps work item.
 
 ```text
 /brainstorm [repository or path] [suggest-only] [count, focus areas, exclusions, or other constraints]
@@ -102,8 +102,8 @@ explicit approval.
 ## `pr-reviewer`
 
 The skill uses a code-review agent to review a GitHub or Azure DevOps pull request
-or a local Git branch. It reports defects, regressions,
-vulnerabilities, compatibility problems and gaps in test coverage.
+or a local Git branch. It reports defects, regressions, vulnerabilities,
+compatibility problems and gaps in test coverage.
 
 The agent reviews every changed hunk. It checks state and lifecycle behavior.
 It checks whether tests are valid. It identifies the behavioral branches they
@@ -138,14 +138,15 @@ It splits files with substantial behavior into separate review stops.
 The skill splits existing branches and manages changes as a multi-parent
 dependency graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
 
-For large changes, the agent may assign independent questions to bounded
-read-only analysis tasks when its permissions allow. One agent handles small or
-tightly coupled changes. Each task records exact source commits and graph
-identities. One coordinator resolves ownership and dependencies across tasks
-before preparing a helper plan. Analysts cannot execute repository code or
-checks, change files or other state, or approve plans. The workflow requires no
-particular runtime or model. The evaluation does not establish a speedup. See
-[DAG design analysis](pr-graph/workflows.md#optional-read-only-dag-design-analysis).
+For large changes, the agent may assign independent questions to read-only
+analysts when its permissions allow. Each task has a defined scope and resource
+limit. One agent handles small or tightly coupled changes.
+Each task records exact source commits and graph identities. One coordinator
+resolves ownership and dependencies across tasks before preparing a helper plan.
+Analysts cannot execute repository code or checks, change files or other state,
+or approve plans. The workflow requires no particular runtime or model.
+The evaluation does not establish a speedup. See
+[graph design analysis](pr-graph/workflows.md#optional-read-only-dag-design-analysis).
 
 The read-only `dependencies` command reports redundant edges and their alternate
 paths. It lists sequencing candidates for the agent to assess.
@@ -168,8 +169,8 @@ freshness. The report does not prove that a merge is safe.
 
 The read-only `divergence` command compares competing versions of one logical
 node before recovery. It includes retained, local, remote and hosted versions.
-Select a local retained baseline for comparisons. You can also select one
-imported archive. The report separates context changes from owned changes.
+Select a local retained baseline for comparisons. To include imported evidence,
+select one archive. The report separates context changes from owned changes.
 It identifies provenance, conflicts, affected descendants and missing evidence.
 It does not choose a version to keep.
 
@@ -184,6 +185,12 @@ share these payloads. The helper reads legacy inline state. Older helpers cannot
 read state written in the new format. Keep `payloads/` with local state backups.
 Portable history archives remain self-contained. They do not authorize execution.
 See [storage compatibility](../skills/pr-graph/references/state-storage.md).
+
+Helper exceptions keep their human-readable messages. Quiet and progress modes
+add the same stable codes and bounded context with identifiers and evidence
+paths. `PR_GRAPH_UNKNOWN` marks unclassified failures. Error fields do not
+authorize retries or recovery. See the
+[error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 Use the helper's `--execution-limits <json>` option to set separate deadlines for
 subprocess reads, writes and validation. Approved plans record the limits.
@@ -241,16 +248,16 @@ When you request a regression investigation, approve a separate
 `plan localize --graph <id> --spec <json>`. The helper tests an explicit
 integration baseline and a fixed list of node combinations. Each combination
 must include every active prerequisite of its nodes. Each trial uses a new
-worktree owned by the helper. The plan limits repetitions and can set execution
+worktree owned by the helper. The plan limits repetitions and supports execution
 deadlines. The report distinguishes individual failures, interactions and cases
 where a failing subset has a passing superset. Skipped, unbuildable, unavailable,
 dirty or flaky outcomes remain inconclusive. The helper does not identify a
 unique cause, add tests during execution, install prerequisites or grant graph
 validation or readiness. See [regression localization](pr-graph/validation.md#localize-regressions-across-combinations).
 
-Explicit validation plans can pause before checks for separately approved
-prerequisite setup. Separate, digest-bound approvals can extend freshness for
-interrupted operations. Bounded extensions add at most 24 hours in total to the
+Use validation plans to pause before checks for separately approved prerequisite
+setup. Extending freshness for interrupted operations requires separate,
+digest-bound approvals. Bounded extensions add at most 24 hours in total to the
 original expiry. An explicit no-expiration request permits the separately
 approved `--extend-by never` exception for that operation. The helper still checks
 live identities and ancestry. Ordinary auto mode requires human approval for
@@ -322,8 +329,9 @@ Explicit `--yolo` lets the agent approve every pr-graph action that needs human
 approval for this task and invocation. These actions include merging, deletion,
 pull request closure, recovery, new setup and fixes, restore, graph import,
 checkpoint, exclusion release, explicit review freezing and unfreezing, and history
-transfer. It can irreversibly delete resources, execute setup scripts or disclose
-unpublished or discarded source and metadata.
+transfer. Actions approved in YOLO mode include irreversible resource deletion,
+setup-script execution and disclosure of unpublished or discarded source and
+metadata.
 
 The agent uses the task and verified repository evidence to establish the exact
 source, destination, access permissions and limits on retained data. The operation
@@ -358,9 +366,9 @@ verified remote facts, freshness, validation or readiness. The report does not
 authorize recovery. Online checks and later approvals remain unchanged. See
 [offline diagnostics](pr-graph/recovery.md#offline-recovery-diagnostics).
 
-During reconstruction, the helper can reuse verified sequences of previously
+During reconstruction, the helper reuses verified sequences of previously
 composed changes when their exact inputs and known execution context match.
-Reuse does not carry over validation or freshness evidence.
+Reuse does not establish validation or freshness.
 
 The helper batches provider reads within a check. It never caches the evidence
 across checks. A query-cost hint may select exact reads for the next check with

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { requireValue } from "./graph.mjs";
+import { DomainError, wrapError } from "./errors.mjs";
 
 const FORMAT = "pr-graph-state";
 const LIMIT = 4096;
@@ -93,7 +94,9 @@ function readBlock(root, kind, id, cache) {
   try {
     bytes = fs.readFileSync(file);
   } catch (error) {
-    throw new Error(`Cannot read retained payload ${file}: ${error.message}; preserve state and repair explicitly.`);
+    const message = `Cannot read retained payload ${file}: ${error.message}; preserve state and repair explicitly.`;
+    if (error.code === "ENOENT") throw new DomainError("PR_GRAPH_EVIDENCE_MISSING", message, { evidencePath: file });
+    throw wrapError(error, message);
   }
   requireValue(address(kind, bytes) === id,
     `Corrupt retained payload ${file}; preserve state and repair explicitly.`);
@@ -160,7 +163,9 @@ export function readJson(file, optional = false, cache = new Map()) {
       "Unsupported retained state envelope or location.");
     return decode(root, value.value, cache);
   } catch (error) {
-    throw new Error(`Cannot read ${file}: ${error.message}; preserve it and repair explicitly.`);
+    const message = `Cannot read ${file}: ${error.message}; preserve it and repair explicitly.`;
+    if (error.code === "ENOENT") throw new DomainError("PR_GRAPH_EVIDENCE_MISSING", message, { evidencePath: file });
+    throw wrapError(error, message);
   }
 }
 

@@ -1,11 +1,10 @@
-# `pr-graph`: Workflows
+# `pr-graph` workflows
 
 [Guide](../pr-graph.md) | [Workflows](workflows.md) | [Validation](validation.md) |
 [History](history.md) | [Authorization](authorization.md) | [Recovery](recovery.md)
 
-Examples and guidance for shaping, inspecting, publishing and preparing a graph for review.
 The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
-the complete workflow and safety contracts.
+the workflow and approval requirements.
 
 ## Inspect a graph and explain changes
 
@@ -15,7 +14,7 @@ the complete workflow and safety contracts.
 /pr-graph List model and all its transitive dependents in graph feature, including reasons for exclusions.
 /pr-graph Compare node api in graph feature with its last verified publication. Separate authored edits from reconstruction changes.
 /pr-graph Explain operation <operation-digest> in graph feature. What changed across the whole sync, and what publication effects are verified?
-/pr-graph Explain the divergent local and remote versions of node api in graph feature against its last verified publication. Do not fetch, change refs or recover anything.
+/pr-graph Explain the divergent local and remote versions of node api in graph feature against its last verified publication. Do not fetch, change Git references or recover anything.
 ```
 
 The agent reports branches, dependencies, draft state and freshness. Selecting
@@ -87,7 +86,9 @@ before preparing a new plan. Do not retry commands or continue without recovery.
 Cleanup requires separate approval of its exact plan. See the
 [specification, reuse and recovery contract](../../skills/pr-graph/references/transformations.md).
 
-## Optional read-only DAG design analysis
+<a id="optional-read-only-dag-design-analysis"></a>
+
+## Optional read-only graph design analysis
 
 For large changes, the agent may delegate substantial independent analysis
 questions to read-only analysts. It limits each analyst's scope and resource use.
@@ -143,7 +144,7 @@ and destinations.
 /pr-graph Inspect interrupted operation <operation-digest> in graph feature. Separate verified effects from unknown outcomes and propose recovery without retrying writes.
 /pr-graph Prepare a landing-only adoption plan for graph feature after model was merged outside the helper. Do not rewrite source branches.
 /pr-graph Prepare an offline history export for graph feature to /path/to/review-history.json. Show discarded source, ancestry, metadata and retention costs before exporting.
-/pr-graph Prepare a restore plan for graph feature in this clone from its verified remote backup. Show the refs and graph state the plan restores.
+/pr-graph Prepare a restore plan for graph feature in this clone from its verified remote backup. Show the Git references and graph state the plan restores.
 ```
 
 Publication exclusions block the helper from uploading excluded content,
@@ -405,10 +406,9 @@ unexplained changes.
 The preflight does not push or repair branches in either case. Both cases require
 helper planning and authorization.
 
-The same limits apply to diagram updates. Local-only sync performs no image
-uploads or description edits. Selective publication refreshes only selected
-pull requests. Refreshes outside that scope need separate approval. They do not
-block local-only sync.
+Local-only sync performs no image uploads or description edits.
+Selective publication refreshes only selected pull requests. Refreshes outside
+that scope need separate approval. They do not block local-only sync.
 
 The helper preserves the live draft or non-draft state of eligible pull requests
 during sync, retargeting and graph reshaping. This includes manual status changes.
