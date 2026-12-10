@@ -3,10 +3,46 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fixture, git, cli } from "./fixtures.mjs";
-import { ancestor, tree } from "../lib/git.mjs";
+import { ancestor, tree, readObjects } from "../lib/git.mjs";
+import { digest } from "../lib/graph.mjs";
 import { createPlan, applyPlan } from "../lib/operations.mjs";
 import { load, save, journalFile, readJson } from "../lib/state.mjs";
-import { joinHistory, requireFastForward } from "../lib/append-only.mjs";
+import { joinHistory, requireFastForward, verifyHistoryReceipt } from "../lib/append-only.mjs";
+
+test("batched history receipts agree with independent tree, ordered-parent and message checks", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const before = f.head;
+  const other = f.changes.a.head;
+  const message = "Join \u00e9vidence\n\nexact body";
+  const head = joinHistory(f.root, other, message);
+  const original = { recipe: { kind: "history-join", before, other, tree: tree(f.root, head),
+    message, execution: null }, head, message };
+  const objects = readObjects(f.root);
+  objects.commitEvidence([head]);
+  for (const kind of ["matching", "parent-order", "message", "tree", "recipe"]) {
+    const receipt = structuredClone(original);
+    if (kind === "parent-order") [receipt.recipe.before, receipt.recipe.other] = [other, before];
+    if (kind === "message") receipt.message += " revised";
+    if (kind === "tree") receipt.recipe.tree = tree(f.root, f.base);
+    const key = kind === "recipe" ? digest("wrong recipe") : digest(receipt.recipe);
+    const recipe = receipt.recipe;
+    const expected = digest(recipe) === key &&
+      [recipe.before, recipe.other, head].every((id) => tree(f.root, id) === recipe.tree) &&
+      git(f.root, "show", "-s", "--format=%P", head) === `${recipe.before} ${recipe.other}` &&
+      git(f.root, "show", "-s", "--format=%B", head) === receipt.message;
+    const verify = () => verifyHistoryReceipt(f.root, key, receipt, objects);
+    if (expected) assert.doesNotThrow(verify);
+    else assert.throws(verify, /receipt/i, kind);
+  }
+  const key = digest(original.recipe);
+  // A tree-only parent read must not acquire a new requirement for its own parents.
+  fs.unlinkSync(path.join(f.ctx.common, "objects", f.base.slice(0, 2), f.base.slice(2)));
+  assert.doesNotThrow(() => verifyHistoryReceipt(f.root, key, original));
+  const file = path.join(f.ctx.common, "objects", head.slice(0, 2), head.slice(2));
+  fs.unlinkSync(file);
+  assert.throws(() => verifyHistoryReceipt(f.root, key, original), /Missing\/invalid commit evidence/);
+});
 
 test("append-only repair preserves source/helper ancestry, exact trees and selective publication", (t) => {
   const f = fixture({ remote: true, names: ["a", "b", "c"] });

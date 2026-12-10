@@ -57,7 +57,7 @@ export function joinHistory(cwd, other, message) {
   return head;
 }
 
-export function verifyHistoryReceipt(cwd, key, receipt) {
+export function verifyHistoryReceipt(cwd, key, receipt, objects = git.readObjects(cwd)) {
   const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
   const recipe = receipt?.recipe;
   requireValue(recipe?.kind === "history-join" && digest(recipe) === key &&
@@ -65,10 +65,10 @@ export function verifyHistoryReceipt(cwd, key, receipt) {
     (recipe.execution === null || /^[a-f0-9]{64}$/.test(recipe.execution)) &&
     typeof recipe.message === "string" && typeof receipt.message === "string",
   "Invalid append-only history receipt.");
-  requireValue(git.tree(cwd, recipe.before) === recipe.tree &&
-    git.tree(cwd, recipe.other) === recipe.tree &&
-    git.tree(cwd, receipt.head) === recipe.tree &&
-    git.out(cwd, ["show", "-s", "--format=%P", receipt.head]) === `${recipe.before} ${recipe.other}` &&
-    git.out(cwd, ["show", "-s", "--format=%B", receipt.head]) === receipt.message,
+  const trees = objects.trees([recipe.before, recipe.other]);
+  const commit = objects.commitEvidence([receipt.head]).get(receipt.head);
+  requireValue(trees.get(recipe.before) === recipe.tree && trees.get(recipe.other) === recipe.tree &&
+    commit.tree === recipe.tree &&
+    commit.parents === `${recipe.before} ${recipe.other}` && commit.message === receipt.message,
   "History receipt no longer matches its exact parents, tree or message.");
 }

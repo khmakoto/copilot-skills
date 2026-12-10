@@ -76,6 +76,9 @@ export function verifyPrefixes(journal, keys, verifyCommit) {
 
 export function compositionCache(journal, {
   fingerprint, recordFingerprint = fingerprint, message, verifyCommit, verifyObjects = () => {},
+  verifyCommits = (cwd, receipts) => {
+    for (const [key, receipt] of receipts) verifyCommit(cwd, key, receipt);
+  },
 }) {
   return (cwd, target, nodes, { recordOnly } = {}) => {
     if (!nodes.length || journal.commitCacheVersion !== 2) return null;
@@ -111,7 +114,9 @@ export function compositionCache(journal, {
     for (let i = keys.length - 1; i >= 0; i--) {
       if (!journal.compositionPrefixes?.[keys[i]]) continue;
       const reused = step(`Reusing verified composition prefix (${i + 1} changes)`, () => {
-        const result = verifyPrefix(journal, keys[i], (key, receipt) => verifyCommit(cwd, key, receipt));
+        const receipts = [];
+        const result = verifyPrefix(journal, keys[i], (key, receipt) => receipts.push([key, receipt]));
+        verifyCommits(cwd, receipts);
         // Check every snapshot, including target content overwritten by the prefix.
         verifyObjects(cwd, [target, ...result.commits.map((key) =>
           journal.reconstructionReceipts[key].head)]);
