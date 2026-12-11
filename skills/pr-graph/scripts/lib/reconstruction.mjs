@@ -6,6 +6,7 @@ import { applyChange } from "./changes.mjs";
 import { compositionCache } from "./composition.mjs";
 import { joinHistory, verifyHistoryReceipt } from "./append-only.mjs";
 import { step } from "./progress.mjs";
+import { DomainError } from "./errors.mjs";
 
 export function executionFingerprint(cwd) {
   try {
@@ -135,6 +136,10 @@ function applyOwned(journal, { root, persist }, cwd, change, title, onApplied) {
   } catch (error) {
     journal.pendingChange.conflictInputs = git.out(cwd, ["ls-files", "--unmerged", "-z"]);
     persist(journal);
+    if (journal.pendingChange.conflictInputs) {
+      throw new DomainError("PR_GRAPH_CHANGE_CONFLICT", error.message,
+        { operation: journal.id, graph: journal.plan.graph.id, worktree: cwd });
+    }
     throw error;
   }
   git.pin(root, journal.id, `commits/${key}`, sha);

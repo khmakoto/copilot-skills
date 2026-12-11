@@ -15,8 +15,8 @@ lets the agent approve all actions needed for the current task and invocation.
 The helper checks plan digests, freshness, validation and provider policies.
 
 The skill splits changes within a file and reshapes the graph. It supports
-merge, squash, and rebase strategies. Users can approve recovery of committed
-snapshots on another machine. Footer refreshes leave completed Azure DevOps
+merge, squash, and rebase strategies. Recovering committed snapshots on another
+machine requires approval. Footer refreshes leave completed Azure DevOps
 pull request descriptions unchanged. The skill labels those diagrams as
 historical snapshots.
 
@@ -28,14 +28,20 @@ intent and output. It blocks continuation without recovery. If it cannot verify
 child-process termination, it keeps the mutation lock. See the
 [deadline and recovery limitations](../skills/pr-graph/references/commands.md#execution-deadlines).
 
+Helper exceptions keep their human-readable messages. Quiet and progress modes
+add the same stable codes and bounded context with identifiers and evidence
+paths. `PR_GRAPH_UNKNOWN` marks unclassified failures. Error fields do not
+authorize retries or recovery. See the
+[error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
+
 ```text
 /pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements below apply to interactive mode and ordinary
 auto mode. [YOLO mode](pr-graph/authorization.md#yolo-mode) lets the agent approve
-those actions for the requested task only. The agent must check correctness, preserve user work,
-and pause when outcomes are uncertain.
+those actions for the requested task only. The agent must check correctness and
+preserve user work. It must pause when outcomes are uncertain.
 
 ## Guide contents
 
@@ -91,7 +97,7 @@ for the full examples, behavior and approval requirements.
 - <a id="inspect-a-graph-and-explain-changes"></a>[Inspect a graph and explain changes](pr-graph/workflows.md#inspect-a-graph-and-explain-changes)
 - <a id="split-reshape-and-allocate-work"></a>[Split, reshape and allocate work](pr-graph/workflows.md#split-reshape-and-allocate-work)
 - <a id="propose-content-transformations"></a>[Propose content transformations](pr-graph/workflows.md#propose-content-transformations)
-- <a id="optional-read-only-dag-design-analysis"></a>[Optional read-only DAG design analysis](pr-graph/workflows.md#optional-read-only-dag-design-analysis)
+- <a id="optional-read-only-dag-design-analysis"></a>[Optional read-only graph design analysis](pr-graph/workflows.md#optional-read-only-dag-design-analysis)
 - <a id="sync-publish-and-prepare-for-review"></a>[Sync, publish and prepare for review](pr-graph/workflows.md#sync-publish-and-prepare-for-review)
 - <a id="keep-work-local-inspect-recovery-and-transfer-evidence"></a>[Keep work local, inspect recovery and transfer evidence](pr-graph/workflows.md#keep-work-local-inspect-recovery-and-transfer-evidence)
 - <a id="preserve-an-active-review-baseline"></a>[Preserve an active review baseline](pr-graph/workflows.md#preserve-an-active-review-baseline)
@@ -161,7 +167,7 @@ tools, fetch objects or change Git references, configuration or graph state.
 It does not run graph `doctor`, inspect retained operations offline or authorize
 mutations.
 See the
-[complete interface](../skills/pr-graph/references/commands.md#environment-preflight).
+[preflight interface](../skills/pr-graph/references/commands.md#environment-preflight).
 
 From the repository root, run the helper's local Git and provider-fixture tests:
 

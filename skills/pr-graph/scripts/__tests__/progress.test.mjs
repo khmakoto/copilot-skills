@@ -2,10 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
-import { fixture, cli } from "./fixtures.mjs";
+import { spawn, spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { fixture, cli, git } from "./fixtures.mjs";
 import { createPlan } from "../lib/operations.mjs";
 import { ProgressReporter, setProgressSink, step } from "../lib/progress.mjs";
+import { atomicJson, journalFile, readJson } from "../lib/state.mjs";
+import { executionFile } from "../lib/execution.mjs";
 
 function output(isTTY = false) {
   let text = "";
@@ -197,11 +200,18 @@ test("failed validation retains diagnostics and recovery ID with progress enable
   const plan = createPlan(f.ctx, "split", { spec: f.spec });
   const planFile = path.join(f.dir, "plan.json");
   fs.writeFileSync(planFile, JSON.stringify(plan));
+  let previous;
   for (const flags of [[], ["--quiet"]]) {
     const result = cli(f.root, "apply", "--plan", planFile, "--yes", "--approve", plan.approval, ...flags);
     assert.equal(result.status, 1);
     assert.equal(result.stdout, "");
-    const error = JSON.parse(result.stderr.trim().split("\n").at(-1)).error;
+    const record = JSON.parse(result.stderr.trim().split("\n").at(-1));
+    const { error } = record;
+    assert.equal(record.code, "PR_GRAPH_VALIDATION_FAILED");
+    assert.deepEqual(record.context, { node: "a", worktree: path.join(f.ctx.dir, "trees", plan.approval),
+      operation: plan.approval, graph: "example", evidencePath: journalFile(f.ctx, plan.approval) });
+    if (previous) assert.deepEqual(record, previous);
+    previous = record;
     assert.match(error, /Validation failed for a/);
     assert.match(error, /CHECK_STDOUT/);
     assert.match(error, /CHECK_STDERR/);
@@ -211,6 +221,152 @@ test("failed validation retains diagnostics and recovery ID with progress enable
     } else {
       assert.match(result.stderr, /Validation .*fail\.mjs.*: failed/);
       assert.doesNotMatch(result.stderr, /Validation .*: passed|Applying approved operation: done/);
+    }
+  }
+});
+
+function failurePair(f, args) {
+  let previous;
+  for (const flags of [[], ["--quiet"]]) {
+    const result = cli(f.root, ...args, ...flags);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, "");
+    const record = JSON.parse(result.stderr.trim().split("\n").at(-1));
+    if (flags.length) assert.deepEqual(JSON.parse(result.stderr), record);
+    if (previous) assert.deepEqual(record, previous);
+    previous = record;
+  }
+  return previous;
+}
+
+test("CLI approval and stale-plan refusals preserve structured operation context in both modes", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const plan = createPlan(f.ctx, "split", { spec: f.spec });
+  const file = path.join(f.dir, "plan.json");
+  fs.writeFileSync(file, JSON.stringify(plan));
+  const args = ["apply", "--plan", file, "--yes", "--approve", plan.approval];
+  assert.equal(failurePair(f, ["apply", "--plan", file]).code, "PR_GRAPH_APPROVAL_MISMATCH");
+  assert.equal(fs.existsSync(journalFile(f.ctx, plan.approval)), false);
+  git(f.root, "update-ref", "refs/heads/trunk", f.head, f.base);
+  const record = failurePair(f, args);
+  assert.equal(record.code, "PR_GRAPH_PLAN_STALE");
+  assert.match(record.error, /Local ref changed: trunk/);
+  assert.deepEqual(record.context, { operation: plan.approval, graph: "example", evidencePath: journalFile(f.ctx, plan.approval) });
+  assert.equal(git(f.root, "status", "--porcelain"), "");
+  assert.equal(git(f.root, "rev-parse", "HEAD"), f.head);
+});
+
+test("CLI distinguishes missing retained payloads from corrupt JSON without changing evidence", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const operation = "a".repeat(64);
+  const file = journalFile(f.ctx, operation);
+  const payload = "b".repeat(64);
+  const bytes = JSON.stringify({ format: "pr-graph-state", version: 1, value: ["ref", "tree", payload] });
+  atomicJson(file, JSON.parse(bytes));
+  const before = fs.readFileSync(file);
+  const missing = failurePair(f, ["continue", "--operation", operation]);
+  assert.equal(missing.code, "PR_GRAPH_EVIDENCE_MISSING");
+  assert.deepEqual(missing.context, { evidencePath: path.join(f.ctx.dir, "payloads", payload) });
+  assert.deepEqual(fs.readFileSync(file), before);
+  fs.writeFileSync(file, "{");
+  const unknown = failurePair(f, ["continue", "--operation", operation]);
+  assert.equal(unknown.code, "PR_GRAPH_UNKNOWN");
+  assert.match(unknown.error, /Cannot read/);
+  assert.equal(unknown.context, undefined);
+  assert.equal(fs.readFileSync(file, "utf8"), "{");
+});
+
+test("CLI interrupted-execution refusals retain evidence identity and never retry in either mode", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const plan = createPlan(f.ctx, "split", { spec: f.spec });
+  const file = path.join(f.dir, "plan.json");
+  fs.writeFileSync(file, JSON.stringify(plan));
+  const ledger = executionFile(f.ctx, plan.approval);
+  atomicJson(ledger, { status: "pending", execution: { directory: path.join(f.ctx.dir, "executions", "interrupted") } });
+  const before = fs.readFileSync(ledger);
+  const record = failurePair(f, ["apply", "--plan", file, "--yes", "--approve", plan.approval]);
+  assert.equal(record.code, "PR_GRAPH_EXECUTION_UNCERTAIN");
+  assert.deepEqual(record.context, { operation: plan.approval, graph: "example", evidencePath: ledger });
+  assert.match(record.error, /do not retry it blindly/);
+  assert.deepEqual(fs.readFileSync(ledger), before);
+  assert.equal(fs.existsSync(journalFile(f.ctx, plan.approval)), false);
+  assert.equal(git(f.root, "status", "--porcelain"), "");
+});
+
+test("CLI conflict codes require retained unmerged-index evidence and do not authorize continuation", (t) => {
+  for (const flags of [[], ["--quiet"]]) {
+    const f = fixture({ names: ["a", "b"] });
+    t.after(() => f.dispose());
+    git(f.root, "checkout", "-qb", "overlap", f.base);
+    fs.writeFileSync(path.join(f.root, "shared.txt"), f.text([]).replace("a=0", "a=target"));
+    git(f.root, "commit", "-am", "overlapping change");
+    const other = git(f.root, "rev-parse", "HEAD");
+    git(f.root, "checkout", "source");
+    delete f.spec.source;
+    f.spec.nodes[1].change = { base: f.base, head: other };
+    f.spec.nodes[1].dependencies = ["a"];
+    const plan = createPlan(f.ctx, "init", { spec: f.spec });
+    const file = path.join(f.dir, "plan.json");
+    fs.writeFileSync(file, JSON.stringify(plan));
+    const args = ["apply", "--plan", file, "--yes", "--approve", plan.approval, ...flags];
+    const result = cli(f.root, ...args);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, "");
+    const record = JSON.parse(result.stderr.trim().split("\n").at(-1));
+    assert.equal(record.code, "PR_GRAPH_CHANGE_CONFLICT");
+    assert.equal(record.context.operation, plan.approval);
+    assert.equal(record.context.graph, "example");
+    const journal = readJson(journalFile(f.ctx, plan.approval));
+    assert.equal(record.context.worktree, journal.pendingChange.worktree);
+    assert.ok(journal.pendingChange.conflictInputs.includes("shared.txt"));
+    assert.equal(record.context.evidencePath, journalFile(f.ctx, plan.approval));
+    const retry = cli(f.root, ...args);
+    assert.equal(retry.status, 1, retry.stderr);
+    assert.match(retry.stderr, /pending change/);
+    assert.equal(git(f.root, "status", "--porcelain"), "");
+    assert.equal(git(f.root, "rev-parse", "HEAD"), f.head);
+  }
+});
+
+test("CLI errors exclude sensitive extra fields through quiet and worker-backed presentation", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const file = path.join(f.dir, "spec.json");
+  const preload = path.join(f.dir, "inject-error.mjs");
+  const helper = path.resolve(import.meta.dirname, "../pr-graph.mjs");
+  const errors = pathToFileURL(path.resolve(import.meta.dirname, "../lib/errors.mjs")).href;
+  for (const domain of [true, false]) {
+    fs.writeFileSync(preload, `
+      import fs from "node:fs";
+      import { DomainError } from ${JSON.stringify(errors)};
+      const readFile = fs.readFileSync;
+      fs.readFileSync = function(file, ...args) {
+        if (file !== ${JSON.stringify(file)}) return readFile.call(this, file, ...args);
+        const error = ${domain ? 'new DomainError("PR_GRAPH_PLAN_STALE", "Injected refusal.")' : 'new Error("Injected refusal.")'};
+        error.code = "PR_GRAPH_PLAN_STALE";
+        error.context = { node: "a", token: "EXCLUDED_TOKEN", env: { key: "EXCLUDED_ENVIRONMENT" } };
+        error.cause = error;
+        error.stdout = "EXCLUDED_OUTPUT";
+        error.stack = "EXCLUDED_STACK";
+        error.retry = true;
+        throw error;
+      };
+    `);
+    let previous;
+    for (const flags of [[], ["--quiet"]]) {
+      const result = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, helper,
+        "--repo", f.root, "plan", "split", "--spec", file, ...flags], { encoding: "utf8", shell: false });
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(result.stdout, "");
+      assert.doesNotMatch(result.stderr, /EXCLUDED_|"retry"|"cause"|"stack"/);
+      const record = JSON.parse(result.stderr.trim().split("\n").at(-1));
+      assert.equal(record.code, domain ? "PR_GRAPH_PLAN_STALE" : "PR_GRAPH_UNKNOWN");
+      assert.deepEqual(record.context, domain ? { node: "a" } : undefined);
+      if (previous) assert.deepEqual(record, previous);
+      previous = record;
     }
   }
 });

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { resolveEffect } from "./resolve-effect.mjs";
+import { requireDomain, wrapError } from "./errors.mjs";
 import { rejectedSource } from "./rejected-source.mjs";
 import {
   VERSION, digest, requireValue, validateGraph, topological, prerequisites,
@@ -1075,7 +1076,7 @@ function seal(plan) {
 
 function verifyApproval(plan, approval, yes) {
   const { approval: expected, ...payload } = plan;
-  requireValue(yes && approval === expected && digest(payload) === expected,
+  requireDomain(yes && approval === expected && digest(payload) === expected, "PR_GRAPH_APPROVAL_MISMATCH",
     "Missing or mismatched approval. Review this exact plan, then pass --yes --approve <digest>.");
 }
 
@@ -1147,31 +1148,33 @@ function verifyIntegration(ctx, plan, journal, target) {
     ? journal.remote[graph.target] ?? plan.facts.remote[graph.target]
     : journal.local[graph.target] ?? journal.observedLocal?.[graph.target] ?? plan.facts.local[graph.target];
   if (target !== expected) {
-    requireValue(graph.repository.remote && permitsForwardTarget(ctx, plan), `Remote ref changed: ${graph.target}`);
+    requireDomain(graph.repository.remote && permitsForwardTarget(ctx, plan), "PR_GRAPH_PLAN_STALE",
+      `Remote ref changed: ${graph.target}`);
     forwardTarget(ctx, graph, journal, expected, target);
   }
   if (!FORWARD_TARGET.has(plan.action) && plan.action !== "merge" && plan.target !== target) {
-    requireValue(permitsForwardTarget(ctx, plan), "Integration freshness expired; sync and approve a new plan.");
+    requireDomain(permitsForwardTarget(ctx, plan), "PR_GRAPH_PLAN_STALE",
+      "Integration freshness expired; sync and approve a new plan.");
     forwardTarget(ctx, graph, journal, plan.target, target);
   }
 }
 
 function verifyFacts(ctx, plan, provider, journal) {
   for (const [ref, sha] of Object.entries(plan.references ?? {})) {
-    requireValue(git.commitId(ctx.root, ref) === sha, `Source reference changed: ${ref}`);
+    requireDomain(git.commitId(ctx.root, ref) === sha, "PR_GRAPH_PLAN_STALE", `Source reference changed: ${ref}`);
   }
-  requireValue(localCurrent(ctx, plan) === plan.previousDigest, "Graph state changed; create a fresh plan.");
+  requireDomain(localCurrent(ctx, plan) === plan.previousDigest, "PR_GRAPH_PLAN_STALE", "Graph state changed; create a fresh plan.");
   const current = observe(ctx, journal.candidate ?? plan.graph, provider, Boolean(plan.selection));
   assertFrozenObservations({ ...plan.graph, reviewFreezes: { version: 1,
     records: (plan.graph.reviewFreezes?.records ?? []).filter((r) => r.mode === "exact-review-snapshot") } }, current);
   for (const [branch, before] of Object.entries(plan.facts.local)) {
-    requireValue(current.local[branch] === (journal.local?.[branch] ?? journal.observedLocal?.[branch] ?? before),
+    requireDomain(current.local[branch] === (journal.local?.[branch] ?? journal.observedLocal?.[branch] ?? before), "PR_GRAPH_PLAN_STALE",
       `Local ref changed: ${branch}`);
   }
   for (const [branch, before] of Object.entries(plan.facts.remote)) {
     const expected = journal.remote?.[branch] ?? before;
     if (branch !== plan.graph.target) {
-      requireValue(current.remote[branch] === expected, `Remote ref changed: ${branch}`);
+      requireDomain(current.remote[branch] === expected, "PR_GRAPH_PLAN_STALE", `Remote ref changed: ${branch}`);
     }
   }
   const target = plan.graph.repository.remote ? current.remote[plan.graph.target] : current.local[plan.graph.target];
@@ -1179,9 +1182,9 @@ function verifyFacts(ctx, plan, provider, journal) {
   for (const id of new Set([...Object.keys(plan.facts.prs), ...Object.keys(journal.prs),
     ...(plan.selection ? Object.keys(current.prs) : [])])) {
     const expected = journal.prs?.[id] ?? plan.facts.prs[id];
-    requireValue(expected && current.prs[id] && samePrFacts(ctx, journal.candidate ?? plan.graph, journal,
+    requireDomain(expected && current.prs[id] && samePrFacts(ctx, journal.candidate ?? plan.graph, journal,
       expected, current.prs[id], current.remote[plan.graph.target]),
-    `PR ${id} changed; reconcile and replan.`);
+    "PR_GRAPH_PLAN_STALE", `PR ${id} changed; reconcile and replan.`, { node: id });
   }
   return current;
 }
@@ -1216,7 +1219,8 @@ function validateNodes(ctx, graph, journal, cwd) {
       for (const check of node.validations) {
         step(`Validation ${JSON.stringify([check.command, ...check.args])}`, () => {
           const result = git.runValidation(check.command, check.args, cwd);
-          requireValue(result.status === 0, `Validation failed for ${node.id}: ${result.stderr}\n${result.stdout}`);
+          requireDomain(result.status === 0, "PR_GRAPH_VALIDATION_FAILED",
+            `Validation failed for ${node.id}: ${result.stderr}\n${result.stdout}`, { node: node.id, worktree: cwd });
           requireValue(!git.out(cwd, ["status", "--porcelain"]), `Validation changed ${cwd}; inspect generated files and replan.`);
         }, { ...details, success: "passed" });
       }
@@ -1580,15 +1584,20 @@ export function applyPlan(ctx, plan, approval, yes) {
   return withExecution(plan.executionLimits, { ctx, action: plan.action, operation: plan.approval, plan }, () => {
     const journal = state.readJson(state.journalFile(ctx, plan.approval), true);
     const execution = state.readJson(executionFile(ctx, plan.approval), true);
-    requireValue(!execution || execution.status === "done" ||
+    const context = { operation: plan.approval, graph: plan.graph?.id ?? plan.graphId };
+    requireDomain(!execution || execution.status === "done" ||
       (journal?.executionReconciliation?.directory === execution.execution.directory &&
         journal.recoveries?.some((receipt) => receipt.action === "reconcile" &&
           receipt.operation === journal.executionReconciliation.approval)),
-    "This operation has interrupted subprocess execution evidence. Inspect its durable intent/outcome and explicitly recover; do not retry it blindly.");
-    requireValue(!journal?.executionTimeout || journal.executionTimeout.reconciledBy,
-      "This operation has a timed-out execution. Inspect retained output and effects, then explicitly abort/replan or reconcile; do not retry it blindly.");
-    requireValue(!journal?.pendingExecution,
-      "This operation has an interrupted subprocess execution. Inspect its durable intent/outcome and explicitly recover; do not retry it blindly.");
+    "PR_GRAPH_EXECUTION_UNCERTAIN",
+    "This operation has interrupted subprocess execution evidence. Inspect its durable intent/outcome and explicitly recover; do not retry it blindly.",
+    { ...context, evidencePath: executionFile(ctx, plan.approval) });
+    requireDomain(!journal?.executionTimeout || journal.executionTimeout.reconciledBy, "PR_GRAPH_EXECUTION_UNCERTAIN",
+      "This operation has a timed-out execution. Inspect retained output and effects, then explicitly abort/replan or reconcile; do not retry it blindly.",
+      { ...context, evidencePath: state.journalFile(ctx, plan.approval) });
+    requireDomain(!journal?.pendingExecution, "PR_GRAPH_EXECUTION_UNCERTAIN",
+      "This operation has an interrupted subprocess execution. Inspect its durable intent/outcome and explicitly recover; do not retry it blindly.",
+      { ...context, evidencePath: state.journalFile(ctx, plan.approval) });
     return applyExecutionPlan(ctx, plan, approval, yes);
   });
 }
@@ -1936,7 +1945,8 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
     } catch (error) {
       journal.error = error.message;
       saveJournal(ctx, journal);
-      throw new Error(`${error.message}\nOperation: ${journal.id}. State retained; inspect status before resume/abort.`);
+      throw wrapError(error, `${error.message}\nOperation: ${journal.id}. State retained; inspect status before resume/abort.`,
+        { operation: journal.id, graph: plan.graph.id, evidencePath: file });
     }
   });
 }

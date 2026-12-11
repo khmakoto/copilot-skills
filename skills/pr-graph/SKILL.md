@@ -210,6 +210,13 @@ live progress to stderr by default; preserve stdout for its existing JSON or
 text results. Do not pass `--quiet` unless the user requests reduced output.
 It suppresses progress only, not errors or final results.
 
+Thrown helper failures preserve the human `error` message and add a stable
+`code` with allowlisted identity/evidence `context` when established, identically
+in quiet and worker-backed modes. See the [structured refusal contract](references/commands.md#structured-refusal-errors).
+Treat `PR_GRAPH_UNKNOWN` as unclassified, not a category guessed from prose.
+Codes and paths never authorize retries, reconciliation, unlocking, recovery or
+approval bypasses; inspect retained evidence and perform required live readback.
+
 - Report each meaningful node phase: reconstruction, validation, local branch
   updates, pushes, PR creation/updates, readiness, and merge verification.
   Include node ID and position/total in the active DAG, branch, PR URL or ID

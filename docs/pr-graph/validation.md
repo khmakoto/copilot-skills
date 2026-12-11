@@ -1,11 +1,10 @@
-# `pr-graph`: Validation and diagnostics
+# `pr-graph` validation and diagnostics
 
 [Guide](../pr-graph.md) | [Workflows](workflows.md) | [Validation](validation.md) |
 [History](history.md) | [Authorization](authorization.md) | [Recovery](recovery.md)
 
-Run configured checks, explicitly defer validation, or investigate failing node combinations.
 The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
-the complete workflow and safety contracts.
+the workflow and validation requirements.
 
 ## Explicit publish-first, validate-last ordering
 
@@ -135,7 +134,7 @@ and approve an abort instead of retrying without evidence. The helper retains al
 worktrees and output. Cleanup requires separate approval and clean
 worktrees. See the [validation contract](../../skills/pr-graph/references/validation.md).
 
-When requested, `plan validate --pause-before-checks` retains each
+When the user requests it, `plan validate --pause-before-checks` retains each
 owned node worktree at a prerequisite checkpoint before its first check.
 Inspect and separately approve any necessary setup, then continue with the
 original approval. The helper retains completed checks. The checkpoint does
@@ -163,7 +162,7 @@ approving the exact digest.
 The helper tests the baseline without active node changes, then each candidate.
 It runs trials serially in new worktrees that it owns. It applies the exact
 node patches with normal hooks and signing, without changing product branches.
-You can choose one to three repetitions to check for differing outcomes.
+Choose one to three repetitions to check for differing outcomes.
 The limit is 32 trials, including baseline trials. Optional execution deadlines
 limit command duration. The trial count does not limit duration.
 
@@ -176,9 +175,10 @@ untested combinations or identify a unique cause. A failing or inconclusive
 baseline prevents attributing failures to nodes. New candidates or commands
 need a new approved plan. The helper does not choose new tests during execution.
 
-Localization records diagnostic evidence only. It grants no validation or
-readiness receipt. It does not authorize setup, dependency installation, fixes,
-publication or merge. The helper stops after uncertain execution or failed hooks.
+Localization records diagnostic evidence only. The helper does not issue
+validation or readiness receipts for localization. Localization does not
+authorize setup, dependency installation, fixes, publication or merge.
+The helper stops after uncertain execution or failed hooks.
 Inspect the evidence and approve an abort before replanning. The helper retains
 worktrees and output. Cleanup requires separate approval.
-See the [spec, exit conventions and recovery contract](../../skills/pr-graph/references/localization.md).
+See the [specification, exit conventions and recovery contract](../../skills/pr-graph/references/localization.md).

@@ -1,11 +1,10 @@
-# `pr-graph`: Freshness and recovery
+# `pr-graph` freshness and recovery
 
 [Guide](../pr-graph.md) | [Workflows](workflows.md) | [Validation](validation.md) |
 [History](history.md) | [Authorization](authorization.md) | [Recovery](recovery.md)
 
-Understand freshness requirements and inspect or recover interrupted operations without blind retries.
 The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
-the complete workflow and safety contracts.
+the workflow and recovery requirements.
 
 ## Freshness
 
@@ -19,12 +18,13 @@ fetch of the current tip. It does not start at fetch completion or plan
 application. Merge always requires the current integration tip. Other
 integration branch names have no grace.
 
-For GitHub, GitHub Enterprise Server, and Azure DevOps, the helper can check exact
-commit ancestry on the server to verify integration and pull request target
-commits available only on the remote. These checks do not require refetching
-`main` or `master` during the grace period. The helper still checks live Git
-references and preserves the original expiry. It supports legacy
-`visualstudio.com/DefaultCollection` repository URLs.
+The helper supports server-side checks of exact commit ancestry on GitHub,
+GitHub Enterprise Server, and Azure DevOps. These checks verify integration and
+pull request target commits available only on the remote. They do not require
+refetching `main` or `master` during the grace period. The helper still checks
+live Git references and preserves the original expiry.
+
+The helper supports legacy `visualstudio.com/DefaultCollection` repository URLs.
 
 Before a long reconstruction or continuation, compare the remaining grace with
 measured durations of similar operations. Allow extra time for hooks and
@@ -141,18 +141,18 @@ objects. If the context is unknown, it applies each change separately.
 
 The helper reports prefix reuse in its progress output. Inspection reports the
 work counts `visits`, `prefixHits`, `prefixMisses`, and `prefixAvoided`.
-Reusing a prefix does not carry over validation, readiness, or freshness evidence.
+Prefix reuse does not establish validation, readiness, or freshness.
 The [command reference](../../skills/pr-graph/references/commands.md#reusing-a-retained-operation-worktree)
 describes the evidence and differential measurements. The number of avoided
-patch applications depends on the graph's structure. Extra prefix metadata can
+patch applications depends on the graph's structure. Extra prefix metadata may
 increase journal size.
 
 Whole-graph retargeting rebuilds unlanded work on another integration branch.
 It preserves change ownership and existing pull request identities. Batch
 description updates leave source branches and draft states unchanged. Custom
 helper-branch prefixes support namespace restrictions. If some pushes succeed
-before publication fails, the user can approve recovery that keeps those
-verified pushes.
+before publication fails, keeping those verified pushes requires recovery
+approval.
 
 Description-only actions do not create or claim a worktree. They leave partial
 checkouts from interrupted older operations untouched.
@@ -168,7 +168,7 @@ Selective publication does not support this option. See the
 General `adopt` recovery requires separate approval. It updates local graph state
 with verified pull request rewrites and landings made outside the helper.
 It does not publish changes or establish validation. An adoption specification
-with `"selective": true` can name only the externally updated nodes. It retains the
+with `"selective": true` does not need to name unchanged nodes. It retains the
 integration snapshot, helper namespace, and unselected unpublished work.
 Unselected hosted heads and targets must still match recorded identities. The
 helper clears validation and readiness for selected nodes and active descendants.
@@ -181,8 +181,8 @@ If graph membership is stale, add `source: {branch, head}` to pin the exact
 current symbolic branch and full `HEAD`. This preserves the staged source
 without changing graph metadata or establishing freshness.
 
-For a clean occupied checkout, checkpoint specifications can instead use
-`"mode": "release"` with graph `id` and a new local `branch`. Omit `message`.
+To release a clean occupied checkout, set `"mode": "release"` in the checkpoint
+specification. Include the graph `id` and a new local `branch`. Omit `message`.
 This mode requires separate approval. It creates and switches to the new branch
 at the same HEAD without a commit. The helper refuses dirty work and runs
 checkout hooks. It preserves graph metadata and remote Git references. The
@@ -207,8 +207,9 @@ The plan records both manifests and live hosted identities.
 The optional specification accepts `detachClosedNodes` to name omitted nodes
 whose pull requests are verified closed drafts. The helper preserves their
 branches and the previous manifest. Set `preserveLocalRefs: true` to retain
-divergent unpublished destination tips in the same transaction that replaces
-them. Append-only imports preserve the ancestry of published product and helper
+divergent unpublished destination tips before replacing them. The helper retains
+and replaces the tips in one transaction.
+Append-only imports preserve the ancestry of published product and helper
 branches. They cannot remove the append-only policy. Unpublished incoming
 candidates require an exact receipt from a completed local-only sync or absorb
 operation in the source clone. Their recorded publication must remain unchanged.

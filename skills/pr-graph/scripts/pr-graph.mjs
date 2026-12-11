@@ -15,6 +15,7 @@ import { inspectAbsorb } from "./lib/absorb.mjs";
 import { inspectDependencies } from "./lib/dependencies.mjs";
 import { preflight } from "./lib/preflight.mjs";
 import { executionLimits, setExecutionContext, withExecution } from "./lib/execution.mjs";
+import { errorRecord, errorFromRecord } from "./lib/errors.mjs";
 
 const HELP = `pr-graph (Node.js 22+, Git 2.31+)
 
@@ -312,7 +313,7 @@ function execute(flags, command, action) {
 }
 
 function errorOutput(error) {
-  process.stderr.write(`${JSON.stringify({ error: error.message })}\n`);
+  process.stderr.write(`${JSON.stringify(errorRecord(error))}\n`);
   process.exitCode = 1;
 }
 
@@ -326,7 +327,7 @@ function runCLI(argv) {
     if (message.type === "progress") reporter.receive(message.event);
     else if (message.type === "error") {
       reporter.close();
-      errorOutput(message);
+      errorOutput(errorFromRecord(message));
     }
   });
   worker.on("error", (error) => {
@@ -344,7 +345,7 @@ if (!isMainThread && workerData?.prGraph) {
   try {
     main(workerData.argv);
   } catch (error) {
-    parentPort.postMessage({ type: "error", message: error.message });
+    parentPort.postMessage({ type: "error", ...errorRecord(error) });
     process.exitCode = 1;
   }
   parentPort.close();
