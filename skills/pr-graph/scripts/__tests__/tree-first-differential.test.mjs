@@ -243,22 +243,28 @@ process.stdout.write(kind === 'clean' ? text.toUpperCase() : text.toLowerCase())
   assert.equal(git(f.root, "show", `${expected.trees[0]}:shared.txt`), f.text(["a"]).toUpperCase().trim());
 });
 
-test("materialized replay refresh rejects real edits without staging or discarding them", (t) => {
-  const f = fixture({ names: ["a"] });
-  t.after(() => f.dispose());
-  const change = normalizeChange(f.root, f.changes.a);
-  const edit = "unapproved fixture edit\n";
-  let cwd, index;
-  assert.throws(() => replay(f, f.base, [change], (worktree) => {
-    cwd = worktree;
-    index = git(cwd, "ls-files", "--stage");
-    fs.appendFileSync(path.join(cwd, "shared.txt"), edit);
-  }), /git update-index failed/);
-  assert.equal(fs.readFileSync(path.join(cwd, "shared.txt"), "utf8"), f.text([]) + edit);
-  assert.equal(git(cwd, "ls-files", "--stage"), index);
-  assert.equal(git(cwd, "rev-parse", "HEAD"), f.base);
-  assert.equal(git(cwd, "diff", "--cached", "--name-only"), "");
-});
+for (const autocrlf of ["false", "true"]) {
+  test(`materialized replay refresh rejects real edits without staging or discarding them (autocrlf=${autocrlf})`, (t) => {
+    const f = fixture({ names: ["a"] });
+    t.after(() => f.dispose());
+    git(f.root, "config", "core.autocrlf", autocrlf);
+    const change = normalizeChange(f.root, f.changes.a);
+    const edit = "unapproved fixture edit\n";
+    let cwd, index, expected;
+    assert.throws(() => replay(f, f.base, [change], (worktree) => {
+      cwd = worktree;
+      index = git(cwd, "ls-files", "--stage");
+      const file = path.join(cwd, "shared.txt"), original = fs.readFileSync(file);
+      assert.equal(original.includes(Buffer.from("\r\n")), autocrlf === "true");
+      expected = Buffer.concat([original, Buffer.from(edit)]);
+      fs.appendFileSync(file, edit);
+    }), /git update-index failed/);
+    assert.deepEqual(fs.readFileSync(path.join(cwd, "shared.txt")), expected);
+    assert.equal(git(cwd, "ls-files", "--stage"), index);
+    assert.equal(git(cwd, "rev-parse", "HEAD"), f.base);
+    assert.equal(git(cwd, "diff", "--cached", "--name-only"), "");
+  });
+}
 
 test("candidate tree success does not execute or satisfy a rejecting commit hook", { skip: process.platform === "win32" }, (t) => {
   const f = fixture({ names: ["a"] });
