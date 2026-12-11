@@ -50,9 +50,12 @@ function measure(f, name, action) {
     elapsedMs } };
 }
 
-function replay(f, base, changes) {
+function replay(f, base, changes, prepare = () => {}) {
   const cwd = path.join(f.dir, "materialized");
   git(f.root, "worktree", "add", "--detach", cwd, base);
+  prepare(cwd);
+  // Refresh checkout stat data without staging content or bypassing dirty checks.
+  git(cwd, "update-index", "--refresh");
   const trees = [];
   let snapshotBytes = 0;
   for (const [i, change] of changes.entries()) {
@@ -228,12 +231,33 @@ process.stdout.write(kind === 'clean' ? text.toUpperCase() : text.toLowerCase())
   fs.writeFileSync(marker, "");
   const result = candidates(f, base, [change]);
   assert.equal(fs.readFileSync(marker, "utf8"), "");
-  const expected = replay(f, base, [change]);
+  const expected = replay(f, base, [change], (cwd) => {
+    const file = path.join(cwd, "shared.txt"), stat = fs.statSync(file);
+    // Force stale stat data without changing filtered content.
+    fs.utimesSync(file, stat.atime, new Date(stat.mtimeMs - 10000));
+  });
   assert.deepEqual(result.trees, expected.trees);
   assert.match(fs.readFileSync(marker, "utf8"), /clean\n/);
   assert.match(fs.readFileSync(marker, "utf8"), /smudge\n/);
   assert.equal(fs.readFileSync(path.join(expected.cwd, "shared.txt"), "utf8"), f.text(["a"]));
   assert.equal(git(f.root, "show", `${expected.trees[0]}:shared.txt`), f.text(["a"]).toUpperCase().trim());
+});
+
+test("materialized replay refresh rejects real edits without staging or discarding them", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const change = normalizeChange(f.root, f.changes.a);
+  const edit = "unapproved fixture edit\n";
+  let cwd, index;
+  assert.throws(() => replay(f, f.base, [change], (worktree) => {
+    cwd = worktree;
+    index = git(cwd, "ls-files", "--stage");
+    fs.appendFileSync(path.join(cwd, "shared.txt"), edit);
+  }), /git update-index failed/);
+  assert.equal(fs.readFileSync(path.join(cwd, "shared.txt"), "utf8"), f.text([]) + edit);
+  assert.equal(git(cwd, "ls-files", "--stage"), index);
+  assert.equal(git(cwd, "rev-parse", "HEAD"), f.base);
+  assert.equal(git(cwd, "diff", "--cached", "--name-only"), "");
 });
 
 test("candidate tree success does not execute or satisfy a rejecting commit hook", { skip: process.platform === "win32" }, (t) => {
