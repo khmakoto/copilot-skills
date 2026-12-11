@@ -238,7 +238,14 @@ test("live inspection refuses transferred, unclaimed, foreign and symlinked work
   const originalPointer = fs.readFileSync(pointer);
   fs.copyFileSync(path.join(sibling, ".git"), pointer);
   refused(/administrative identity changed/);
-  fs.writeFileSync(pointer, originalPointer);
+  // Windows rejects the default "w" flag for Git's hidden pointer files.
+  const fd = fs.openSync(pointer, "r+");
+  try {
+    fs.writeFileSync(fd, originalPointer);
+    fs.ftruncateSync(fd, originalPointer.length);
+  } finally {
+    fs.closeSync(fd);
+  }
   const moved = `${cwd}-saved`;
   fs.renameSync(cwd, moved);
   try {
