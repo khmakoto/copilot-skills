@@ -91,9 +91,7 @@ test("parallel checks overlap within exact bounds, retain every in-flight intent
     if (slot === undefined) throw Error('concurrency limit exceeded');
     try {
       fs.writeFileSync(path.join(dir, id + '-' + index + '-ready'), 'ready');
-      const until = Date.now() + 15000;
       while (!fs.existsSync(path.join(dir, partner + '-' + index + '-ready'))) {
-        if (Date.now() > until) throw Error('no overlap');
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
       }
       const lock = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(f.ctx.dir, "mutation.lock"))}, 'utf8'));
@@ -117,7 +115,8 @@ test("parallel checks overlap within exact bounds, retain every in-flight intent
   git(f.root, "add", "shared.txt");
   fs.appendFileSync(path.join(f.root, "shared.txt"), "user unstaged work\n");
   const original = product(f);
-  const plan = planFor(f);
+  // Bound stalled barriers through the supervisor, not a peer-start timing assertion.
+  const plan = planFor(f, { executionLimits: { validationMs: 120000 } });
   const result = apply(f, plan);
   assert.equal(result.validation.success, true, JSON.stringify(result.validation.results.map((r) =>
     ({ id: r.id, checks: r.checks.map((c) => ({ status: c.status, stderr: c.stderr })) }))));

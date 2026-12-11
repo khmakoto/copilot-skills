@@ -40,7 +40,7 @@ function makeDirectory(dir, event) {
   }
 }
 
-function atomicBytes(file, bytes, event) {
+function atomicBytes(file, bytes, event, replace = fs.renameSync) {
   makeDirectory(path.dirname(file), event);
   const temp = `${file}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
   const fd = fs.openSync(temp, "wx", 0o600);
@@ -51,12 +51,12 @@ function atomicBytes(file, bytes, event) {
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(temp, file);
+  replace(temp, file);
   syncDirectory(path.dirname(file), event);
 }
 
-export function atomicJson(file, value) {
-  atomicBytes(file, `${JSON.stringify(value, null, 2)}\n`);
+export function atomicJson(file, value, replace) {
+  atomicBytes(file, `${JSON.stringify(value, null, 2)}\n`, undefined, replace);
 }
 
 function storageRoot(file) {

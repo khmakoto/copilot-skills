@@ -10,6 +10,8 @@ import { assertExecutionActive, executionStopped, withExecutionOwner } from "./e
 
 export { readJson, atomicJson, storedJson };
 
+const pause = new Int32Array(new SharedArrayBuffer(4));
+
 export const graphFile = (ctx, id) => {
   requireValue(/^[a-z0-9][a-z0-9-]*$/.test(id), "Invalid graph ID.");
   return path.join(ctx.dir, "graphs", `${id}.json`);
@@ -83,12 +85,31 @@ export function lock(ctx, fn) {
     saveJournal(ctx, journal);
   };
   const owner = { token, pid: process.pid, host: os.hostname() };
+  const verifyOwner = () => requireValue(readJson(file).token === token,
+    "Mutation lock ownership changed; preserve it and inspect explicitly.");
+  const replaceOwner = (source, target) => {
+    const until = performance.now() + 1000;
+    let failure;
+    for (;;) {
+      verifyOwner();
+      if (failure && performance.now() >= until) throw failure;
+      try {
+        return fs.renameSync(source, target);
+      } catch (error) {
+        const remaining = until - performance.now();
+        if (os.platform() !== "win32" || error.code !== "EPERM" || remaining <= 0) throw error;
+        failure = error;
+        // Windows readers can briefly prevent replacement; retain the live lock throughout.
+        Atomics.wait(pause, 0, 0, Math.min(10, remaining));
+      }
+    }
+  };
   const updateOwner = () => {
-    requireValue(readJson(file).token === token, "Mutation lock ownership changed; preserve it and inspect explicitly.");
+    verifyOwner();
     const active = [...executions.values()];
     // Older helpers must fail closed on an aggregate's non-command directory.
     atomicJson(file, { ...owner, ...(active.length ? { execution: active.length === 1 ? active[0] :
-      { host: owner.host, directory: path.join(ctx.dir, "executions"), executions: active } } : {}) });
+      { host: owner.host, directory: path.join(ctx.dir, "executions"), executions: active } } : {}) }, replaceOwner);
   };
   try {
     fd = fs.openSync(file, "wx", 0o600);
