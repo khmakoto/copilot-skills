@@ -9,10 +9,10 @@ the workflow and approval requirements.
 ## Auto mode and progress
 
 Use `--auto` to authorize routine plans within the current task without repeated
-prompts. It authorizes safe freshness fetches and fast-forwards, sync and
-revalidation after the grace period expires for source-changing or ready tasks,
-and diagram updates. Validation-only tasks report stale inputs rather than
-syncing or reconstructing source without a request.
+prompts. It authorizes safe freshness fetches, fast-forwards and diagram updates.
+For tasks that change source or mark nodes ready, it authorizes sync and
+revalidation after the grace period expires. For validation-only tasks, the agent
+reports stale inputs. It does not sync or reconstruct source without a request.
 
 The agent may reuse an approved conflict resolution without another prompt,
 even on its first reuse. It must verify that the current inputs and context
@@ -86,7 +86,7 @@ cannot enable it.
 
 YOLO lets the agent approve merges and irreversible removal of source, Git
 references or worktrees. The agent may approve closure of retired pull requests
-and new setup and lifecycle scripts. It may also approve disclosure of
+and new setup and lifecycle scripts. It may approve disclosure of
 unpublished or discarded source, ancestry and old metadata. Enabling YOLO does
 not request all those actions.
 A request to split locally does not authorize publication, merge, cleanup or
@@ -102,8 +102,8 @@ and transfers as separate operations.
 
 Before disclosure, the agent records the exact source repository, graph and
 Git references, or archive. It records the destination and its access permissions.
-This includes the path or clone, or the hosting repository, reference, or pull
-request. It records all data to retain and its storage cost.
+The destination identifies the path, clone, hosting repository, Git reference or
+pull request. The agent records all data to retain and its storage cost.
 
 The user's task and verified context must establish these details without
 ambiguity. The agent then approves the exact payload without another prompt.

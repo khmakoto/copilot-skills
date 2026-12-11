@@ -49,6 +49,8 @@ node "<helper>" preflight --repo "<repo>" --remote enterprise --provider github
 node "<helper>" analyze --repo "<repo>" --base "<integration-ref>" --head "<source>"
 node "<helper>" status --repo "<repo>" --graph feature
 node "<helper>" status --repo "<repo>" --graph feature --offline
+node "<helper>" conflicts --repo "<repo>" --graph feature --operation "<full-operation-digest>"
+node "<helper>" conflicts --repo "<repo>" --graph feature --operation "<full-operation-digest>" --inspect-worktree --format text
 node "<helper>" view --repo "<repo>" --graph feature
 node "<helper>" dependencies --repo "<repo>" --graph feature
 node "<helper>" check --repo "<repo>" --graph feature
@@ -69,7 +71,7 @@ node "<helper>" plan review-freeze --repo "<repo>" --graph feature --spec "<free
 Commands emit JSON except `help` and `view`. Failures emit a JSON error to stderr
 and exit nonzero. Errors include the retained operation ID when applicable.
 `doctor` is read-only; it does not repair state implicitly.
-`history`, `interdiff`, `operation-diff`, and `divergence` also accept `--format text`;
+`history`, `interdiff`, `operation-diff`, `divergence`, and `conflicts` also accept `--format text`;
 their default is JSON.
 
 ### Structured refusal errors
@@ -225,6 +227,63 @@ Exit 0 means the retained report was read, not that the graph is healthy or read
 renew freshness, grant recovery authority, reconcile unknown writes, or bypass
 approval, live observations or freshness checks on plan/apply/continue. Never
 retry an uncertain write based only on retained diagnostics.
+
+### Retained conflict evidence
+
+`conflicts --graph <id> --operation <full-operation-digest> [--format json|text]`
+reports the selected local journal's pending change and retained conflict inputs.
+It also works for an interrupted initial operation with no saved graph. Graph,
+repository and full operation identity must match. It only locates the repository
+and reads retained state: no freshness preflight, hosting, object reads, worktree
+inspection, locks or state/ref/index/worktree writes. `status --offline` is unchanged.
+
+The JSON report separates:
+
+- `graph`, `operation`, `operationStatus` and `change`: recorded identities,
+  pending key/title, parent (`before`) and worktree location; not proof of success
+  or current ownership.
+- `retained.status`: `recorded`, `empty`, `unavailable` or `invalid`.
+  Missing legacy evidence and malformed index records carry a `reason`; they
+  never become a no-conflicts verdict. Corrupt/missing retained payloads remain
+  errors rather than substituted evidence.
+- `retained.entries`: exact `path` strings and `stages` containing numeric
+  `stage`, full `object` ID and six-digit octal `mode` strings. Parsing uses
+  NUL-delimited index records, not quoted display paths or working-file markers.
+  Spaces, tabs, newlines and non-ASCII names remain intact. Text output JSON-quotes
+  paths so control characters cannot create apparent report lines.
+- `live.status: "not-requested"`: no live verification in the default report.
+
+Add `--inspect-worktree` explicitly to inspect the owned operation index and
+local object availability. This remains read-only and needs no freshness fetch.
+Before reading the index, the helper verifies the retained path, repository,
+registered detached/unlocked worktree, administrative backlink and any recorded
+ownership transfer.
+Missing, foreign, symlinked or transferred worktrees produce `live.status:
+"unavailable"` with a reason; they do not erase retained inputs.
+
+An `observed` live report includes `worktree` identity and HEAD,
+`headMatchesPending`, current index `entries` for retained paths plus any other
+unmerged paths, `absentPaths`, and local `objects` with availability and type.
+It reads no object contents and never fetches missing objects. Staged resolutions
+appear as stage 0; staged deletions appear in `absentPaths`. File modes and stage
+presence alone do not classify text/binary, add/delete or semantic conflicts.
+An absent submodule object is a local availability gap, not proof of corruption.
+
+`comparison` is `matches-recorded-inputs`, `index-differs-from-recorded-inputs`
+or `unverified`. The helper rechecks ownership, HEAD, index entries and the
+journal before returning. Observed changes during those checks produce
+`changed-during-inspection` and `comparison: "unverified"`, or `unavailable`
+if ownership/evidence can no longer be read. Observations are bounded reads,
+not an atomic snapshot or a lease against subsequent edits. Working-file contents
+and unstaged resolutions are not inspected, even when index entries match.
+
+Live reads disable optional locks, fsmonitor hooks and lazy/network object
+fetching. Object metadata reads use a disposable no-remote object view outside
+the managed repository; it is removed on normal completion. Neither form stages,
+resolves, commits, repairs journals, changes refs,
+reconciles writes or authorizes continuation. Matching stage/blob IDs do not
+prove semantic applicability or authorize resolution reuse. Use normal separately
+approved resolution and recovery plans afterward.
 
 ### Environment preflight
 

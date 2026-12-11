@@ -28,14 +28,14 @@ intent and output. It blocks continuation without recovery. If it cannot verify
 child-process termination, it keeps the mutation lock. See the
 [deadline and recovery limitations](../skills/pr-graph/references/commands.md#execution-deadlines).
 
-Helper exceptions keep their human-readable messages. Quiet and progress modes
-add the same stable codes and bounded context with identifiers and evidence
-paths. `PR_GRAPH_UNKNOWN` marks unclassified failures. Error fields do not
+Helper exceptions retain their human-readable messages. Quiet and progress modes
+return the same stable codes and bounded context with identifiers and evidence
+paths. `PR_GRAPH_UNKNOWN` identifies unclassified failures. Error fields do not
 authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements below apply to interactive mode and ordinary
@@ -131,6 +131,7 @@ for the full examples, behavior and approval requirements.
 - <a id="freshness"></a>[Freshness](pr-graph/recovery.md#freshness)
 - <a id="reconstruction-and-recovery"></a>[Reconstruction and recovery](pr-graph/recovery.md#reconstruction-and-recovery)
 - <a id="offline-recovery-diagnostics"></a>[Offline recovery diagnostics](pr-graph/recovery.md#offline-recovery-diagnostics)
+- <a id="retained-conflict-evidence"></a>[Retained conflict evidence](pr-graph/recovery.md#retained-conflict-evidence)
 - <a id="reconstruction-and-retained-worktrees"></a>[Reconstruction and retained worktrees](pr-graph/recovery.md#reconstruction-and-retained-worktrees)
 
 ## Requirements and validation
@@ -160,10 +161,11 @@ with the selected `--remote`. For Azure DevOps, the command also checks the
 installed DevOps extension. It never installs extensions. Unsupported executable
 launchers require separately approved setup. Do not use shell workarounds.
 
-The JSON report marks prerequisites as passing, failed or unverified. The exit
-codes are 0, 1 and 2 respectively. Authentication and live provider capabilities
-remain unverified even when local checks pass. The command does not install
-tools, fetch objects or change Git references, configuration or graph state.
+The JSON report marks prerequisites as passing, failed or unverified. The command
+exits with code 0 for passing checks, 1 for failed checks and 2 for unverified
+checks. Authentication and live provider capabilities remain unverified even
+when local checks pass. The command does not install tools, fetch objects or
+change Git references, configuration or graph state.
 It does not run graph `doctor`, inspect retained operations offline or authorize
 mutations.
 See the

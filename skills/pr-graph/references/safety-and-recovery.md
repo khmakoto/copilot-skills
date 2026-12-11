@@ -134,6 +134,21 @@ that resolution, recheck inputs and resume auto mode only for the original task.
 The bounded repeat-resolution exception below uses prior explicit approval,
 not permission to invent new fixes or retry ambiguous writes automatically.
 
+### Inspecting retained conflict inputs
+
+Use `conflicts --graph <id> --operation <full-operation-digest>` before changing
+a conflicted operation. This read-only diagnostic needs no freshness preflight,
+objects, hosting or surviving worktree. It decodes recorded NUL-delimited index
+inputs into exact paths, stages, object IDs and modes. Missing, empty and invalid
+evidence remain distinct; working-file markers are never parsed.
+
+Explicit `--inspect-worktree` adds ownership-checked live index and local object
+availability observations. Retained inputs remain separate from staged changes,
+deletions, missing objects and unavailable worktrees. It never refreshes the
+index, invokes hooks, fetches, repairs state or grants resolution/continuation
+authority. Index equality is not a semantic applicability proof. See the
+[report contract and observation limits](commands.md#retained-conflict-evidence).
+
 ### Reusing an approved conflict resolution
 
 In ordinary auto mode, reuse a previously human-approved matching resolution

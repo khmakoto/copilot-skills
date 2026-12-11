@@ -13,10 +13,10 @@ operation status, recovery receipts and changes. It includes earlier
 operations that split or folded nodes. A node keeps its identity when its Git
 commit hashes change.
 
-Receipts record the before and after snapshots. The local clone retains these
-receipts and pins available commits. The command reports missing evidence,
-including gaps in legacy records. It reports where an import or restore
-interrupts the available history. It does not repair these gaps.
+Receipts record the before and after snapshots. The helper retains these
+receipts in the local clone and pins available commits. The command reports
+missing evidence, including gaps in legacy records. It reports where an import
+or restore interrupts the available history. It does not repair these gaps.
 
 The helper stores large plans, patches, snapshots and execution evidence in
 shared payloads addressed by digest. It verifies and expands each payload before
@@ -38,10 +38,9 @@ The helper applies each version's diff between its realized base and head to a
 common base. It then compares the results. The comparison includes
 conflict-resolution changes. The `last-published` baseline requires the helper
 to read back and verify the published result. An attempted write is not enough.
-The `last-validated` baseline may include a
-recorded reason for running no automated checks. The output labels that reason
-rather than reporting passing tests. Missing baselines produce errors. The helper
-does not infer them.
+The `last-validated` baseline may include a recorded reason for running no
+automated checks. The report labels that reason rather than reporting passing
+tests. Missing baselines produce errors. The helper does not infer them.
 
 Both commands default to JSON and accept `--format text`. They preserve user
 worktrees, Git references, and indexes. Neither command fetches objects or writes
@@ -105,7 +104,7 @@ The report separates authored patch changes from changes to realized bases and
 heads. It lists the nodes the operation added, removed or retired. It
 reports split and fold lineage, dependencies, metadata and changes that
 invalidate validation. It reports changes to readiness and landing records.
-It compares retained before and after snapshots rather than using today's graph.
+It compares retained before and after snapshots. It does not use today's graph.
 It separates the planned graph and intended effects from execution records.
 
 Use matching publication receipts for individual nodes to verify partial
