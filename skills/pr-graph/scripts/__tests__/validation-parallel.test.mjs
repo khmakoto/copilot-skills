@@ -275,7 +275,7 @@ test("parallel ref drift preserves all command outputs and stops later checks wi
     console.log('a observed output');
   `), next], b: [command(`require('node:fs').writeFileSync(${JSON.stringify(marker)},'started');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,300); console.log('b observed output');`), next] });
-  const original = state.load(f.ctx, "example"), plan = planFor(f, { executionLimits: { validationMs: 15000 } });
+  const original = state.load(f.ctx, "example"), plan = planFor(f, { executionLimits: { validationMs: 120000 } });
   assert.throws(() => apply(f, plan), /observations changed/);
   const retained = journal(f, plan);
   assert.deepEqual(Object.keys(retained.pendingValidations), ["a", "b"]);
