@@ -8,7 +8,7 @@ import * as state from "./lib/state.mjs";
 import { requireValue, render, validateGraph } from "./lib/graph.mjs";
 import { createPlan, applyPlan, inspect, previewSelection } from "./lib/operations.mjs";
 import { ProgressReporter, setProgressSink, step } from "./lib/progress.mjs";
-import { history, interdiff, operationDiff, renderHistory, renderInterdiff, renderOperationDiff } from "./lib/history.mjs";
+import { history, interdiff, historicalView, operationDiff, renderHistory, renderInterdiff, renderHistoricalView, renderOperationDiff } from "./lib/history.mjs";
 import { historyArchives } from "./lib/history-archive.mjs";
 import { divergence, renderDivergence } from "./lib/divergence.mjs";
 import { inspectAbsorb } from "./lib/absorb.mjs";
@@ -26,6 +26,8 @@ Read-only:
   absorb --graph <id> --base <ref> --head <ref>  Inventory pinned follow-up hunks; no mutations
   status|view|check|doctor --graph <id>
   status --graph <id> --offline  Retained local diagnostics only; no hosting or freshness checks
+  view --graph <id> --operation <digest> --side before|after [--format json|text]
+                             Historical topology/metadata only; no live checks or mutations
   conflicts --graph <id> --operation <digest> [--inspect-worktree] [--format json|text]
                              Retained index inputs; opt in to owned live index/object observations
   dependencies --graph <id>   Redundant edges and unassessed sequencing candidates; no probes
@@ -112,7 +114,7 @@ function args(argv) {
   const known = new Set(["repo", "graph", "spec", "out", "node", "strategy", "remote",
     "backup-ref", "backup-branch", "operation", "body-file", "plan", "approve", "base", "head", "landing",
     "fetch-observation", "commit-trailers-file", "reuse-worktree", "nodes", "source-repo",
-    "from", "to", "format", "select", "archive", "validation-environment", "validation-concurrency", "failed-checks", "extend-by", "history-policy", "provider", "execution-limits"]);
+    "from", "to", "format", "side", "select", "archive", "validation-environment", "validation-concurrency", "failed-checks", "extend-by", "history-policy", "provider", "execution-limits"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { positional.push(a); continue; }
@@ -131,6 +133,9 @@ export function main(argv) {
   const { flags, positional } = args(argv);
   const [command, action] = positional;
   if (!command || command === "help") return process.stdout.write(HELP);
+  requireValue(flags["execution-limits"] === undefined ||
+    !(command === "view" && (flags.operation !== undefined || flags.side !== undefined)),
+  "Historical view does not accept --execution-limits; inspection must not write retained subprocess evidence.");
   requireValue(flags["execution-limits"] === undefined || !["apply", "continue"].includes(command),
     "Apply/continue use approved execution limits; changing limits requires a new plan.");
   const limits = flags["execution-limits"] === undefined ? undefined :
@@ -177,14 +182,16 @@ function execute(flags, command, action) {
   requireValue(flags["failed-checks"] === undefined || (command === "plan" && action === "validate"),
     "Use --failed-checks only with plan validate.");
   const historical = ["history", "interdiff"].includes(command);
+  const historicalGraph = command === "view" && (flags.operation !== undefined || flags.side !== undefined);
+  requireValue(flags.side === undefined || historicalGraph, "Use --side only with historical view --operation.");
   const operationReport = command === "operation-diff";
   const divergenceReport = command === "divergence";
   const conflictReport = command === "conflicts";
   requireValue(flags.archive === undefined || historical || divergenceReport ||
     (command === "plan" && ["export-history", "import-history"].includes(action)),
   "Use --archive only with history/interdiff/divergence or plan export-history/import-history.");
-  requireValue(flags.format === undefined || ((historical || operationReport || divergenceReport || conflictReport) && ["json", "text"].includes(flags.format)),
-    "Use --format json|text only with history, interdiff, operation-diff, divergence, or conflicts.");
+  requireValue(flags.format === undefined || ((historical || historicalGraph || operationReport || divergenceReport || conflictReport) && ["json", "text"].includes(flags.format)),
+    "Use --format json|text only with history, interdiff, historical view, operation-diff, divergence, or conflicts.");
   requireValue(flags.from === undefined || command === "interdiff" || divergenceReport,
     "Use --from only with interdiff or divergence.");
   requireValue(flags.to === undefined || command === "interdiff", "Use --to only with interdiff.");
@@ -203,7 +210,14 @@ function execute(flags, command, action) {
   const ctx = step("Locating repository", () => git.context(flags.repo ?? process.cwd()));
   setExecutionContext(ctx);
   let result;
-  if (conflictReport) {
+  if (historicalGraph) {
+    requireValue(flags.graph && flags.operation && flags.side && action === undefined &&
+      Object.keys(flags).every((key) =>
+        ["repo", "graph", "operation", "side", "format", "quiet"].includes(key)),
+    "Historical view requires --graph, --operation and --side before|after; accepts only --repo, --format and --quiet.");
+    result = historicalView(ctx, flags.graph, flags.operation, flags.side);
+    if (flags.format !== "json") return process.stdout.write(`${renderHistoricalView(result)}\n`);
+  } else if (conflictReport) {
     requireValue(flags.graph && flags.operation && action === undefined && Object.keys(flags).every((key) =>
       ["repo", "graph", "operation", "inspect-worktree", "format", "quiet", "execution-limits"].includes(key)),
     "Conflicts requires --graph and --operation; accepts only --repo, --inspect-worktree, --format, --execution-limits and --quiet.");

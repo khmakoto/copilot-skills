@@ -160,6 +160,16 @@ The helper applies approved dependency changes through `deps` plans.
 Those plans preserve the complete combined tree and run required validation. See
 [dependency advice](pr-graph/workflows.md#simplify-dependencies-and-review-sequencing).
 
+Historical `view --graph <id> --operation <operation-digest> --side before|after`
+renders one exact retained whole graph, including dependency topology and
+recorded metadata. It defaults to text and accepts `--format json`.
+It distinguishes persisted snapshots, unproven candidates and unavailable
+evidence, and refuses conflicting snapshots. It can run before freshness
+preflight without network queries, hosting authentication or mutations.
+Recorded branches, PRs and checks do not grant current identity, readiness or
+merge authority. Ordinary `view` retains live inspection. See
+[historical graph view](pr-graph/history.md#historical-whole-graph-view).
+
 The read-only `operation-diff` command reports graph and node changes for a
 retained operation. It includes lineage, validation and readiness evidence.
 It distinguishes verified publication from planned effects, interrupted

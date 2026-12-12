@@ -117,6 +117,7 @@ for the full examples, behavior and approval requirements.
 ### History and comparisons
 
 - <a id="node-history-and-interdiff"></a>[Node history and interdiff](pr-graph/history.md#node-history-and-interdiff)
+- <a id="historical-whole-graph-view"></a>[Historical whole-graph view](pr-graph/history.md#historical-whole-graph-view)
 - <a id="divergent-logical-node-versions"></a>[Divergent logical-node versions](pr-graph/history.md#divergent-logical-node-versions)
 - <a id="operation-wide-diffs"></a>[Operation-wide diffs](pr-graph/history.md#operation-wide-diffs)
 - <a id="portable-historical-evidence"></a>[Portable historical evidence](pr-graph/history.md#portable-historical-evidence)

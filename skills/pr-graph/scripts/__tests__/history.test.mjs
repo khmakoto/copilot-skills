@@ -6,7 +6,8 @@ import { fixture, git, cli } from "./fixtures.mjs";
 import * as state from "../lib/state.mjs";
 import { digest } from "../lib/graph.mjs";
 import { normalizeChange } from "../lib/changes.mjs";
-import { history, interdiff, operationDiff, renderOperationDiff } from "../lib/history.mjs";
+import { run } from "../lib/git.mjs";
+import { history, interdiff, historicalView, renderHistoricalView, operationDiff, renderOperationDiff } from "../lib/history.mjs";
 import { retainedHistoryFixture, referenceHistoryEvidence, assertHistoryEvidence } from "./retained-history-fixtures.mjs";
 
 function userState(f) {
@@ -30,6 +31,188 @@ function saveSnapshot(f, graph, action = "split-node") {
   graph.lastOperation = plan.approval;
   state.save(f.ctx, graph, plan);
 }
+
+test("historical graph view renders exact fold topology offline without changing dirty user or retained state", (t) => {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  const original = f.apply("split", { spec: f.spec }).graph;
+  const folded = f.apply("fold", { graph: "example", spec: { id: "example", nodes: [{
+    id: "a", title: "Combined", dependencies: [], supersedes: ["b"],
+    change: { base: f.base, head: f.head }, validationReason: "No build system.",
+  }] } });
+  const current = structuredClone(folded.graph);
+  current.provider = { kind: "github", host: "offline.invalid", owner: "missing", repo: "missing" };
+  current.remote = "unavailable";
+  state.atomicJson(state.graphFile(f.ctx, "example"), current);
+  git(f.root, "remote", "add", "unavailable", path.join(f.dir, "missing.git"));
+  fs.writeFileSync(path.join(f.root, "staged.txt"), "staged\n");
+  git(f.root, "add", "staged.txt");
+  fs.appendFileSync(path.join(f.root, "shared.txt"), "dirty\n");
+  fs.writeFileSync(path.join(f.root, "untracked.txt"), "untracked\n");
+  const before = userState(f);
+  const retainedBytes = () => fs.readdirSync(f.ctx.dir, { recursive: true }).sort()
+    .filter((file) => fs.statSync(path.join(f.ctx.dir, file)).isFile())
+    .map((file) => [file, fs.readFileSync(path.join(f.ctx.dir, file))]);
+  const retained = retainedBytes();
+  const old = historicalView(f.ctx, "example", folded.operation, "before");
+  const next = historicalView(f.ctx, "example", folded.operation, "after");
+  assert.deepEqual(old.graph, original);
+  assert.deepEqual(next.graph, folded.graph);
+  assert.equal(old.status, "persisted");
+  assert.equal(next.status, "persisted");
+  assert.equal(next.snapshot.id, digest(folded.graph));
+  assert.equal(next.graph.nodes.find((n) => n.id === "b").retired, true);
+  assert.deepEqual(next.graph.nodes.find((n) => n.id === "a").supersedes, ["b"]);
+  const trace = path.join(f.dir, "historical-view.trace");
+  const auth = path.join(f.dir, "no-hosting-auth");
+  const json = run(process.execPath, [path.resolve(import.meta.dirname, "../pr-graph.mjs"),
+    "--repo", f.root, "view", "--graph", "example", "--operation", folded.operation,
+    "--side", "after", "--format", "json", "--quiet"], f.root, undefined,
+  { GIT_TRACE2_EVENT: trace, GH_CONFIG_DIR: auth, GH_HOST: "offline.invalid", GH_TOKEN: "", GITHUB_TOKEN: "" });
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout), next);
+  const commands = fs.readFileSync(trace, "utf8").trim().split("\n").map(JSON.parse)
+    .filter((event) => event.event === "start").map((event) => event.argv.slice(1));
+  assert.deepEqual(commands, [
+    ["rev-parse", "--show-toplevel"],
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+  ]);
+  assert.equal(fs.existsSync(auth), false);
+  const text = cli(f.root, "view", "--graph", "example", "--operation", folded.operation,
+    "--side", "after", "--quiet");
+  assert.equal(text.status, 0, text.stderr);
+  assert.equal(text.stdout, `${renderHistoricalView(next)}\n`);
+  assert.match(text.stdout, /a <- trunk: Combined/);
+  assert.match(text.stdout, /b <- trunk: Implement b/);
+  assert.match(text.stdout, /Replaced by: a/);
+  assert.match(text.stdout, /Historical recorded metadata only; no live branch\/PR identity/);
+  assert.doesNotMatch(text.stdout, /eligible|BLOCKED|; freshness:|; validation:/);
+  assert.deepEqual(retainedBytes(), retained);
+  assert.deepEqual(userState(f), before);
+});
+
+test("historical view keeps receipt-only candidates separate from completed matching journals", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const evidence = retainedHistoryFixture(f, graph, 0, "chain");
+  const journal = evidence.journals[0];
+  journal.candidate = structuredClone(evidence.records[0].after);
+  journal.status = "running";
+  state.atomicJson(state.journalFile(evidence.ctx, journal.id), journal);
+  fs.unlinkSync(state.graphFile(evidence.ctx, graph.id));
+  const read = () => historicalView(evidence.ctx, graph.id, journal.id, "after");
+  assert.equal(read().status, "candidate");
+  assert.match(renderHistoricalView(read()), /candidate, not proven persisted/);
+  assert.equal(read().operationStatus, "running");
+  journal.status = "done";
+  state.atomicJson(state.journalFile(evidence.ctx, journal.id), journal);
+  assert.equal(read().status, "persisted");
+  fs.unlinkSync(state.journalFile(evidence.ctx, journal.id));
+  assert.equal(read().status, "candidate");
+  assert.equal(read().operationStatus, "unknown");
+  assert.ok(read().gaps.some((gap) => /No operation journal/.test(gap)));
+  const prior = historicalView(evidence.ctx, graph.id, journal.id, "before");
+  assert.equal(prior.status, "unavailable");
+  assert.equal(prior.graph, null);
+  assert.ok(prior.gaps.includes("No graph existed before this operation."));
+});
+
+test("historical view reports legacy and missing snapshots without current or planned graph substitution", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const evidence = retainedHistoryFixture(f, graph, 5, "chain");
+  const journal = evidence.journals.find((j) => j.id === evidence.current.lastOperation);
+  delete journal.historyVersion;
+  delete journal.candidate;
+  delete journal.plan.previous;
+  journal.plan.previousDigest = digest({ missing: true });
+  journal.plan.graph = graph;
+  state.atomicJson(state.journalFile(evidence.ctx, journal.id), journal);
+  for (const side of ["before", "after"]) {
+    const result = historicalView(evidence.ctx, graph.id, journal.id, side);
+    assert.equal(result.status, "unavailable");
+    assert.equal(result.snapshot, null);
+    assert.equal(result.graph, null);
+    assert.ok(result.gaps.some((gap) => /Legacy journals/.test(gap)));
+    assert.ok(result.gaps.some((gap) => /no current or intended graph is substituted/.test(gap)));
+  }
+  journal.candidate = { ...structuredClone(graph), revision: 100, lastOperation: journal.id };
+  journal.candidate.nodes[0].head = "f".repeat(40);
+  state.atomicJson(state.journalFile(evidence.ctx, journal.id), journal);
+  const candidate = historicalView(evidence.ctx, graph.id, journal.id, "after");
+  assert.equal(candidate.status, "candidate");
+  assert.equal(candidate.graph.nodes[0].head, "f".repeat(40));
+  assert.ok(candidate.gaps.some((gap) => /Legacy journals/.test(gap)));
+});
+
+test("historical view refuses conflicting receipts, journal candidates and predecessor digests", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const { graph } = f.apply("split", { spec: f.spec });
+  const evidence = retainedHistoryFixture(f, graph, 1, "chain");
+  const first = evidence.journals[0];
+  assert.throws(() => historicalView(evidence.ctx, graph.id, first.id, "after"), /Ambiguous after snapshot/);
+  const record = evidence.records[1];
+  const journal = evidence.journals.find((j) => j.id === record.operation);
+  const payload = { version: 1, operation: record.operation, action: record.action,
+    before: structuredClone(record.before), after: structuredClone(record.after) };
+  payload.before.nodes[0].title = "Conflicting before";
+  payload.after.nodes[0].title = "Conflicting after";
+  const extra = { ...payload, id: digest(payload), recordedAt: 20 };
+  const file = path.join(evidence.ctx.dir, "history", graph.id, `${extra.id}.json`);
+  state.atomicJson(file, extra);
+  for (const side of ["before", "after"]) {
+    assert.throws(() => historicalView(evidence.ctx, graph.id, journal.id, side), /Ambiguous/);
+  }
+  fs.unlinkSync(file);
+  journal.plan.previousDigest = digest({ wrong: true });
+  state.atomicJson(state.journalFile(evidence.ctx, journal.id), journal);
+  assert.throws(() => historicalView(evidence.ctx, graph.id, journal.id, "before"), /recorded digest/);
+  first.plan.previousDigest = digest({ conflictingAbsentBefore: true });
+  state.atomicJson(state.journalFile(evidence.ctx, first.id), first);
+  assert.throws(() => historicalView(evidence.ctx, graph.id, first.id, "before"), /Ambiguous before snapshot/);
+});
+
+test("historical view validates exact selectors and rejects conflicting CLI flags", (t) => {
+  const f = fixture({ names: ["a", "b", "c"] });
+  t.after(() => f.dispose());
+  const split = f.apply("split", { spec: f.spec });
+  const retained = historicalView(f.ctx, "example", split.operation, "after");
+  const text = cli(f.root, "view", "--graph", "example", "--operation", split.operation,
+    "--side", "after", "--format", "text");
+  assert.equal(text.status, 0, text.stderr);
+  assert.equal(text.stdout, `${renderHistoricalView(retained)}\n`);
+  assert.match(text.stdout, /c <- a \+ b: Implement c/);
+  assert.ok(text.stdout.indexOf("a <- trunk") < text.stdout.indexOf("c <- a + b"));
+  const json = cli(f.root, "view", "--graph", "example", "--operation", split.operation,
+    "--side", "after", "--format", "json");
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout), retained);
+  const live = cli(f.root, "view", "--graph", "example", "--quiet");
+  assert.equal(live.status, 0, live.stderr);
+  assert.match(live.stdout, /c <- a \+ b: BLOCKED/);
+  assert.doesNotMatch(live.stdout, /Historical graph/);
+  assert.throws(() => historicalView(f.ctx, "example", split.operation.slice(0, 12), "after"), /exact --operation/);
+  assert.throws(() => historicalView(f.ctx, "example", split.operation, "latest"), /--side before\|after/);
+  assert.throws(() => historicalView(f.ctx, "example", "f".repeat(64), "after"), /Unknown retained operation/);
+  assert.throws(() => historicalView(f.ctx, "other", split.operation, "after"), /Unknown retained operation/);
+  for (const args of [
+    ["view", "--operation", split.operation],
+    ["view", "--side", "after"],
+    ["view", "--operation", split.operation, "--side", "after", "--node", "a"],
+    ["view", "--operation", split.operation, "--side", "after", "--archive", "f".repeat(64)],
+    ["view", "--operation", split.operation, "--side", "after", "--from", "current"],
+    ["view", "--operation", split.operation, "--side", "after", "--side", "before"],
+    ["view", "--operation", split.operation, "--side", "after", "--offline"],
+    ["view", "--operation", split.operation, "--side", "after", "--execution-limits", path.join(f.dir, "limits.json")],
+    ["status", "--side", "before"],
+  ]) {
+    const result = cli(f.root, ...args, "--graph", "example", "--quiet");
+    assert.notEqual(result.status, 0, JSON.stringify(args));
+  }
+});
 
 test("reordered and branching retained histories preserve timelines, legacy fallback and persistence evidence", (t) => {
   const f = fixture({ names: ["a"] });
@@ -95,6 +278,7 @@ test("completed journals seed only matching snapshots and every history boundary
   fs.writeFileSync(path.join(payloadDir, block), "Corrupt after a successful history read");
   assert.throws(() => history(evidence.ctx, graph.id, "a"), /Corrupt retained payload/);
   assert.throws(() => operationDiff(evidence.ctx, graph.id, journal.id), /Corrupt retained payload/);
+  assert.throws(() => historicalView(evidence.ctx, graph.id, journal.id, "after"), /Corrupt retained payload/);
 });
 
 test("history predecessor traversal handles converging, duplicate and cyclic snapshot relationships", (t) => {
