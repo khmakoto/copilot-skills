@@ -726,10 +726,17 @@ test("validation CLI supports saved selectors and aggregate failure exit codes, 
   f.apply("split", { spec: f.spec });
   configure(f, { a: [command("process.exit(9)")], b: [command("console.log('b passed')")] });
   const file = path.join(f.dir, "validation.json");
-  const planned = cli(f.root, "plan", "validate", "--graph", "example", "--select", "unpublished", "--out", file);
+  const selector = "(node:a | node:b) & unpublished";
+  const planned = cli(f.root, "plan", "validate", "--graph", "example", "--select", selector, "--out", file);
   assert.equal(planned.status, 0, planned.stderr);
   const plan = JSON.parse(planned.stdout);
   assert.deepEqual(plan.validationSelection.nodes, ["a", "b"]);
+  assert.equal(plan.validationSelection.selector, selector);
+  const changed = structuredClone(plan);
+  changed.validationSelection.selector = "node:a";
+  const { approval, ...payload } = changed;
+  changed.approval = digest(payload);
+  assert.throws(() => applyPlan(f.ctx, changed, changed.approval, true), /Invalid pinned validation selection/);
   for (const flags of [[], ["--yes"], ["--approve", plan.approval]]) {
     assert.equal(cli(f.root, "apply", "--plan", file, ...flags).status, 1);
   }

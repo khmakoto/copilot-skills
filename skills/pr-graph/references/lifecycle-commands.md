@@ -53,7 +53,7 @@ permission or freshness extension is implied. See the complete
 [deferral contract](validation.md#explicit-publish-first-validate-last-plans).
 
 `publish --select <selector>` expands the
-[fixed selection vocabulary](commands.md#graph-relative-node-selection) once at
+[bounded selection expression](commands.md#graph-relative-node-selection) once at
 planning time into `selection.nodes` and the existing exact `publishNodes` list.
 The approval digest includes the selector, ordered resolved IDs, exclusions,
 graph digest, complete ref/PR observations, and operation effects. Plans show

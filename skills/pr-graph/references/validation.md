@@ -131,8 +131,10 @@ flags to another repository.
 
 ## Pinned scope and execution
 
-Use the [fixed selectors](commands.md#graph-relative-node-selection): `node:<id>`,
-`dependents:<id>` (root included), `eligible`, or `unpublished`. Landed and retired
+Use the [bounded selection expressions](commands.md#graph-relative-node-selection):
+`node:<id>`, `dependents:<id>` (root included), `prerequisites:<id>` (root excluded),
+`eligible`, or `unpublished`, composed with `|`, `&`, `~` and parentheses.
+Quote each expression as one argument. Landed and retired
 nodes are excluded; shared descendants run once in dependency-first order.
 An empty selection is an error. Other prerequisites are not implicitly selected
 or reconstructed. Do not combine `--select` with `--nodes`, `--node` or `--spec`.

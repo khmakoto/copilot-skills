@@ -394,15 +394,45 @@ authorize mutations.
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `node:<id>`       | Exactly this node, if active.                                                                                                                                         |
 | `dependents:<id>` | This node **including the root**, plus all transitive dependents. Multi-parent descendants appear once; their other prerequisites are not selected implicitly.        |
+| `prerequisites:<id>` | All transitive prerequisites, **excluding the root**. Shared ancestors appear once. |
 | `eligible`        | Active nodes whose complete prerequisite closure has landing receipts in the intended target.                                                                         |
 | `unpublished`     | Active nodes without a hosted PR, including live branch-based PR discovery. For local Git, nodes without a remote product branch; without a remote, all active nodes. |
 
-Active means neither retired nor landed. These exclusions apply even to an
-exact selector or the root of `dependents`; traversal still reaches active
-descendants through excluded nodes. Missing root IDs and invalid syntax are
+Compose atoms using this bounded grammar:
+
+```text
+expression   = intersection ("|" intersection)*
+intersection = primary (("&" | "~") primary)*
+primary      = atom | "(" expression ")"
+atom         = "node:" id | "dependents:" id | "prerequisites:" id
+             | "eligible" | "unpublished"
+id           = [a-z0-9][a-z0-9-]*
+```
+
+`|` is union, `&` intersection, and `~` difference (left minus right).
+Intersection and difference share higher precedence than union; all operators
+associate left. Parentheses override precedence. Whitespace between tokens is
+optional. Quote the entire expression as one shell argument, for example:
+
+```sh
+node "<helper>" select --repo "<repo>" --graph feature --select "dependents:model & unpublished ~ node:ui"
+node "<helper>" plan validate --repo "<repo>" --graph feature --select "(prerequisites:ui | node:ui) & unpublished" --out "<new-plan.json>"
+```
+
+Inputs are limited to 4096 characters, 256 non-whitespace tokens and 32 nested
+parentheses. Evaluation uses explicit bounded set operations, not shell or
+JavaScript evaluation, aliases, functions, or executable predicates. Each atom
+uses the same graph/ref/provider observation boundary; all named IDs must exist,
+even in operands that would produce an empty result.
+
+Active means neither retired nor landed. These exclusions apply after set
+evaluation, even to an exact selector or the root of `dependents`; both closure
+atoms traverse through inactive nodes. Missing root IDs and invalid syntax are
 errors. An inactive exact root or no matches returns a successful empty preview
 with reasons; a mutation plan rejects an empty selection. Published but stale
 content is not `unpublished`; use an exact selector for republication.
+Composite expressions label other omitted active nodes `outside selection`;
+single `eligible` and `unpublished` atoms retain their specific exclusion reasons.
 Eligibility is dependency eligibility only, not passing validation, readiness,
 current integration/branch identity, or provider-policy success. Preview uses
 recorded landing receipts, not an implicit reconciliation of external merges.
@@ -412,8 +442,12 @@ selectors for approved execution. Validation uses existing realized heads and
 configured checks, never publication or reconstruction; see [validation](validation.md).
 All other actions reject them, including sync, ready, merge, shape changes, and
 recovery. Do not combine `--select` with `--nodes`, `--node`, or `--spec`.
-This is a fixed vocabulary, not an expression language: no unions, shell
-evaluation, stored executable expressions, or implicit batch merge.
+The original expression (including whitespace), ordered resolved IDs and
+exclusions are pinned in the approved plan along with graph/ref/provider evidence.
+Apply and continue verify the pinned expression against that saved snapshot,
+never resolve a new live scope or add targets. Observation drift requires a new
+plan. Selection never bypasses prerequisite, freshness, validation,
+publication-exclusion, review-freeze or provider gates, or permits implicit batch merge.
 See [selective publication](lifecycle-commands.md) for effects and approval.
 
 ### Divergent logical-node versions

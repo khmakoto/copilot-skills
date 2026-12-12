@@ -1627,10 +1627,12 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
   for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(plan[key] === undefined ||
     (plan.action === "validate" && plan[key] === true), "Invalid approved validation preparation flag.");
   if (plan.selection) {
+    const { evidence, ...selection } = plan.selection;
     requireValue(plan.action === "publish" && plan.selection.evidence?.graph === plan.previousDigest &&
       plan.selection.evidence?.facts === digest(plan.facts) &&
       Array.isArray(plan.selection.nodes) &&
-      digest([...plan.selection.nodes].sort()) === digest(plan.publishNodes),
+      digest([...plan.selection.nodes].sort()) === digest(plan.publishNodes) &&
+      digest(selectNodes(plan.graph, selection.selector, plan.facts)) === digest(selection),
     "Invalid pinned selection; create a fresh plan.");
   }
   requireValue(plan.publishNodes === undefined || (plan.action === "publish" && !plan.node &&

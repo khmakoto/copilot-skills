@@ -59,18 +59,19 @@ operation digest and one side explicitly. Output defaults to text; use
 report. Ordinary `view --graph <id>` continues to inspect live state.
 
 The historical view includes dependency topology, titles, recorded branches and
-PR metadata, retired nodes, landings and split/fold lineage. It distinguishes
-persisted snapshots from candidates not proven persisted and unavailable
-snapshots. Recorded operation status is separate: a receipt alone does not prove
-persistence, and persistence does not prove operation completion. Missing and
-legacy evidence remains explicit. Conflicting snapshots and unknown operation
-IDs are errors; the helper does not select the newest or substitute today's graph.
+pull request metadata, retired nodes, landings and split and fold lineage.
+The report labels snapshots as persisted, unproven candidates or unavailable.
+It reports recorded operation status separately. A receipt alone does not prove
+persistence. Persistence does not prove operation completion.
+The report identifies missing evidence and gaps in legacy records.
+Conflicting snapshots and unknown operation identifiers are errors.
+The helper does not select the newest snapshot or substitute today's graph.
 
 Inspection may run before freshness preflight, with no hosting authentication
 or local Git objects required. It does not query the network, fetch, run checks,
-write state, change refs/indexes/worktrees, restore or repair anything. Historical
-PRs, branches, checks and policies are not current identity, validation, readiness
-or merge authority. See the
+write state, change Git references, indexes or worktrees, restore or repair anything.
+Historical pull request metadata, branches, checks and policies do not verify
+current identities, validation or readiness. They do not authorize merging. See the
 [historical view contract](../../skills/pr-graph/references/commands.md#historical-whole-graph-view).
 
 ## Divergent logical-node versions

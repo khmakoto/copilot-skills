@@ -43,7 +43,11 @@ for accepted allocation actions, selection and approval requirements.
 Prepare `plan validate --graph feature --select dependents:model`, then approve
 its exact digest and apply it. The plan records the selected node identifiers
 and existing realized heads. It records each executable and its exact argument
-array. Other selectors include `node:<id>`, `eligible` and `unpublished`.
+array. Other atoms include `node:<id>`, `prerequisites:<id>`, `eligible` and
+`unpublished`. The `prerequisites` atom excludes the named node.
+Compose atoms with union `|`, intersection `&`, difference `~` and parentheses.
+Quote the expression as one argument.
+See the [selection grammar and limits](../../skills/pr-graph/references/commands.md#graph-relative-node-selection).
 All selectors exclude landed and retired nodes. Validation runs repository
 code. It is not read-only inspection. Auto mode lets the agent approve a plan
 within the task's scope.

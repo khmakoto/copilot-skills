@@ -747,14 +747,16 @@ test("selector preview and publication pin exact IDs, evidence, and prerequisite
   const host = hostedFixture(f);
   f.apply("split", { spec: f.spec });
   const before = git(f.root, "show-ref");
-  const preview = previewSelection(f.ctx, "example", "dependents:b");
+  const selector = " dependents:b & unpublished ~ node:a ";
+  const preview = previewSelection(f.ctx, "example", selector);
   assert.deepEqual(preview.nodes, ["b", "c", "d"]);
   assert.equal(git(f.root, "show-ref"), before);
   assert.equal(host.records.size, 0);
-  assert.throws(() => createPlan(f.ctx, "publish", { graph: "example", selector: "dependents:b" }),
+  assert.throws(() => createPlan(f.ctx, "publish", { graph: "example", selector }),
     /Include unpublished or out-of-date prerequisite a/);
   f.apply("publish", { graph: "example", publishNodes: ["a"] });
-  const plan = createPlan(f.ctx, "publish", { graph: "example", selector: "dependents:b" });
+  const plan = createPlan(f.ctx, "publish", { graph: "example", selector });
+  assert.equal(plan.selection.selector, selector);
   assert.deepEqual(plan.selection.nodes, preview.nodes);
   assert.deepEqual(plan.publishNodes, preview.nodes);
   assert.equal(plan.selection.evidence.graph, plan.previousDigest);
@@ -768,6 +770,13 @@ test("selector preview and publication pin exact IDs, evidence, and prerequisite
   assert.deepEqual(scope.sourceRefs.map((n) => n.node), ["b", "c", "d"]);
   assert.deepEqual(scope.validationNodes, ["a", "b", "c", "d"]);
   const changed = structuredClone(plan);
+  changed.selection.selector = "node:a";
+  assert.throws(() => applyPlan(f.ctx, changed, plan.approval, true), /mismatched approval/);
+  const { approval: changedApproval, ...changedPayload } = changed;
+  changed.approval = digest(changedPayload);
+  assert.throws(() => applyPlan(f.ctx, changed, changed.approval, true), /Invalid pinned selection/);
+  changed.selection.selector = selector;
+  changed.approval = plan.approval;
   changed.selection.nodes.push("a");
   assert.throws(() => applyPlan(f.ctx, changed, plan.approval, true), /mismatched approval/);
   const { approval, ...payload } = changed;
@@ -796,7 +805,7 @@ test("selector apply and continue reject graph, provider and integration drift w
     }
     f.apply("split", { spec: f.spec });
     const published = f.apply("publish", { graph: "example", publishNodes: ["a"] });
-    const plan = createPlan(f.ctx, "publish", { graph: "example", selector: "unpublished" });
+    const plan = createPlan(f.ctx, "publish", { graph: "example", selector: "(unpublished | node:a) ~ node:a" });
     assert.deepEqual(plan.selection.nodes, ["b"]);
     host.loseResponse();
     assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /response was lost/);
@@ -849,10 +858,11 @@ test("CLI selectors preview empty sets and reject unsupported or ambiguous actio
   const selected = cli(f.root, "select", "--graph", "example", "--select", "eligible");
   assert.equal(selected.status, 0, selected.stderr);
   assert.deepEqual(JSON.parse(selected.stdout).nodes, ["a", "b"]);
-  const planned = cli(f.root, "plan", "publish", "--graph", "example", "--select", "node:b");
+  const planned = cli(f.root, "plan", "publish", "--graph", "example", "--select", "node:b | node:b");
   assert.equal(planned.status, 0, planned.stderr);
   const plan = JSON.parse(planned.stdout);
   assert.deepEqual(plan.selection.nodes, ["b"]);
+  assert.equal(plan.selection.selector, "node:b | node:b");
   applyPlan(f.ctx, plan, plan.approval, true);
   assert.deepEqual(JSON.parse(cli(f.root, "select", "--graph", "example", "--select", "unpublished").stdout).nodes, ["a"]);
   for (const action of ["sync", "ready", "merge", "describe", "remove", "restore", "resolve"]) {
