@@ -80,6 +80,34 @@ report does not renew freshness or authorize recovery, continuation or retries.
 Use live readback to investigate unknown remote effects. Subsequent operations
 still require normal observations and exact approvals.
 
+### Retained conflict evidence
+
+Inspect a pending conflict without changing it:
+
+```text
+node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" conflicts --repo "<repo>" --graph feature --operation "<full-operation-digest>" --format text
+```
+
+The default report reads only retained state. It shows the operation and pending
+change, exact paths, index stages, object identifiers and modes. It works without
+a saved graph, a surviving operation worktree, hosting or available conflict
+objects.
+The report distinguishes missing, empty and malformed evidence. Text output
+uses JSON-quoted paths. Spaces, tabs, newlines and non-ASCII names remain intact.
+
+Add `--inspect-worktree` to compare retained inputs with the current owned index.
+This option also checks local object availability. The helper verifies worktree
+ownership first. It reports staged entries, absent paths, parent drift and
+missing evidence separately. It does not inspect working-file contents. Index
+stages do not prove that a resolution is valid. Matching blobs do not prove
+semantic applicability or permit reuse.
+
+Neither form requires a freshness preflight or makes network calls. The helper
+does not run hooks, refresh the index, stage files, create commits, repair journals
+or change Git references. Neither form authorizes resolution or continuation.
+Normal exact recovery approvals still apply. JSON is the default. See the
+[report fields and observation limits](../../skills/pr-graph/references/commands.md#retained-conflict-evidence).
+
 ### Reconstruction and retained worktrees
 
 If a commit hook creates a commit whose tree differs from the approved tree,
@@ -157,8 +185,8 @@ approval.
 Description-only actions do not create or claim a worktree. They leave partial
 checkouts from interrupted older operations untouched.
 
-When a full publish, sync or retarget is interrupted, review any human edits or
-managed-diagram metadata updates. After you understand those changes, use
+After an interruption during a full publish, sync or retarget, review any human
+edits or managed-diagram metadata updates. After you understand those changes, use
 `plan reconcile --accept-observed-metadata` to pin the complete observed pull
 request metadata for separate approval. This does not change source identities
 or the original approval. Concurrent edits invalidate the recovery plan.

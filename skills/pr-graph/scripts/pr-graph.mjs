@@ -16,6 +16,7 @@ import { inspectDependencies } from "./lib/dependencies.mjs";
 import { preflight } from "./lib/preflight.mjs";
 import { executionLimits, setExecutionContext, withExecution } from "./lib/execution.mjs";
 import { errorRecord, errorFromRecord } from "./lib/errors.mjs";
+import { conflicts, renderConflicts } from "./lib/conflicts.mjs";
 
 const HELP = `pr-graph (Node.js 22+, Git 2.31+)
 
@@ -25,6 +26,8 @@ Read-only:
   absorb --graph <id> --base <ref> --head <ref>  Inventory pinned follow-up hunks; no mutations
   status|view|check|doctor --graph <id>
   status --graph <id> --offline  Retained local diagnostics only; no hosting or freshness checks
+  conflicts --graph <id> --operation <digest> [--inspect-worktree] [--format json|text]
+                             Retained index inputs; opt in to owned live index/object observations
   dependencies --graph <id>   Redundant edges and unassessed sequencing candidates; no probes
   select --graph <id> --select <selector>
   history --graph <id> --node <id> [--format json|text]
@@ -105,7 +108,7 @@ Plans contain code/payloads; keep them outside the product working tree.
 function args(argv) {
   const flags = {};
   const positional = [];
-  const boolean = new Set(["yes", "allow-non-atomic", "retain-published-refs", "accept-observed-metadata", "quiet", "local-only", "landings-only", "defer-validation", "await-freshness-extension", "pause-before-checks", "detach-hosted", "offline"]);
+  const boolean = new Set(["yes", "allow-non-atomic", "retain-published-refs", "accept-observed-metadata", "quiet", "local-only", "landings-only", "defer-validation", "await-freshness-extension", "pause-before-checks", "detach-hosted", "offline", "inspect-worktree"]);
   const known = new Set(["repo", "graph", "spec", "out", "node", "strategy", "remote",
     "backup-ref", "backup-branch", "operation", "body-file", "plan", "approve", "base", "head", "landing",
     "fetch-observation", "commit-trailers-file", "reuse-worktree", "nodes", "source-repo",
@@ -141,6 +144,8 @@ function execute(flags, command, action) {
   requireValue(flags.offline === undefined || (command === "status" && action === undefined),
     "Use --offline only with status; other commands retain their normal observation and approval gates.");
   requireValue(flags.provider === undefined || command === "preflight", "Use --provider only with preflight.");
+  requireValue(flags["inspect-worktree"] === undefined || command === "conflicts",
+    "Use --inspect-worktree only with conflicts.");
   if (command === "preflight") {
     requireValue(action === undefined && Object.keys(flags).every((key) =>
       ["repo", "provider", "remote", "quiet", "execution-limits"].includes(key)),
@@ -174,11 +179,12 @@ function execute(flags, command, action) {
   const historical = ["history", "interdiff"].includes(command);
   const operationReport = command === "operation-diff";
   const divergenceReport = command === "divergence";
+  const conflictReport = command === "conflicts";
   requireValue(flags.archive === undefined || historical || divergenceReport ||
     (command === "plan" && ["export-history", "import-history"].includes(action)),
   "Use --archive only with history/interdiff/divergence or plan export-history/import-history.");
-  requireValue(flags.format === undefined || ((historical || operationReport || divergenceReport) && ["json", "text"].includes(flags.format)),
-    "Use --format json|text only with history, interdiff, operation-diff, or divergence.");
+  requireValue(flags.format === undefined || ((historical || operationReport || divergenceReport || conflictReport) && ["json", "text"].includes(flags.format)),
+    "Use --format json|text only with history, interdiff, operation-diff, divergence, or conflicts.");
   requireValue(flags.from === undefined || command === "interdiff" || divergenceReport,
     "Use --from only with interdiff or divergence.");
   requireValue(flags.to === undefined || command === "interdiff", "Use --to only with interdiff.");
@@ -197,7 +203,13 @@ function execute(flags, command, action) {
   const ctx = step("Locating repository", () => git.context(flags.repo ?? process.cwd()));
   setExecutionContext(ctx);
   let result;
-  if (divergenceReport) {
+  if (conflictReport) {
+    requireValue(flags.graph && flags.operation && action === undefined && Object.keys(flags).every((key) =>
+      ["repo", "graph", "operation", "inspect-worktree", "format", "quiet", "execution-limits"].includes(key)),
+    "Conflicts requires --graph and --operation; accepts only --repo, --inspect-worktree, --format, --execution-limits and --quiet.");
+    result = conflicts(ctx, flags.graph, flags.operation, { inspectWorktree: Boolean(flags["inspect-worktree"]) });
+    if (flags.format === "text") return process.stdout.write(`${renderConflicts(result)}\n`);
+  } else if (divergenceReport) {
     requireValue(flags.graph && flags.node && action === undefined && Object.keys(flags).every((key) =>
       ["repo", "graph", "node", "from", "archive", "format", "quiet", "execution-limits"].includes(key)),
     "Divergence requires --graph and --node; accepts only --repo, --from, --archive, --format, --execution-limits and --quiet.");

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { journals, lock, readJson } from "../lib/state.mjs";
-import { withExecution } from "../lib/execution.mjs";
+import { executionLease, withExecution } from "../lib/execution.mjs";
 import { run } from "../lib/git.mjs";
 
 function journalFixture(t) {
@@ -47,6 +47,65 @@ test("bounded lock owner updates close the creation descriptor without releasing
   assert.deepEqual(updates, [true, false]);
   assert.equal(fs.existsSync(file), false);
 });
+
+for (const scenario of [
+  { name: "retries transient Windows permission failures", platform: "win32", code: "EPERM", transient: true },
+  { name: "bounds persistent Windows permission failures", platform: "win32", code: "EPERM" },
+  { name: "preserves changed ownership instead of retrying", platform: "win32", code: "EPERM", changedOwner: true },
+  { name: "does not retry other Windows errors", platform: "win32", code: "EIO" },
+  { name: "does not retry permission failures on other platforms", platform: "linux", code: "EPERM" },
+]) {
+  test(`lock replacement ${scenario.name}`, (t) => {
+    const { ctx } = journalFixture(t);
+    const file = path.join(ctx.dir, "mutation.lock"), rename = fs.renameSync;
+    const record = { directory: path.join(ctx.dir, "executions", "owned"), parallelValidation: true };
+    const failure = Object.assign(new Error("injected replacement failure"), { code: scenario.code });
+    const attempts = [];
+    let elapsed = 0, original;
+    t.mock.method(os, "platform", () => scenario.platform);
+    t.mock.method(performance, "now", () => elapsed);
+    t.mock.method(Atomics, "wait", (_array, _index, _value, timeout) => {
+      assert.deepEqual(readJson(file), original, "The live lock must remain unchanged while waiting.");
+      assert.throws(() => lock(ctx, () => assert.fail("Ownership must remain exclusive.")), /Repository locked/);
+      elapsed += timeout;
+      assert.ok(elapsed <= 1000, "Replacement retries must remain bounded.");
+      if (scenario.changedOwner) fs.writeFileSync(file, JSON.stringify({ ...original, token: "different-owner" }));
+      return "timed-out";
+    });
+    t.mock.method(fs, "renameSync", (source, target) => {
+      if (target === file) {
+        original ??= readJson(file);
+        attempts.push(source);
+        assert.equal(readJson(source).token, original.token);
+        if (!scenario.transient || attempts.length <= 2) throw failure;
+      }
+      return rename(source, target);
+    });
+    const run = () => withExecution({ readMs: 5000 }, { ctx }, () => lock(ctx, () => {
+      executionLease(record);
+      assert.equal(readJson(file).execution.directory, record.directory);
+      executionLease({ ...record, termination: { confirmed: true } }, true);
+    }));
+    if (scenario.transient) {
+      run();
+      assert.equal(new Set(attempts.slice(0, 3)).size, 1, "Retry the same prepared temporary file.");
+      assert.equal(attempts.length, 4, "Three start attempts and one finish replacement.");
+      assert.equal(fs.existsSync(file), false);
+    } else {
+      assert.throws(run, scenario.changedOwner ? /ownership changed/ : (error) => error === failure);
+      assert.equal(readJson(file).token, scenario.changedOwner ? "different-owner" : original.token);
+      assert.deepEqual(readJson(attempts[0]).execution, record, "Retain the prepared ownership update.");
+      assert.equal(new Set(attempts).size, 1);
+      if (scenario.platform === "win32" && scenario.code === "EPERM" && !scenario.changedOwner) {
+        assert.ok(attempts.length > 1);
+        assert.equal(elapsed, 1000);
+      } else {
+        assert.equal(attempts.length, 1);
+        assert.equal(elapsed, scenario.changedOwner ? 10 : 0);
+      }
+    }
+  });
+}
 
 test("journal projections run before reading the next journal", (t) => {
   const { ctx, operations } = journalFixture(t);

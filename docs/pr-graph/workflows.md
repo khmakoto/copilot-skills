@@ -195,8 +195,8 @@ and transitive prerequisites. The report shows dependency eligibility
 based on recorded landing receipts.
 
 The report considers each edge removal on its own. Review multiple proposed
-edits together. The report excludes edges with retired or landed endpoints
-from advice but retains those nodes as context.
+edits together. The report does not recommend changes to edges with retired or
+landed endpoints. It retains those nodes as context.
 
 Analysis reuses indexes and unchanged closure facts within one saved-graph
 snapshot. The helper analyzes later edits without reusing those facts. This
@@ -274,7 +274,7 @@ authorization. See the
 The helper command `plan publish --nodes <id,id>` publishes only selected nodes
 and their required helper bases. It leaves unselected and landed pull requests
 unchanged. The selection must include unpublished or out-of-date prerequisites.
-Selective publication keeps the existing integration snapshot. The helper
+Selective publication preserves the existing integration snapshot. The helper
 refuses to reconstruct branches if reconstruction changes unselected nodes.
 Sync separately when needed.
 
@@ -411,7 +411,7 @@ Selective publication refreshes only selected pull requests. Refreshes outside
 that scope need separate approval. They do not block local-only sync.
 
 The helper preserves the live draft or non-draft state of eligible pull requests
-during sync, retargeting and graph reshaping. This includes manual status changes.
+during sync, retargeting and graph reshaping. It preserves manual status changes.
 Blocked or superseded pull requests must be drafts. Non-draft status does not
 waive validation, freshness, or merge checks. Status changes after planning
 require a new approval.

@@ -2,7 +2,7 @@
 name: pr-graph
 description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, propose approved content transformations, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, propose transformations across graph nodes, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -47,6 +47,12 @@ retained evidence, not current remote identity, freshness, validation, readiness
 or provider-policy success. Do not retry writes or authorize recovery from this
 report. Normal online observations and exact approvals still apply to later
 operations. See [offline inspection](references/commands.md#offline-recovery-diagnostics).
+
+For a retained conflict, use `conflicts --graph <id> --operation <full-digest>`
+to report exact recorded paths, index stages, object IDs and modes. Add
+`--inspect-worktree` only when live owned-index and local-object observations
+are needed. Neither form requires freshness preflight or authorizes resolution,
+reuse or continuation. See [conflict evidence](references/commands.md#retained-conflict-evidence).
 
 ## Responsibilities and boundaries
 
@@ -271,6 +277,13 @@ renews freshness or substitutes for this gate on subsequent graph operations.
 not fetch or move refs before this report. It neither verifies current facts nor
 authorizes recovery; online `status`, `view`, `check`, `doctor`, planning, apply
 and continue keep their normal gates.
+
+`conflicts --graph <id> --operation <full-digest>` is a narrow read-only
+exception. Do not fetch or update branches before it. The default reads only
+retained conflict inputs; `--inspect-worktree` separately opts into ownership
+checks, current index entries and local object availability without network,
+hooks or index refresh. Missing or changed evidence stays explicit. Neither
+form grants freshness, validation, recovery or resolution-reuse authority.
 
 `divergence --graph <id> --node <id>` is a narrow read-only drift-diagnostic
 exception: do not fetch or update branches to satisfy preflight before running
@@ -997,7 +1010,10 @@ the exact blocker and use a separately authorized repository setup workflow.
 After setup, recheck the operation's pinned inputs before recovery; successful
 installation does not establish that the original plan is still current.
 
-- On a conflict, inspect the named isolated worktree. Reuse an already-approved
+- On a conflict, start with `conflicts --graph <id> --operation <full-digest>`;
+  use `--inspect-worktree` to compare the owned current index with retained
+  inputs. Index equality does not prove a valid resolution or semantic reuse.
+  Inspect the named isolated worktree. Reuse an already-approved
   matching resolution only with the documented evidence checks in auto mode;
   otherwise propose and obtain approval of a new semantic fix. Stage only that
   fix there and approve the exact current `resolve` plan before resuming.

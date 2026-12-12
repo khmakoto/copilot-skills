@@ -49,7 +49,7 @@ completed checks.
 The skill clarifies a selected feature or improvement. It inspects the relevant
 implementation and supplied materials, then asks one structured question at a
 time about goals, tradeoffs, and constraints. It covers visual interfaces,
-terminal output, APIs, and agent workflows.
+terminal output, application programming interfaces and agent workflows.
 
 The design records decisions, proposed defaults, and assumptions separately.
 It defines scope, non-goals, observable acceptance criteria, and validation plans.
@@ -180,15 +180,24 @@ candidate objects and recovering the node each require separate authorization.
 See
 [divergent versions](pr-graph/history.md#divergent-logical-node-versions).
 
+The read-only `conflicts` command decodes a retained operation's conflict inputs
+into exact paths, index stages, object identifiers and modes. Its default reads
+only retained state. Add `--inspect-worktree` to inspect the owned worktree's
+current index and check local object availability. The report keeps these observations
+separate from recorded inputs. Neither form requires a freshness preflight.
+Neither fetches objects, refreshes the index or authorizes resolution, reuse or
+continuation. See
+[retained conflict evidence](pr-graph/recovery.md#retained-conflict-evidence).
+
 The helper stores immutable payloads by digest. Local journals and snapshots
 share these payloads. The helper reads legacy inline state. Older helpers cannot
 read state written in the new format. Keep `payloads/` with local state backups.
 Portable history archives remain self-contained. They do not authorize execution.
 See [storage compatibility](../skills/pr-graph/references/state-storage.md).
 
-Helper exceptions keep their human-readable messages. Quiet and progress modes
-add the same stable codes and bounded context with identifiers and evidence
-paths. `PR_GRAPH_UNKNOWN` marks unclassified failures. Error fields do not
+Helper exceptions retain their human-readable messages. Quiet and progress modes
+return the same stable codes and bounded context with identifiers and evidence
+paths. `PR_GRAPH_UNKNOWN` identifies unclassified failures. Error fields do not
 authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
@@ -212,7 +221,7 @@ to use concurrently. The usual limit is two checks, subject to resource budgets.
 No separate parallel request is required. The skill uses serial execution when
 safety or resources are insufficient, only one node has checks, or the user
 requests it. The helper remains serial without an approved policy.
-Exact `--validation-concurrency <json>` plans set a limit of one to four
+Exact `--validation-concurrency <json>` plans limit execution to one to four
 concurrent checks. They record reviewed safety assumptions. Concurrent checks
 do not share writable workers or caches. The helper preserves command order
 within each node. It records every in-flight intent. If an execution outcome is
@@ -255,10 +264,10 @@ dirty or flaky outcomes remain inconclusive. The helper does not identify a
 unique cause, add tests during execution, install prerequisites or grant graph
 validation or readiness. See [regression localization](pr-graph/validation.md#localize-regressions-across-combinations).
 
-Use validation plans to pause before checks for separately approved prerequisite
-setup. Extending freshness for interrupted operations requires separate,
-digest-bound approvals. Bounded extensions add at most 24 hours in total to the
-original expiry. An explicit no-expiration request permits the separately
+Use validation plans to pause before checks for prerequisite setup. That setup
+requires separate approval. Freshness extensions for interrupted operations
+require separate, digest-bound approvals. Bounded extensions add at most 24 hours
+in total to the original expiry. An explicit no-expiration request permits the separately
 approved `--extend-by never` exception for that operation. The helper still checks
 live identities and ancestry. Ordinary auto mode requires human approval for
 extensions. Extensions never renew graph-wide freshness or permit merge grace.
@@ -344,7 +353,7 @@ with this task and invocation and does not apply to other skills. Ordinary
 [examples](pr-graph/authorization.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations require
@@ -383,7 +392,7 @@ rules, and [example requests](pr-graph.md#example-requests) for invocations.
 ## `session-distill`
 
 The skill uses evidence from the current session or selected past sessions to
-propose changes to a skill, repository instructions, or an explicitly stated user
+propose changes to a skill, repository instructions, or a stated user
 preference.
 
 The skill presents one proposal at a time. It does not save changes automatically.

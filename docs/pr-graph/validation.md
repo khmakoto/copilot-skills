@@ -44,7 +44,7 @@ Prepare `plan validate --graph feature --select dependents:model`, then approve
 its exact digest and apply it. The plan records the selected node identifiers
 and existing realized heads. It records each executable and its exact argument
 array. Other selectors include `node:<id>`, `eligible` and `unpublished`.
-All selectors exclude landed and retired nodes. Validation executes repository
+All selectors exclude landed and retired nodes. Validation runs repository
 code. It is not read-only inspection. Auto mode lets the agent approve a plan
 within the task's scope.
 A validation-only request does not authorize setup, fixes, sync or publication
@@ -73,7 +73,7 @@ An approved `--validation-environment <json>` policy lets the helper manage one
 to four owned validation workers. The policy identifies ignored cache directories
 and pins environment, toolchain and configuration inputs. It sets a cache-byte
 budget for each worker. The helper reuses worktrees and build artifacts for
-compatible nearby revisions. It reruns checks and does not replay setup.
+compatible revisions. It reruns checks and does not replay setup.
 
 Reuse across runs requires an exact ownership transfer from the worker's latest
 owner. The helper does not reuse a worker with failures or contaminated output.
@@ -112,12 +112,12 @@ identities or inputs stop the operation. Validation accepts current snapshots
 and the existing verified-forward freshness grace for `main` and `master`. It never
 renews that grace or refreshes integration snapshots.
 
-Results distinguish newly executed checks, retained receipts from the same
+Results distinguish newly run checks, retained receipts from the same
 operation, explicit no-check reasons, unavailable or stale inputs, and skipped
-checks. All selected nodes must pass or have explicit no-check reasons for the
-helper to exit with code zero. Otherwise, the helper returns the full JSON report
-and an error summary, then exits with a nonzero code. `--quiet` suppresses progress,
-not the summary or report.
+checks. The helper exits with code 0 only when every selected node passes its
+checks or has an explicit reason for running no checks. Otherwise, it returns
+the full JSON report and an error summary, then exits with a nonzero code.
+`--quiet` suppresses progress, not the summary or report.
 
 The helper rechecks identities, configuration and freshness before updating
 local validation receipts. It records new receipts for passing nodes and nodes
