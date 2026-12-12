@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { digest, prerequisites, requireValue, validateGraph } from "./graph.mjs";
+import { digest, prerequisites, requireValue, topological, validateGraph } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { importedHistory } from "./history-archive.mjs";
@@ -286,6 +286,84 @@ function compareRealizedVersions(old, next, commonBase, withWriter) {
     return { status: "unavailable", scope: "realized-own-change", patch: null,
       reason: "Local object comparison could not be completed.", details: error.message };
   }
+}
+
+export function historicalView(ctx, graphId, operation, side) {
+  requireValue(typeof operation === "string" && /^[0-9a-f]{64}$/.test(operation),
+    "Historical view requires an exact --operation <digest>.");
+  requireValue(["before", "after"].includes(side), "Historical view requires --side before|after.");
+  const evidence = retainedHistory(ctx, graphId);
+  const journal = evidence.byOperation.get(operation);
+  const records = evidence.records.filter((r) => r.operation === operation);
+  requireValue(records.length || journal, `Unknown retained operation for graph ${graphId}: ${operation}`);
+  requireValue(!journal || (journal.id === operation && journal.plan.approval === operation),
+    "Operation journal identity mismatch; preserve it and inspect explicitly.");
+  const gaps = new Set();
+  if (!journal) gaps.add("No operation journal remains; execution status is unavailable.");
+  if (records.some((r) => r.source === "legacy-journal") || (journal && journal.historyVersion !== 1)) {
+    gaps.add("Legacy journals may lack complete before/after snapshots and verified effect receipts.");
+  }
+  const sources = records.map((r) => ({
+    id: r.id, source: r.source, action: r.action, recordedAt: r.recordedAt, graph: r[side],
+  }));
+  if (journal) sources.push({
+    id: journal.id, source: "journal", action: journal.plan.action, recordedAt: null,
+    graph: side === "before" ? journal.plan.previous : journal.candidate,
+  });
+  const snapshots = new Map();
+  for (const { graph } of sources) {
+    if (!graph) continue;
+    requireValue(validateGraph(graph).id === graphId, "Operation graph identity mismatch.");
+    snapshots.set(evidence.snapshotDigest(graph), graph);
+  }
+  const absentBefore = side === "before" && (records.some((r) => r.source === "receipt" && r.before === null) ||
+    journal?.plan.previousDigest === null);
+  requireValue(snapshots.size <= 1 && !(absentBefore && (snapshots.size ||
+    (journal?.plan.previousDigest !== undefined && journal.plan.previousDigest !== null))),
+    `Ambiguous ${side} snapshot for retained operation; conflicting evidence must be inspected explicitly.`);
+  const [id, graph] = snapshots.entries().next().value ?? [null, null];
+  requireValue(side !== "before" || !graph || journal?.plan.previousDigest === undefined ||
+    journal.plan.previousDigest === id, "Operation before snapshot does not match the journal's recorded digest.");
+  const persisted = Boolean(graph && evidence.persisted.has(id));
+  if (!graph) gaps.add(absentBefore ? "No graph existed before this operation." :
+    `The ${side} graph snapshot is unavailable; no current or intended graph is substituted.`);
+  if (sources.some((s) => !s.graph) && !absentBefore) gaps.add(`Some retained ${side} snapshot evidence is missing.`);
+  if (!evidence.current) gaps.add("No current persisted graph exists; retained snapshots may be candidates only.");
+  if (sources.some((s) => ["restore", "import-graph"].includes(s.action))) {
+    gaps.add("This operation is a history boundary; upstream clone history is not imported.");
+  }
+  return {
+    graphId, operation, side, status: graph ? persisted ? "persisted" : "candidate" : "unavailable",
+    operationStatus: journal?.status ?? "unknown",
+    snapshot: graph ? { id, revision: graph.revision, lastOperation: graph.lastOperation ?? null, persisted } : null,
+    graph,
+    sources: sources.map(({ graph: value, ...source }) => ({
+      ...source, snapshot: value ? evidence.snapshotDigest(value) : null,
+    })),
+    gaps: [...gaps],
+    warning: "Historical recorded metadata only; no live branch/PR identity, freshness, validation, readiness, or merge safety is established.",
+  };
+}
+
+export function renderHistoricalView(value) {
+  const graph = value.graph;
+  return [
+    `Historical graph: ${value.graphId}; operation: ${value.operation}; side: ${value.side}`,
+    `Snapshot: ${value.snapshot?.id ?? "unavailable"} (${value.status === "candidate" ? "candidate, not proven persisted" : value.status})`,
+    `Recorded operation status: ${value.operationStatus} (independent of snapshot persistence)`,
+    value.warning,
+    ...(graph ? [
+      `${graph.id} -> ${graph.target} (recorded revision ${graph.revision}; target SHA: ${graph.targetSha ?? "unknown"})`,
+      ...topological(graph).map((n) => [
+        `${n.id} <- ${n.dependencies.join(" + ") || graph.target}: ${n.title}`,
+        `  Recorded branch: ${n.branch}; base: ${n.base ?? "unknown"}; head: ${n.head ?? "unknown"}`,
+        `  Recorded PR: ${n.pr ? `${n.pr.draft ? "draft" : "non-draft"} ${n.pr.url}` : "none"}; retired: ${Boolean(n.retired)}; landing: ${n.landing?.commit ?? "none"}`,
+        ...(n.supersedes?.length ? [`  Supersedes: ${n.supersedes.join(", ")}`] : []),
+        ...(n.replacedBy?.length ? [`  Replaced by: ${n.replacedBy.join(", ")}`] : []),
+      ].join("\n")),
+    ] : []),
+    ...value.gaps.map((gap) => `Gap: ${gap}`),
+  ].join("\n");
 }
 
 export function operationDiff(ctx, graphId, operation) {

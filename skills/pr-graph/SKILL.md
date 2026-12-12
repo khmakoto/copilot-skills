@@ -481,6 +481,24 @@ Use `provider.kind: "local"` to opt out of hosting even when a remote exists.
 
 ### Explain node evolution and review changes
 
+To inspect a whole graph at a retained operation, select its full operation
+digest and an explicit before/after side:
+
+```text
+node "<skill-directory>/scripts/pr-graph.mjs" view --repo "<repo>" --graph "<id>" --operation "<operation-digest>" --side before
+node "<skill-directory>/scripts/pr-graph.mjs" view --repo "<repo>" --graph "<id>" --operation "<operation-digest>" --side after --format json
+```
+
+This historical view may run before freshness preflight; do not fetch or refresh
+state for it. It reads only retained metadata, requires no hosting authentication
+or Git objects, and makes no mutations. Report persisted snapshots, unproven
+candidates and unavailable evidence separately from operation status. Conflicting
+snapshots require explicit inspection, not a guessed newest/current graph.
+Never present recorded branch/PR identity, checks, readiness or landings as
+current evidence or merge permission. Ordinary `view` still inspects live state.
+See [historical whole-graph view](references/commands.md#historical-whole-graph-view)
+for exact selection, output and evidence gaps.
+
 For questions about why a node changed, inspect its retained history:
 
 ```text

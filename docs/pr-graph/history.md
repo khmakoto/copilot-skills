@@ -50,6 +50,29 @@ inconclusive. Equal trees after applying both diffs to a common base do not prov
 semantic equivalence or merge safety. See the
 [historical inspection contract](../../skills/pr-graph/references/commands.md#node-history-and-interdiff).
 
+## Historical whole-graph view
+
+Use `view --graph <id> --operation <operation-digest> --side before|after`
+to inspect the complete graph at one exact retained operation. Select the full
+operation digest and one side explicitly. Output defaults to text; use
+`--format json` for the complete recorded graph, snapshot identity and evidence
+report. Ordinary `view --graph <id>` continues to inspect live state.
+
+The historical view includes dependency topology, titles, recorded branches and
+PR metadata, retired nodes, landings and split/fold lineage. It distinguishes
+persisted snapshots from candidates not proven persisted and unavailable
+snapshots. Recorded operation status is separate: a receipt alone does not prove
+persistence, and persistence does not prove operation completion. Missing and
+legacy evidence remains explicit. Conflicting snapshots and unknown operation
+IDs are errors; the helper does not select the newest or substitute today's graph.
+
+Inspection may run before freshness preflight, with no hosting authentication
+or local Git objects required. It does not query the network, fetch, run checks,
+write state, change refs/indexes/worktrees, restore or repair anything. Historical
+PRs, branches, checks and policies are not current identity, validation, readiness
+or merge authority. See the
+[historical view contract](../../skills/pr-graph/references/commands.md#historical-whole-graph-view).
+
 ## Divergent logical-node versions
 
 Use `divergence --graph <id> --node <id>` to list competing versions before

@@ -72,6 +72,15 @@ inspection reports those boundaries. Older evidence remains inspectable with
 explicit gaps; read-only inspection never backfills receipts or repairs journals.
 See [history and interdiff](commands.md#node-history-and-interdiff).
 
+Historical `view --graph <id> --operation <digest> --side before|after` renders
+one exact retained whole-graph snapshot without live observations or mutations.
+It separates persisted snapshots, candidates not proven persisted, and
+unavailable evidence, and refuses conflicting snapshots instead of guessing.
+It may run before freshness preflight without fetching or hosting authentication.
+Recorded branches, PRs, checks and landings do not establish current identity,
+validation, readiness or merge safety. See
+[historical whole-graph view](commands.md#historical-whole-graph-view).
+
 Graph files are version-checked and atomically replaced. Corruption is an error,
 not an empty graph. Journals record intent before changes and individual write
 results afterward. The repository-wide mutation lock covers operations through

@@ -71,8 +71,9 @@ node "<helper>" plan review-freeze --repo "<repo>" --graph feature --spec "<free
 Commands emit JSON except `help` and `view`. Failures emit a JSON error to stderr
 and exit nonzero. Errors include the retained operation ID when applicable.
 `doctor` is read-only; it does not repair state implicitly.
-`history`, `interdiff`, `operation-diff`, `divergence`, and `conflicts` also accept `--format text`;
-their default is JSON.
+`history`, `interdiff`, `operation-diff`, `divergence`, and `conflicts` also accept
+`--format text`; their default is JSON. Historical
+`view --operation ... --side before|after` defaults to text and accepts `--format json`.
 
 ### Structured refusal errors
 
@@ -119,7 +120,12 @@ stderr, not to change refusal behavior.
 Existing commands remain unlimited unless explicitly configured. For read-only
 inspection or planning, pass `--execution-limits <json>` with a nonempty object
 containing any of `readMs`, `writeMs`, `validationMs`: positive integer milliseconds
-at most 2147473647. Omitted categories remain unlimited. Example:
+at most 2147473647. Omitted categories remain unlimited.
+
+Historical `view --operation ... --side before|after` is an exception: it rejects
+execution limits so even subprocess evidence is not durably written.
+
+Example limits:
 
 ```json
 { "readMs": 60000, "writeMs": 120000, "validationMs": 900000 }
@@ -507,6 +513,54 @@ one imported timeline explicitly; local baselines remain unchanged.
 Imported `current` is unavailable: use a retained ID with `--to`.
 Read the [archive contract](history-archives.md) before transfer, including
 sensitive-source preview, incomplete evidence, origin trust, and deletion limits.
+
+### Historical whole-graph view
+
+```text
+node "<helper>" view --repo "<repo>" --graph feature --operation "<operation-digest>" --side before
+node "<helper>" view --repo "<repo>" --graph feature --operation "<operation-digest>" --side after --format json
+```
+
+Select a full 64-character operation digest and exactly one `--side before|after`.
+This is an operation identity, not a Git SHA, node version, mutable branch name,
+or latest-operation selector. Without these flags, `view` retains its existing
+live inspection behavior. Historical view defaults to text; `--format json`
+returns the complete recorded graph and evidence report. It accepts only
+`--repo`, `--graph`, `--operation`, `--side`, `--format`, and `--quiet`.
+Node/version selectors, imported archives, `--offline`, mutation flags and
+`--execution-limits` cannot be combined with it. Execution deadlines would retain
+subprocess evidence, contradicting this interface's no-durable-writes contract.
+
+The helper reuses validated local retained snapshots and persistence evidence,
+not the intended plan graph or a guessed current-state replacement. Identical
+snapshots from several sources are one selection; conflicting receipt/journal
+snapshots are an ambiguity error, not a reason to pick the newest. Unknown
+operation IDs, graph mismatches, corrupt references and inconsistent predecessor
+digests are errors. Missing or legacy snapshots produce an explicit unavailable
+report; an operation with no preceding graph is not rendered as an empty graph.
+
+The report contains `graphId`, `operation`, `side`, `operationStatus`, `sources`,
+`gaps`, and a historical-only `warning`. `status` is `persisted`, `candidate`, or
+`unavailable`; `snapshot` contains its digest, revision, recorded last operation
+and separate `persisted` flag, or is null. `graph` contains the complete recorded
+snapshot, or is null. Persistence follows the same retained-history evidence
+as node history: a receipt alone does not prove persistence, and a persisted
+snapshot does not prove its operation completed. Sources retain receipt/journal
+identities, actions, recorded times and selected snapshot digests. Legacy evidence,
+missing journals/snapshots and import/restore boundaries remain explicit gaps.
+
+Text output renders all retained nodes in dependency order, including retired
+nodes, with recorded titles, branches, base/head identifiers, PR metadata,
+landings and split/fold lineage. These are historical observations, never
+live branch/PR identity, freshness, validation, readiness, eligibility or merge
+permission. Recorded checks and policies in JSON likewise grant no current
+authority.
+
+This inspection may run before the skill's usual freshness preflight. Do not
+fetch or refresh state to make it possible. It needs no hosting authentication
+or Git object availability and performs no network queries, object hydration,
+scratch reconstruction, durable writes, ref/index/worktree mutations, restore,
+or repair. It does not renew evidence or add any approval authority.
 
 ### Operation-wide diffs
 
