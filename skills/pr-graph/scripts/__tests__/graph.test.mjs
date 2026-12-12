@@ -32,6 +32,8 @@ test("selectors include roots and deduplicate descendants in stable dependency o
     { edges: { a: [], b: ["a"], c: ["a"], d: ["b", "c"] }, expected: ["a", "b", "c", "d"] },
     { edges: { a: [], b: [], c: ["a", "b"], d: ["b"], e: [], f: ["c", "d", "e"] },
       expected: ["a", "c", "f"] },
+    { edges: { a: [], b: ["a"], c: ["a"], d: ["a"], e: ["a"], f: ["a"] },
+      expected: ["a", "b", "c", "d", "e", "f"] },
   ]) {
     const g = graph();
     g.nodes = Object.entries(edges).map(([id, dependencies]) =>
@@ -42,6 +44,8 @@ test("selectors include roots and deduplicate descendants in stable dependency o
     for (const node of g.nodes) node.dependencies.reverse();
     assert.deepEqual(selectNodes(g, "dependents:a"), selected);
     assert.deepEqual(selectNodes(g, "node:a").nodes, ["a"]);
+    assert.deepEqual(selectNodes(g, "dependents:a ~ node:a").nodes, expected.slice(1));
+    assert.deepEqual(selectNodes(g, "dependents:a & (node:a | node:c)").nodes, ["a", "c"]);
   }
 });
 
@@ -68,9 +72,64 @@ test("selectors explain inactive, ineligible, published and outside-scope exclus
   for (const selector of ["node:missing", "dependents:missing"]) {
     assert.throws(() => selectNodes(g, selector), /Unknown node/);
   }
-  for (const selector of ["", "all", "node:a|node:b", "node:a;exit", "dependents:", null]) {
+  for (const selector of ["", "all", "node:a;exit", "dependents:", null]) {
     assert.throws(() => selectNodes(g, selector), /selector/);
   }
+});
+
+test("selection expressions compose closures with precedence, parentheses and stable exclusions", () => {
+  const g = graph();
+  for (const [selector, expected] of [
+    ["node:a | node:b & node:c", ["a"]],
+    ["(node:a | node:b) & node:b", ["b"]],
+    ["node:a | node:b ~ node:b", ["a"]],
+    ["(node:a | node:b) ~ node:a & node:b", ["b"]],
+    ["node:a ~ node:a | node:b", ["b"]],
+    ["node:a ~ node:b ~ node:a", []],
+    ["prerequisites:f", ["a", "b", "c", "d", "e"]],
+    ["prerequisites:a", []],
+    ["prerequisites:f & dependents:a", ["a", "c"]],
+    ["dependents:a | dependents:b", ["a", "b", "c", "d", "f"]],
+    [" dependents:a & unpublished ~ node:c ", ["a", "f"]],
+  ]) {
+    const selected = selectNodes(g, selector);
+    assert.equal(selected.selector, selector);
+    assert.deepEqual(selected.nodes, expected, selector);
+    g.nodes.reverse();
+    assert.deepEqual(selectNodes(g, selector), selected);
+  }
+  g.nodes.find((n) => n.id === "a").landing = { commit: "landed" };
+  g.nodes.find((n) => n.id === "c").retired = true;
+  g.nodes.find((n) => n.id === "d").pr = { id: 1 };
+  const selected = selectNodes(g, "(prerequisites:f | dependents:a) & unpublished");
+  assert.deepEqual(selected.nodes, ["b", "e", "f"]);
+  assert.deepEqual(selected.excluded, [
+    { id: "a", reason: "landed" }, { id: "c", reason: "retired" },
+    { id: "d", reason: "outside selection" },
+  ]);
+  assert.deepEqual(selectNodes(g, "dependents:a ~ prerequisites:f").nodes, ["f"]);
+  g.nodes.find((n) => n.id === "e").id = "e-one";
+  g.nodes.find((n) => n.id === "f").dependencies = ["c", "d", "e-one"];
+  assert.deepEqual(selectNodes(g, "prerequisites:f & node:e-one ~ node:b").nodes, ["e-one"]);
+});
+
+test("selection parser rejects malformed, executable and over-budget expressions", () => {
+  const g = graph();
+  for (const selector of [" ", "| node:a", "node:a |", "node:a && node:b", "()",
+    "(node:a", "node:a)", "node:a node:b", "eligible()", "node:a - node:b",
+    "node:a;exit", "$(echo eligible)", "node:a || node:b", "prerequisites:",
+    "node:A", "eligiblex", "unpublished:foo"]) {
+    assert.throws(() => selectNodes(g, selector), /selector/, selector);
+  }
+  for (const selector of ["node:missing & (node:a ~ node:a)", "node:a | prerequisites:missing"]) {
+    assert.throws(() => selectNodes(g, selector), /Unknown node: missing/);
+  }
+  assert.deepEqual(selectNodes(g, "(".repeat(32) + "node:a" + ")".repeat(32)).nodes, ["a"]);
+  assert.throws(() => selectNodes(g, "(".repeat(33) + "node:a" + ")".repeat(33)), /depth/);
+  assert.deepEqual(selectNodes(g, Array(128).fill("node:a").join("|")).nodes, ["a"]);
+  assert.throws(() => selectNodes(g, Array(129).fill("node:a").join("|")), /token count/);
+  assert.throws(() => selectNodes(g, " ".repeat(4096) + "node:a"), /maximum length/);
+  assert.deepEqual(selectNodes(g, "node:a".padEnd(4096)).nodes, ["a"]);
 });
 
 test("rejects cycles, missing nodes, duplicate IDs and malformed footers", () => {

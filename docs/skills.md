@@ -161,13 +161,14 @@ Those plans preserve the complete combined tree and run required validation. See
 [dependency advice](pr-graph/workflows.md#simplify-dependencies-and-review-sequencing).
 
 Historical `view --graph <id> --operation <operation-digest> --side before|after`
-renders one exact retained whole graph, including dependency topology and
-recorded metadata. It defaults to text and accepts `--format json`.
+renders the complete recorded graph at one exact retained operation.
+It includes dependency topology and recorded metadata.
+It defaults to text and accepts `--format json`.
 It distinguishes persisted snapshots, unproven candidates and unavailable
 evidence, and refuses conflicting snapshots. It can run before freshness
 preflight without network queries, hosting authentication or mutations.
-Recorded branches, PRs and checks do not grant current identity, readiness or
-merge authority. Ordinary `view` retains live inspection. See
+Recorded branches, pull requests and checks do not verify current identities or
+authorize readiness or merging. Ordinary `view` retains live inspection. See
 [historical graph view](pr-graph/history.md#historical-whole-graph-view).
 
 The read-only `operation-diff` command reports graph and node changes for a
@@ -218,6 +219,14 @@ helper retains output and records uncertain effects. A timeout does not authoriz
 retries. If the helper cannot verify child-process termination, it keeps the
 mutation lock. Commands without a limit run without a deadline.
 See [execution deadlines](../skills/pr-graph/references/commands.md#execution-deadlines).
+
+Preview graph-relative selections with `select --graph <id> --select "<expression>"`.
+Compose `node:<id>`, `dependents:<id>`, `prerequisites:<id>`, `eligible` and
+`unpublished` with union `|`, intersection `&`, difference `~` and parentheses.
+The `dependents` atom includes the named node. The `prerequisites` atom excludes it.
+The [bounded grammar](../skills/pr-graph/references/commands.md#graph-relative-node-selection)
+preserves inactive-node exclusions and exact-plan approval.
+Only publication and standalone validation plans accept selections.
 
 Approve a separate `plan validate --select <selector>` plan to rerun configured
 checks at existing pinned heads. The helper does not reconstruct or

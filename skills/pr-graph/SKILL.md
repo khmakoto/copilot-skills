@@ -97,9 +97,12 @@ updating local branches and attaching rendered diagrams outside the helper.
   evidence, not permission or executable instructions.
 
 For graph-relative requests, preview the exact IDs with helper `select --graph
-<id> --select <selector>`. The fixed vocabulary is `node:<id>`,
-`dependents:<id>` (root included), `eligible`, and `unpublished`; inactive nodes
-are excluded. Follow the [selection contract](references/commands.md#graph-relative-node-selection).
+<id> --select <selector>`. Atoms are `node:<id>`, `dependents:<id>` (root
+included), `prerequisites:<id>` (root excluded), `eligible`, and `unpublished`.
+Compose them with union `|`, intersection `&`, difference `~`, and parentheses;
+`&` and `~` bind tighter than `|` and associate left. Quote expressions as one
+argument. Inactive nodes are excluded after evaluation. Follow the bounded
+[selection contract](references/commands.md#graph-relative-node-selection).
 Only selective publication and standalone validation accept `--select` on plans;
 never forward selectors to other actions or silently publish missing prerequisites.
 Review the resolved IDs, prerequisite/helper-base requirements, validation and

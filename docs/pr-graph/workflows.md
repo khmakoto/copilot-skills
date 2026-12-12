@@ -286,10 +286,21 @@ node.
 | ----------------- | ------------------------------------------------------------------------------------- |
 | `node:<id>`       | The named node.                                                                       |
 | `dependents:<id>` | The named node and all transitive dependents. Shared descendants appear once.         |
+| `prerequisites:<id>` | All transitive prerequisites. It excludes the named node. Shared ancestors appear once. |
 | `eligible`        | Nodes whose prerequisites have landed.                                                |
 | `unpublished`     | Nodes without a hosted pull request, or without a remote product branch in local Git. |
 
-The helper excludes retired and landed nodes. Missing identifiers produce an
+Combine atoms with union `|`, intersection `&`, difference `~` and parentheses.
+Difference subtracts the right operand from the left.
+`&` and `~` share higher precedence than `|`. Operators associate left.
+Quote expressions as one shell argument, for example:
+`--select "dependents:api & unpublished ~ node:ui"`.
+The helper accepts at most 4096 characters, 256 tokens and 32 nested parentheses.
+It rejects executable predicates and aliases.
+
+The helper excludes retired and landed nodes after evaluation.
+Closures still traverse them. Composite expressions report other omitted active nodes as
+`outside selection`. Missing identifiers in any operand produce an
 error. A preview can return no nodes, but a mutation plan needs at least one.
 Eligibility means only that prerequisites have landed. It does not show whether
 validation or provider policies passed, or whether the node is ready.
@@ -301,8 +312,10 @@ separate requested identifiers from required prerequisites and helper bases.
 They list all effects, including whole-graph validation and enabled backups.
 
 The approval digest covers the selector, resolved identifiers, graph state, and
-provider observations. Apply and continue use that exact selection. They do not
-reevaluate or expand it. External changes to the graph, Git references, or pull
+provider observations. When applying or continuing a plan, the helper verifies
+the expression against its saved snapshot. It uses that exact selection.
+It does not reevaluate a live scope or expand the selection.
+External changes to the graph, Git references, or pull
 requests require a new plan. The helper does not add prerequisites to the
 approved selection. Selection does not authorize readiness, merging, or recovery.
 See the

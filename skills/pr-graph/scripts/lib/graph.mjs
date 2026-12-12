@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { validatePolicy } from "./publication.mjs";
 import { validateFreezes } from "./freezes.mjs";
+import { parseSelection } from "./selection.mjs";
 
 /**
  * @typedef {{base: string, head: string|null, patch: string, fingerprint: string}} OwnChange
@@ -206,34 +207,41 @@ export function withGraphQuerySnapshot(graph, read) {
 }
 
 export function selectNodes(graph, selector, facts = {}) {
-  requireValue(typeof selector === "string", "Specify a node selector.");
-  const match = /^(node|dependents):([a-z0-9][a-z0-9-]*)$/.exec(selector);
-  requireValue(match || ["eligible", "unpublished"].includes(selector),
-    "Invalid selector. Use node:<id>, dependents:<id>, eligible, or unpublished.");
-  return withGraphQuerySnapshot(graph, (queries) => selectQueryNodes(graph, selector, facts, match, queries));
+  const expression = parseSelection(selector);
+  return withGraphQuerySnapshot(graph, (queries) => selectQueryNodes(graph, selector, facts, expression, queries));
 }
 
-function selectQueryNodes(graph, selector, facts, match, queries) {
+function selectQueryNodes(graph, selector, facts, expression, queries) {
   const ordered = queries.topological();
-  const scope = new Set();
-  if (match) {
-    requireValue(ordered.some((n) => n.id === match[2]), `Unknown node: ${match[2]}`);
-    scope.add(match[2]);
-    if (match[1] === "dependents") {
+  const published = (node) => Boolean(node.pr || facts.prs?.[node.id] ||
+    (graph.repository?.provider?.kind === "local" && facts.remote?.[node.branch]));
+  function evaluate(part) {
+    if (["|", "&", "~"].includes(part.kind)) {
+      const left = evaluate(part.left);
+      const right = evaluate(part.right);
+      if (part.kind === "|") return new Set([...left, ...right]);
+      return new Set([...left].filter((id) => part.kind === "&" ? right.has(id) : !right.has(id)));
+    }
+    if (part.kind === "eligible") return new Set(ordered.filter((n) => queries.eligible(n)).map((n) => n.id));
+    if (part.kind === "unpublished") return new Set(ordered.filter((n) => !published(n)).map((n) => n.id));
+    queries.node(part.id);
+    if (part.kind === "prerequisites") return new Set(queries.prerequisites(part.id).map((n) => n.id));
+    const scope = new Set([part.id]);
+    if (part.kind === "dependents") {
       for (const node of ordered) {
         if (node.dependencies.some((id) => scope.has(id))) scope.add(node.id);
       }
     }
+    return scope;
   }
+  const scope = evaluate(expression);
   const nodes = [];
   const excluded = [];
   for (const node of ordered) {
-    const published = Boolean(node.pr || facts.prs?.[node.id] ||
-      (graph.repository?.provider?.kind === "local" && facts.remote?.[node.branch]));
     const reason = node.retired ? "retired" : node.landing ? "landed" :
-      match ? scope.has(node.id) ? null : "outside selection" :
-        selector === "eligible" ? queries.eligible(node) ? null : "unlanded prerequisites" :
-          published ? "already published" : null;
+      scope.has(node.id) ? null :
+        expression.kind === "eligible" ? "unlanded prerequisites" :
+          expression.kind === "unpublished" ? "already published" : "outside selection";
     if (reason) excluded.push({ id: node.id, reason });
     else nodes.push(node.id);
   }

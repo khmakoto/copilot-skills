@@ -75,7 +75,8 @@ Prepare a concrete execution/mutation plan:
   --detach-hosted            Explicitly detach a draft/closed superseded PR; preserve PR and all refs
   --node <id>                 Select ready/merge/describe node
   --nodes <id,id>             Publish only selected nodes and their required helper bases
-  --select <selector>         Preview or plan publish/validate: node:<id>, dependents:<id>, eligible, unpublished
+  --select <expression>       Preview or plan publish/validate: node:<id>, dependents:<id>, prerequisites:<id>,
+                             eligible, unpublished; union |, intersection &, difference ~, parentheses
   --strategy merge|squash|rebase
   --landing <sha>             Verified external local landing to record
   --remote <name>             Backup download/restore remote

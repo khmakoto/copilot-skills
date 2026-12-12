@@ -64,6 +64,49 @@ test("seeded DAG queries match an independent model through graph edits and land
   }
 });
 
+test("seeded selection set expressions match independent reachability and set models", () => {
+  for (const seed of seeds(32)) {
+    const graph = dag(seed);
+    const facts = { prs: { n01: { id: 99 } }, remote: { "nodes/n02": "tip" } };
+    generatedCase(seed, { graph, facts }, () => {
+      for (const provider of ["github", "local"]) {
+        graph.repository = { provider: { kind: provider } };
+        const model = reference(graph);
+        const active = (id) => {
+          const node = graph.nodes.find((n) => n.id === id);
+          return !node.retired && !node.landing;
+        };
+        const unpublished = new Set(model.select("unpublished", facts).nodes);
+        const eligible = new Set(model.select("eligible").nodes);
+        for (const root of model.order) {
+          const deps = new Set(model.closure(root));
+          const descendants = new Set(model.order.filter((id) => id === root || model.closure(id).includes(root)));
+          for (const [selector, matches] of [
+            [`prerequisites:${root}`, (id) => deps.has(id)],
+            [`dependents:${root} & unpublished`, (id) => descendants.has(id) && unpublished.has(id)],
+            [`(prerequisites:${root} | node:${root}) ~ eligible`, (id) =>
+              (deps.has(id) || id === root) && !eligible.has(id)],
+            [`prerequisites:${root} | eligible & unpublished`, (id) =>
+              deps.has(id) || (eligible.has(id) && unpublished.has(id))],
+            [`(dependents:${root} ~ node:${root}) & prerequisites:${model.order.at(-1)}`, (id) =>
+              descendants.has(id) && id !== root && model.closure(model.order.at(-1)).includes(id)],
+          ]) {
+            const nodes = model.order.filter((id) => active(id) && matches(id));
+            const excluded = model.order.filter((id) => !nodes.includes(id)).map((id) => {
+              const node = graph.nodes.find((n) => n.id === id);
+              return { id, reason: node.retired ? "retired" : node.landing ? "landed" : "outside selection" };
+            });
+            assert.deepEqual(selectNodes(graph, selector, facts), { selector, nodes, excluded });
+            graph.nodes.reverse();
+            for (const node of graph.nodes) node.dependencies.reverse();
+            assert.deepEqual(selectNodes(graph, selector, facts), { selector, nodes, excluded });
+          }
+        }
+      }
+    });
+  }
+});
+
 test("the differential oracle detects a deliberately shallow-closure regression with a replayable case", () => {
   const seed = 7;
   const graph = dag(seed, 4);
