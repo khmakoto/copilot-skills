@@ -81,7 +81,7 @@ compatible revisions. It reruns checks and does not replay setup.
 
 Reuse across runs requires an exact ownership transfer from the worker's latest
 owner. The helper does not reuse a worker with failures or contaminated output.
-The helper runs one check at a time by default. If it exhausts the worker budget,
+The helper runs one check at a time by default. If it reaches the worker limit,
 it reports remaining nodes as unavailable. It does not add workers or clean output.
 Clean mode starts each node in a fresh worker without inherited artifacts.
 See the validation contract for the policy schema and metrics.
@@ -92,7 +92,7 @@ The skill records the concurrency settings for standalone checks in an exact
 
 The plan sets a limit of one to four concurrent checks. The usual limit is two,
 subject to the number of nodes with checks and the resource budgets. The plan
-also records the task's reviewed concurrency assumptions. Normal exact-plan
+records the task's reviewed concurrency assumptions. Normal exact-plan
 approval applies. Worktree isolation or independent nodes alone do not prove
 safety. The helper preserves command order within each node. It limits the number
 of active nodes and runs their commands in rounds. Concurrent checks never share
@@ -175,9 +175,10 @@ failures. It marks skipped, unbuildable, unavailable, dirty and flaky outcomes a
 inconclusive. It records exact node sets, commit hashes, trees and command output.
 It also reports a failing subset with a passing tested superset. The helper does
 not assume that adding nodes preserves failure. It does not infer results for
-untested combinations or identify a unique cause. A failing or inconclusive
-baseline prevents attributing failures to nodes. New candidates or commands
-need a new approved plan. The helper does not choose new tests during execution.
+untested combinations or identify a unique cause. If the baseline fails or is
+inconclusive, the report does not attribute failures to nodes. New candidates or
+commands need a new approved plan. The helper does not choose new tests during
+execution.
 
 Localization records diagnostic evidence only. The helper does not issue
 validation or readiness receipts for localization. Localization does not
