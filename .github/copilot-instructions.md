@@ -16,13 +16,27 @@ node --test skills/pr-graph/scripts/__tests__/graph.test.mjs
 # One named test; pass Node runner options before the test file
 node --test --test-name-pattern='footer replacement preserves human text and is idempotent' skills/pr-graph/scripts/__tests__/graph.test.mjs
 
+# Filter across all discovered test files
+node skills/pr-graph/scripts/test.mjs --test-name-pattern='footer replacement preserves human text and is idempotent'
+
+# Replay one CI shard (Windows uses four shards; macOS uses two)
+node skills/pr-graph/scripts/test.mjs --test-shard=1/4
+
 # Helper command reference, without inspecting or mutating a repository
 node skills/pr-graph/scripts/pr-graph.mjs help
 ```
 
 `test.mjs` discovers all `__tests__/*.test.mjs` files and invokes `node --test`;
-it does not forward command-line filters. CI runs the suite on Linux, macOS,
-and Windows with Node.js 22 and 24.
+it forwards command-line options before the discovered file paths. With no
+arguments it runs the full suite as before. Use the direct Node command above
+to select a single file; arguments to `test.mjs` are Node test-runner options.
+CI preserves Linux, macOS, and Windows coverage with Node.js 22 and 24, using
+one Linux job, two macOS shards, and four Windows shards per Node.js version.
+The `pr-graph tests` aggregate check runs even after a matrix failure or
+cancellation and succeeds only when every matrix job succeeds. Configure branch
+protection to require this aggregate instead of the individual matrix checks.
+Shards divide test files, not individual tests; use job timings to check balance
+and verify the target of roughly 25 minutes or less on hosted runners.
 
 ### Seeded differential tests
 

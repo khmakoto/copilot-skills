@@ -18,9 +18,9 @@ fetch of the current tip. It does not start at fetch completion or plan
 application. Merge always requires the current integration tip. Other
 integration branch names have no grace.
 
-The helper supports server-side checks of exact commit ancestry on GitHub,
-GitHub Enterprise Server, and Azure DevOps. These checks verify integration and
-pull request target commits available only on the remote. They do not require
+The helper checks exact commit ancestry through GitHub, GitHub Enterprise Server,
+and Azure DevOps. These server-side checks verify integration and pull request
+target commits available only on the remote. They do not require
 refetching `main` or `master` during the grace period. The helper still checks
 live Git references and preserves the original expiry.
 
@@ -100,7 +100,7 @@ This option also checks local object availability. The helper verifies worktree
 ownership first. It reports staged entries, absent paths, parent drift and
 missing evidence separately. It does not inspect working-file contents. Index
 stages do not prove that a resolution is valid. Matching blobs do not prove
-semantic applicability or permit reuse.
+that the resolution still applies or permit reuse.
 
 Neither form requires a freshness preflight or makes network calls. The helper
 does not run hooks, refresh the index, stage files, create commits, repair journals
@@ -116,8 +116,9 @@ a clean worktree owned by the operation. The commit must have the exact pending
 parent and full message. The plan pins HEAD, the tree, and the complete patch
 from the parent to the resulting commit. The `apply` command rechecks those
 inputs without rewriting the commit or bypassing hooks.
-Continuation never accepts the change without approval. Recovery does not establish
-validation or readiness. Historical inspection retains the recovery evidence.
+Continuation never accepts the change without approval. Recovery does not
+establish validation or readiness. Historical inspection includes the retained
+recovery evidence.
 
 For large ordinary resolutions, the exact plan still contains the complete
 patch. The effect summary references that field by hash and byte count instead
@@ -179,8 +180,7 @@ Whole-graph retargeting rebuilds unlanded work on another integration branch.
 It preserves change ownership and existing pull request identities. Batch
 description updates leave source branches and draft states unchanged. Custom
 helper-branch prefixes support namespace restrictions. If some pushes succeed
-before publication fails, keeping those verified pushes requires recovery
-approval.
+before publication fails, obtain recovery approval to keep those verified pushes.
 
 Description-only actions do not create or claim a worktree. They leave partial
 checkouts from interrupted older operations untouched.

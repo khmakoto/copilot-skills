@@ -83,7 +83,7 @@ only within the task's established limits.
 The helper stops after unexpected writes, failed tools, failed hooks, signing
 failures or interruption. It retains output for inspection. Approve an abort
 before preparing a new plan. Do not retry commands or continue without recovery.
-Cleanup requires separate approval of its exact plan. See the
+Approve a separate exact plan before cleanup. See the
 [specification, reuse and recovery contract](../../skills/pr-graph/references/transformations.md).
 
 <a id="optional-read-only-dag-design-analysis"></a>
@@ -92,7 +92,7 @@ Cleanup requires separate approval of its exact plan. See the
 
 For large changes, the agent may delegate substantial independent analysis
 questions to read-only analysts. It limits each analyst's scope and resource use.
-This optional workflow has no helper flag. Before delegating, the agent weighs
+This optional workflow has no helper flag. Before delegating, the agent assesses
 shared dependencies, coordination time, duplicated context, available tools and
 task constraints. File counts do not determine whether to delegate. One agent
 handles small or tightly coupled changes and serial requests. If delegation is
@@ -292,7 +292,8 @@ node.
 
 Combine atoms with union `|`, intersection `&`, difference `~` and parentheses.
 Difference subtracts the right operand from the left.
-`&` and `~` share higher precedence than `|`. Operators associate left.
+`&` and `~` share higher precedence than `|`. The helper evaluates operators of
+equal precedence in left-to-right order.
 Quote expressions as one shell argument, for example:
 `--select "dependents:api & unpublished ~ node:ui"`.
 The helper accepts at most 4096 characters, 256 tokens and 32 nested parentheses.
@@ -407,8 +408,8 @@ contract. For version-2 reconstruction receipts, the helper commits the exact
 independently composed tree without storing its binary patch. If a synchronization
 hook fails, a separate resolution plan must pin that exact tree and its original
 parent.
-An uncertain history join requires an explicit abort and a new plan.
-Do not retry it automatically. See the
+If a history join has an uncertain outcome, explicitly abort and prepare a new
+plan. Do not retry the join automatically. See the
 [append-only contract](../../skills/pr-graph/references/lifecycle-commands.md#append-only-source-repair-and-sync).
 The [append-only measurements](../../skills/pr-graph/references/append-only-performance.md)
 cover batched fingerprint reads without weakening these boundaries.

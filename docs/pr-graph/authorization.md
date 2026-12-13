@@ -63,7 +63,7 @@ An unambiguous instruction such as "Split this branch using auto mode" enables
 the same behavior for the current task, even when the agent selects `pr-graph`
 automatically. Mentioning or asking about auto mode does not enable it.
 
-The helper reports progress to stderr by default. For each node, it shows the
+The helper writes progress to stderr by default. For each node, it shows the
 phase, branch, pull request identity, validation commands and results, and elapsed
 time. Results on stdout remain unchanged. Interactive terminals use colors and
 spinners. The helper uses plain lines for redirected output. Quiet steps emit a
@@ -102,8 +102,9 @@ and transfers as separate operations.
 
 Before disclosure, the agent records the exact source repository, graph and
 Git references, or archive. It records the destination and its access permissions.
-The destination identifies the path, clone, hosting repository, Git reference or
-pull request. The agent records all data to retain and its storage cost.
+The record must identify the destination path, clone, hosting repository,
+Git reference or pull request. The agent records all data to retain and its
+storage cost.
 
 The user's task and verified context must establish these details without
 ambiguity. The agent then approves the exact payload without another prompt.
@@ -121,20 +122,20 @@ disclosure exceeds the established limits.
 The export example requires review of the full retained history and retention
 costs. It does not request an external upload. Omit `--yolo` or explicitly select
 `--auto` for ordinary approval requirements. If the user supplies both flags,
-YOLO governs. The agent applies an explicit downgrade or revocation before its
-next action.
+YOLO authorization applies. The agent applies an explicit downgrade or revocation
+before its next action.
 
-Both flags belong to the skill, not the helper's command-line interface.
+The skill accepts both flags. The helper's command-line interface does not.
 The skill never saves YOLO permission or carries it into another task or
 invocation. Saved plans and receipts do not grant future permission. YOLO does
 not approve actions in other skills or override tool or environment permissions.
 
 The agent stops if goals are missing, ownership is ambiguous or remote effects
 remain unresolved. Unsafe worktrees or locks, stale freshness, and failed
-validation or hooks also stop the affected operation. Provider policies block
-it when their results are unknown, pending or failed. The agent may diagnose the
-failure and approve a supported fix within the task's scope when the evidence
-justifies it.
+validation or hooks also stop the affected operation. The helper blocks the
+operation when provider-policy results are unknown, pending or failed.
+The agent may diagnose the failure and approve a supported fix within the task's
+scope when the evidence justifies it.
 It then reruns checks. It never retries writes whose outcomes are unknown.
 It never bypasses policies. The helper reports progress and verified completion
 in both YOLO and auto modes.

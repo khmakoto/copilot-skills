@@ -40,7 +40,8 @@ conflict-resolution changes. The `last-published` baseline requires the helper
 to read back and verify the published result. An attempted write is not enough.
 The `last-validated` baseline may include a recorded reason for running no
 automated checks. The report labels that reason rather than reporting passing
-tests. Missing baselines produce errors. The helper does not infer them.
+tests. The helper reports an error if a baseline is missing. It does not infer a
+baseline.
 
 Both commands default to JSON and accept `--format text`. They preserve user
 worktrees, Git references, and indexes. Neither command fetches objects or writes
@@ -54,7 +55,7 @@ semantic equivalence or merge safety. See the
 
 Use `view --graph <id> --operation <operation-digest> --side before|after`
 to inspect the complete graph at one exact retained operation. Select the full
-operation digest and one side explicitly. Output defaults to text; use
+operation digest and one side explicitly. Output defaults to text. Use
 `--format json` for the complete recorded graph, snapshot identity and evidence
 report. Ordinary `view --graph <id>` continues to inspect live state.
 
@@ -67,9 +68,10 @@ The report identifies missing evidence and gaps in legacy records.
 Conflicting snapshots and unknown operation identifiers are errors.
 The helper does not select the newest snapshot or substitute today's graph.
 
-Inspection may run before freshness preflight, with no hosting authentication
-or local Git objects required. It does not query the network, fetch, run checks,
-write state, change Git references, indexes or worktrees, restore or repair anything.
+You may inspect a historical graph before freshness preflight. The command needs
+neither hosting authentication nor local Git objects. It does not query the
+network, fetch, run checks, write state, or change Git references, indexes or
+worktrees. It does not restore or repair anything.
 Historical pull request metadata, branches, checks and policies do not verify
 current identities, validation or readiness. They do not authorize merging. See the
 [historical view contract](../../skills/pr-graph/references/commands.md#historical-whole-graph-view).
@@ -92,8 +94,9 @@ partial publication evidence and missing objects or observations. Clean patch
 application does not establish semantic compatibility.
 
 Use `--archive <digest>` to add evidence already imported from another clone.
-The report keeps its provenance separate and unauthenticated. Imported evidence
-does not authorize recovery or establish current validation.
+The report lists imported evidence separately and identifies its source.
+It does not authenticate that evidence. Imported evidence does not authorize
+recovery or establish current validation.
 
 This diagnostic may run before the usual freshness preflight. Do not fetch or
 move branches to make inspection possible. The command never fetches or pins
@@ -133,9 +136,9 @@ It separates the planned graph and intended effects from execution records.
 
 Use matching publication receipts for individual nodes to verify partial
 publication after an interruption. Attempted remote writes, reference records
-and pull request responses alone do not verify publication. The helper may write
-a receipt before saving the resulting graph. A receipt alone does not prove that
-the helper saved the graph.
+and pull request responses alone do not prove that publication succeeded.
+The helper may write a receipt before saving the resulting graph. A receipt alone
+does not prove that the helper saved the graph.
 The report lists gaps for missing or legacy snapshots, unavailable objects and
 unmatched receipts. It does not infer success from incomplete evidence.
 

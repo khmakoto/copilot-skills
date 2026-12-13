@@ -7,10 +7,10 @@ the workflow. See the [skill guide](skills.md) for the catalog.
 
 All published nodes start as drafts. Blocked drafts use helper integration
 bases to show only their own changes. A node becomes eligible for review after
-every prerequisite lands. Mutations require approval of the exact plan. Auto
-mode lets the agent approve routine plans within the task and plans that meet
-specific safety conditions. Merging and deleting source, Git references, or
-worktrees still require human approval in ordinary auto mode. Explicit YOLO mode
+every prerequisite lands. Mutations require approval of the exact plan. In auto
+mode, the agent may approve routine plans and documented conditional actions
+within the task. Merging and deleting source, Git references, or worktrees still
+require human approval in ordinary auto mode. Explicit YOLO mode
 lets the agent approve all actions needed for the current task and invocation.
 The helper checks plan digests, freshness, validation and provider policies.
 
@@ -28,10 +28,10 @@ intent and output. It blocks continuation without recovery. If it cannot verify
 child-process termination, it keeps the mutation lock. See the
 [deadline and recovery limitations](../skills/pr-graph/references/commands.md#execution-deadlines).
 
-Helper exceptions retain their human-readable messages. Quiet and progress modes
-return the same stable codes and bounded context with identifiers and evidence
-paths. `PR_GRAPH_UNKNOWN` identifies unclassified failures. Error fields do not
-authorize retries or recovery. See the
+The helper preserves exception messages in error reports. Quiet and progress
+modes return the same stable error codes. Both include bounded context with
+identifiers and evidence paths. `PR_GRAPH_UNKNOWN` identifies unclassified
+failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 ```text
@@ -89,8 +89,7 @@ It never renews freshness.
 
 ## Detailed topics
 
-The topic links below preserve the original guide's section anchors. Follow them
-for the full examples, behavior and approval requirements.
+The topic links below preserve the original guide's section anchors.
 
 ### Workflows
 
@@ -147,7 +146,7 @@ it manages. See the references for
 [provider constraints](../skills/pr-graph/references/providers.md), and
 [recovery](../skills/pr-graph/references/safety-and-recovery.md).
 
-Check installation prerequisites before planning. No graph is required:
+Check installation prerequisites before planning. The command needs no graph:
 
 ```text
 node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" preflight --provider local
@@ -168,8 +167,7 @@ checks. Authentication and live provider capabilities remain unverified even
 when local checks pass. The command does not install tools, fetch objects or
 change Git references, configuration or graph state.
 It does not run graph `doctor`, inspect retained operations offline or authorize
-mutations.
-See the
+mutations. See the
 [preflight interface](../skills/pr-graph/references/commands.md#environment-preflight).
 
 From the repository root, run the helper's local Git and provider-fixture tests:
@@ -178,11 +176,17 @@ From the repository root, run the helper's local Git and provider-fixture tests:
 node skills/pr-graph/scripts/test.mjs
 ```
 
+The runner forwards Node test-runner options, for example
+`node skills/pr-graph/scripts/test.mjs --test-shard=1/4` or
+`node skills/pr-graph/scripts/test.mjs --test-name-pattern='footer replacement'`.
+With no options it runs the complete suite.
+
 The `pr-graph` workflow runs this suite on Linux, macOS, and Windows with Node.js
-22 and 24. These tests use provider fixtures, not live hosting services.
+22 and 24. For each Node.js version, macOS runs two shards and Windows runs four.
+The `pr-graph tests` aggregate check requires every shard to pass. These tests
+use provider fixtures, not live hosting services.
 
 For implementation details and workload-specific measurements, see the
 [local read and reconstruction contract](../skills/pr-graph/references/commands.md#reusing-a-retained-operation-worktree),
 [provider observation contract](../skills/pr-graph/references/providers.md#live-observation-query-boundaries),
 and [tree-first research decision](../skills/pr-graph/references/tree-first-research.md).
-These references include focused measurement tests and their limitations.

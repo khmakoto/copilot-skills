@@ -192,12 +192,12 @@ See
 [divergent versions](pr-graph/history.md#divergent-logical-node-versions).
 
 The read-only `conflicts` command decodes a retained operation's conflict inputs
-into exact paths, index stages, object identifiers and modes. Its default reads
-only retained state. Add `--inspect-worktree` to inspect the owned worktree's
-current index and check local object availability. The report keeps these observations
-separate from recorded inputs. Neither form requires a freshness preflight.
-Neither fetches objects, refreshes the index or authorizes resolution, reuse or
-continuation. See
+into exact paths, index stages, object identifiers and modes. By default, the
+command reads only retained state. Add `--inspect-worktree` to inspect the owned
+worktree's current index and check local object availability. The report keeps
+these observations separate from recorded inputs. Neither form requires a
+freshness preflight. Neither fetches objects, refreshes the index or authorizes
+resolution, reuse or continuation. See
 [retained conflict evidence](pr-graph/recovery.md#retained-conflict-evidence).
 
 The helper stores immutable payloads by digest. Local journals and snapshots
@@ -206,10 +206,10 @@ read state written in the new format. Keep `payloads/` with local state backups.
 Portable history archives remain self-contained. They do not authorize execution.
 See [storage compatibility](../skills/pr-graph/references/state-storage.md).
 
-Helper exceptions retain their human-readable messages. Quiet and progress modes
-return the same stable codes and bounded context with identifiers and evidence
-paths. `PR_GRAPH_UNKNOWN` identifies unclassified failures. Error fields do not
-authorize retries or recovery. See the
+The helper preserves exception messages in error reports. Quiet and progress
+modes return the same stable error codes. Both include bounded context with
+identifiers and evidence paths. `PR_GRAPH_UNKNOWN` identifies unclassified
+failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 Use the helper's `--execution-limits <json>` option to set separate deadlines for
@@ -286,8 +286,8 @@ validation or readiness. See [regression localization](pr-graph/validation.md#lo
 Use validation plans to pause before checks for prerequisite setup. That setup
 requires separate approval. Freshness extensions for interrupted operations
 require separate, digest-bound approvals. Bounded extensions add at most 24 hours
-in total to the original expiry. An explicit no-expiration request permits the separately
-approved `--extend-by never` exception for that operation. The helper still checks
+in total to the original expiry. For no expiration, explicitly request and
+separately approve `--extend-by never` for that operation. The helper still checks
 live identities and ancestry. Ordinary auto mode requires human approval for
 extensions. Extensions never renew graph-wide freshness or permit merge grace.
 See [freshness](pr-graph/recovery.md#freshness).
@@ -362,10 +362,10 @@ setup-script execution and disclosure of unpublished or discarded source and
 metadata.
 
 The agent uses the task and verified repository evidence to establish the exact
-source, destination, access permissions and limits on retained data. The operation
-stops if intent or destinations are missing or ambiguous, or if remote effects
-remain unresolved. Plans, digests, freshness, validation, hooks and provider
-policies remain mandatory. `--yolo` is not a helper flag. Its permission ends
+source, destination, access permissions and limits on retained data. The agent
+stops the operation if intent or destinations are missing or ambiguous. It also
+stops if remote effects remain unresolved. Plans, digests, freshness, validation,
+hooks and provider policies remain mandatory. `--yolo` is not a helper flag. Its permission ends
 with this task and invocation and does not apply to other skills. Ordinary
 `--auto` remains unchanged. See the
 [complete matrix](../skills/pr-graph/references/yolo-mode.md) and
