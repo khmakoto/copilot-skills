@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { fixture, git, cli } from "./fixtures.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
 import { atomicJson, journalFile, readJson } from "../lib/state.mjs";
@@ -51,6 +52,35 @@ test("changed commit messages and integration parents do not reuse old reconstru
   assert.ok(readJson(journalFile(f.ctx, synced.operation)).reconstruction.applied > 0);
   assert.equal(git(f.root, "show", `${synced.graph.combined}:main.txt`), "new target content");
   assert.equal(git(f.root, "rev-parse", "HEAD"), f.head);
+});
+
+test("changed action handlers and registry contracts invalidate transferred reconstruction receipts", async (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const installed = path.join(f.dir, "installed-lib");
+  fs.cpSync(path.resolve(import.meta.dirname, "../lib"), installed, { recursive: true });
+  const operations = await import(pathToFileURL(path.join(installed, "operations.mjs")).href);
+  const apply = (action, options) => {
+    const plan = operations.createPlan(f.ctx, action, options);
+    return operations.applyPlan(f.ctx, plan, plan.approval, true);
+  };
+  const count = path.join(f.dir, "commit-count");
+  fs.writeFileSync(path.join(f.ctx.common, "hooks", "pre-commit"),
+    `#!/bin/sh\nprintf 'commit\\n' >> ${JSON.stringify(count)}\n`, { mode: 0o755 });
+  let owner = apply("split", { spec: f.spec });
+  let before = fs.readFileSync(count, "utf8");
+  owner = apply("fold", { graph: "example", spec: f.spec, reuseWorktree: owner.operation });
+  assert.equal(fs.readFileSync(count, "utf8"), before);
+  for (const file of ["graph.mjs", "contracts.mjs"]) {
+    fs.appendFileSync(path.join(installed, "actions", file), "\n// Changed installed implementation.\n");
+    owner = apply("fold", { graph: "example", spec: f.spec, reuseWorktree: owner.operation });
+    const after = fs.readFileSync(count, "utf8");
+    assert.notEqual(after, before, file);
+    assert.ok(readJson(journalFile(f.ctx, owner.operation)).reconstruction.applied > 0, file);
+    assert.equal(git(f.root, "rev-parse", `${owner.graph.combined}^{tree}`),
+      git(f.root, "rev-parse", `${f.head}^{tree}`));
+    before = after;
+  }
 });
 
 test("corrupt reconstruction receipts cannot be transferred as valid cached results", (t) => {
