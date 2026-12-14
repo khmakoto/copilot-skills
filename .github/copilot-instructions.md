@@ -162,6 +162,23 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
 
 - `scripts/pr-graph.mjs` parses commands and formats results; `lib/operations.mjs`
   coordinates planning, approval, application, publication, and recovery.
+- `lib/actions/index.mjs` assembles an explicit registry from command-family
+  handlers: graph reconstruction, hosting, snapshots, recovery, maintenance, and
+  adapters for standalone commands. Each handler declares its plan schema,
+  effects, skill-level auto/YOLO approval class, and supported recovery actions.
+  Add actions in their family rather than extending coordinator dispatch.
+  Shared option/payload guards live in `lib/actions/schemas.mjs`; action-specific
+  validation remains with its handler. These contracts are internal, never
+  additional plan/journal fields or helper authorization modes.
+- The coordinator retains exact approval, repository-wide locking, policy/freeze
+  gates, observations/readback, freshness, journaling, worktree ownership, and
+  finalization. Graph handlers run inside that lifecycle; standalone handlers
+  reuse their existing implementations under the same coordinator gates.
+  Recovery checks the source handler's declared support before dispatching;
+  unsupported combinations never fall through to cleanup. Handler factories
+  retain only shared services, not per-operation observations or mutable state.
+  Reconstruction fingerprints include every installed `lib/actions/*.mjs` file;
+  moving execution logic must not remove it from the receipt-reuse input closure.
 - With progress enabled, the CLI runs synchronous operations in a worker thread
   so the main thread can render live progress and heartbeats. `lib/progress.mjs`
   owns phase events, per-node identity, elapsed times, and terminal rendering.

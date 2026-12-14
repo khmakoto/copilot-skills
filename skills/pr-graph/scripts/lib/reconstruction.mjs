@@ -45,8 +45,10 @@ export function executionFingerprint(cwd) {
       "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
       "GIT_COMMITTER_DATE"].map((key) => [key, process.env[key] ?? null]));
     // Persist only an opaque fingerprint, never configuration or identity values.
+    const handlers = fs.readdirSync(path.join(import.meta.dirname, "actions"))
+      .filter((name) => name.endsWith(".mjs")).sort().map((name) => `actions/${name}`);
     const implementation = ["operations.mjs", "reconstruction.mjs", "changes.mjs", "git.mjs",
-      "composition.mjs", "append-only.mjs"]
+      "composition.mjs", "append-only.mjs", ...handlers]
       .map((name) => [name, digest(fs.readFileSync(path.join(import.meta.dirname, name)).toString("base64"))]);
     return digest({ config, hooks, authoring, implementation, node: process.version,
       git: git.out(cwd, ["--version"]) });
