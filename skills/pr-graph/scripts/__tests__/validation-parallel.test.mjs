@@ -276,7 +276,30 @@ test("parallel ref drift preserves all command outputs and stops later checks wi
   `), next], b: [command(`require('node:fs').writeFileSync(${JSON.stringify(marker)},'started');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,300); console.log('b observed output');`), next] });
   const original = state.load(f.ctx, "example"), plan = planFor(f, { executionLimits: { validationMs: 120000 } });
-  assert.throws(() => apply(f, plan), /observations changed/);
+  try {
+    assert.throws(() => apply(f, plan), /observations changed/);
+  } catch (error) {
+    t.diagnostic(JSON.stringify({ peerStarted: fs.existsSync(marker), laterStarted: fs.existsSync(later) }));
+    try {
+      const retained = journal(f, plan);
+      t.diagnostic(JSON.stringify({ results: retained.validationResults.map(({ id, checks }) => ({ id,
+        checks: checks.map(({ index, status, exitCode, stdout, stderr, error }) =>
+          ({ index, status, exitCode, stdout, stderr, error })),
+      })) }));
+      for (const [id, pending] of Object.entries(retained.pendingValidations ?? {})) {
+        const evidence = { id, index: pending.index, execution: pending.execution?.directory };
+        if (evidence.execution) for (const name of ["started.json", "outcome.json", "supervisor-failure.json",
+          "stdout", "stderr", "supervisor.stdout", "supervisor.stderr"]) {
+          try { evidence[name] = fs.readFileSync(path.join(evidence.execution, name), "utf8"); }
+          catch (readError) { evidence[name] = { error: readError.message }; }
+        }
+        t.diagnostic(JSON.stringify(evidence));
+      }
+    } catch (diagnosticError) {
+      t.diagnostic(`Cannot collect retained validation diagnostics: ${diagnosticError.message}`);
+    }
+    throw error;
+  }
   const retained = journal(f, plan);
   assert.deepEqual(Object.keys(retained.pendingValidations), ["a", "b"]);
   assert.ok(retained.validationResults.every((r) => r.checks.length === 1 && r.checks[0].stdout.includes(r.id + " observed output")));
