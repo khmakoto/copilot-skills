@@ -290,17 +290,26 @@ test("concurrent record replacement is reported rather than presenting a consist
   const ctx = storage(t);
   const file = write(ctx, "graphs/example.json", { value: "before" });
   const read = fs.readFileSync;
-  let changed = false;
+  const close = fs.closeSync;
+  let descriptor;
+  let replacementAttempted = false;
+  let replacementError;
   t.mock.method(fs, "readFileSync", (source, ...args) => {
     const bytes = read(source, ...args);
-    if (typeof source === "number" && !changed) {
-      changed = true;
-      state.atomicJson(file, { value: "after" });
-    }
+    if (typeof source === "number" && !replacementAttempted) descriptor = source;
     return bytes;
   });
+  t.mock.method(fs, "closeSync", (fd) => {
+    close(fd);
+    if (fd !== descriptor || replacementAttempted) return;
+    // Close the reader before replacement so Windows file sharing does not block it.
+    replacementAttempted = true;
+    try { state.atomicJson(file, { value: "after" }); } catch (error) { replacementError = error; }
+  });
   const report = storageInventory(ctx);
-  assert.equal(changed, true);
+  assert.ifError(replacementError);
+  assert.equal(replacementAttempted, true);
+  assert.deepEqual(JSON.parse(read(file, "utf8")), { value: "after" });
   assert.equal(report.complete, false);
   assert.equal(report.payloads.referenceCoverageComplete, false);
   assert.ok(report.diagnostics.some((d) => d.code.startsWith("concurrent-change")));
