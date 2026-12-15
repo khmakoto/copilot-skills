@@ -5,6 +5,30 @@ portable archive schemas. Approval hashes always cover the complete logical
 payload, never storage references. The helper expands and verifies local storage
 before using existing approval, history, validation, or recovery checks.
 
+## Read-only inventory
+
+Use `storage --repo "<repo>" [--format json|text]` to explain retained growth
+without changing it. The repository-wide report counts regular files and logical
+file lengths by category, including journals, receipts, unique shared payloads,
+execution evidence and operation worktrees. Per-record payload reference totals
+overlap; they are separate from unique bytes. Git objects and refs/pins outside
+the state directory are not attributed to graphs or counted as owned disk space.
+
+The inventory traverses recognized envelope reference closures with the normal
+storage decoder, including nested collection pages and supported record
+temporaries. Inline legacy records and other known retained namespaces remain
+distinct from envelope references. Unsupported namespaces, corrupt/missing
+evidence, symlinks, unavailable trees and detected concurrent changes are
+reported rather than silently ignored. Scans are best-effort, not atomic.
+Incomplete reference coverage makes unreferenced-candidate totals provisional.
+
+Unreferenced blocks, publication temporaries, execution directories, pins and
+worktrees remain retained evidence, not safe-to-delete content. This command
+adds no garbage collection, cleanup authority, compaction, retention policy,
+migration or repair. A complete inventory proves neither operation success nor
+current graph freshness/validation. See the
+[fields, categories, exclusions and exit codes](commands.md#retained-storage-inventory).
+
 ## Format and integrity
 
 New graph files, operation journals, and history receipts use an envelope with

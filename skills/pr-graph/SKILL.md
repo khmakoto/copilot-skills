@@ -2,7 +2,7 @@
 name: pr-graph
 description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, propose approved content transformations, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, propose transformations across graph nodes, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -54,6 +54,14 @@ to report exact recorded paths, index stages, object IDs and modes. Add
 are needed. Neither form requires freshness preflight or authorizes resolution,
 reuse or continuation. See [conflict evidence](references/commands.md#retained-conflict-evidence).
 
+For retained-state growth, use `storage --repo "<repo>" [--format text]` without
+a graph filter or freshness preflight. It inventories logical regular-file bytes
+across the repository's shared state, payload reference closures, execution
+evidence and operation worktrees. Report incomplete coverage and diagnostics;
+never call candidate blocks, temporary files or worktrees safe to delete.
+It performs no cleanup, repair or success verification. See
+[storage inventory](references/commands.md#retained-storage-inventory).
+
 ## Responsibilities and boundaries
 
 You decide semantic boundaries, dependencies, change ownership, validation
@@ -67,7 +75,7 @@ updating local branches and attaching rendered diagrams outside the helper.
 - Read-only graph inspection needs no mutation approval, but its prerequisite
   fetches and fast-forwards do. Complete the freshness preflight first.
   Environment-only `preflight` needs no freshness fetches or graph state;
-  `status --offline` reads retained diagnostics without freshness fetches.
+  `status --offline` and `storage` read retained diagnostics without freshness fetches.
 - By default, every helper mutation requires human approval of its exact
   helper-generated plan.
   The invocation-scoped authorization modes below delegate specified approvals
@@ -275,6 +283,10 @@ rather than repeatedly reporting elapsed time without investigating.
 Environment-only `preflight` is exempt: it reads local prerequisites and optional
 remote configuration, not graph/change data or live hosting facts. It never
 renews freshness or substitutes for this gate on subsequent graph operations.
+
+Repository-wide `storage` is exempt: do not fetch or update branches before this
+read-only file/reference inventory. It neither verifies graph facts nor grants
+cleanup, repair, recovery or deletion authority, even when its scan is complete.
 
 `status --offline` is also exempt, but only for retained local diagnostics. Do
 not fetch or move refs before this report. It neither verifies current facts nor

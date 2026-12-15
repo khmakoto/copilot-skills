@@ -1,7 +1,7 @@
 # `pr-graph` guide
 
-Use `pr-graph` to split existing branches and manage changes as a multi-parent
-dependency graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
+Use `pr-graph` to split existing branches into a multi-parent dependency graph.
+Manage the graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
 The [skill instructions](../skills/pr-graph/SKILL.md) and their references define
 the workflow. See the [skill guide](skills.md) for the catalog.
 
@@ -35,7 +35,7 @@ failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements below apply to interactive mode and ordinary
@@ -51,7 +51,7 @@ preserve user work. It must pause when outcomes are uncertain.
 | [Validation](pr-graph/validation.md) | Standalone checks, bounded parallel execution, publish-first ordering and regression localization. |
 | [History](pr-graph/history.md) | Node history, interdiff, divergent versions, operation-wide diffs and portable evidence. |
 | [Authorization](pr-graph/authorization.md) | Interactive, auto and YOLO approval boundaries, plus progress reporting. |
-| [Recovery](pr-graph/recovery.md) | Freshness, offline diagnostics, reconstruction, retained worktrees, adoption and graph import. |
+| [Recovery](pr-graph/recovery.md) | Freshness, offline diagnostics, read-only storage inventory, reconstruction, retained worktrees, adoption and graph import. |
 
 ## Example requests
 
@@ -64,6 +64,9 @@ the skill's freshness preflight, which may require approved fetches or
 fast-forwards. Use
 [`status --offline`](pr-graph/recovery.md#offline-recovery-diagnostics) to read
 retained diagnostics without the freshness preflight.
+Use [`storage`](pr-graph/recovery.md#retained-storage-inventory) to report retained
+file bytes and payload sharing. It does not fetch or repair state. Its report
+does not authorize cleanup.
 A request to inspect does not authorize repair or publication.
 Without `--auto` or `--yolo`, the agent presents exact mutation plans for human
 approval. See [auto mode](pr-graph/authorization.md#auto-mode-and-progress) and
@@ -131,6 +134,7 @@ The topic links below preserve the original guide's section anchors.
 - <a id="freshness"></a>[Freshness](pr-graph/recovery.md#freshness)
 - <a id="reconstruction-and-recovery"></a>[Reconstruction and recovery](pr-graph/recovery.md#reconstruction-and-recovery)
 - <a id="offline-recovery-diagnostics"></a>[Offline recovery diagnostics](pr-graph/recovery.md#offline-recovery-diagnostics)
+- <a id="retained-storage-inventory"></a>[Retained storage inventory](pr-graph/recovery.md#retained-storage-inventory)
 - <a id="retained-conflict-evidence"></a>[Retained conflict evidence](pr-graph/recovery.md#retained-conflict-evidence)
 - <a id="reconstruction-and-retained-worktrees"></a>[Reconstruction and retained worktrees](pr-graph/recovery.md#reconstruction-and-retained-worktrees)
 
@@ -140,8 +144,8 @@ The helper requires Node.js 22+ and Git 2.31+. Hosted operations require
 authenticated `gh` or `az` for the selected provider. The helper needs no
 dependency installation or build step. Install the complete `skills/pr-graph/`
 directory globally using the [README installation instructions](../README.md#installation).
-Its scripts use resources in the installed skill directory, not the repository
-it manages. See the references for
+Its scripts use resources in the installed skill directory, not the managed
+repository. See the references for
 [operation plans](../skills/pr-graph/references/commands.md),
 [provider constraints](../skills/pr-graph/references/providers.md), and
 [recovery](../skills/pr-graph/references/safety-and-recovery.md).
@@ -176,7 +180,7 @@ From the repository root, run the helper's local Git and provider-fixture tests:
 node skills/pr-graph/scripts/test.mjs
 ```
 
-The runner forwards Node test-runner options, for example
+The runner forwards options to the Node.js test runner, for example
 `node skills/pr-graph/scripts/test.mjs --test-shard=1/4` or
 `node skills/pr-graph/scripts/test.mjs --test-name-pattern='footer replacement'`.
 With no options it runs the complete suite.

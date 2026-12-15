@@ -85,14 +85,14 @@ function blockFile(root, id) {
   return file;
 }
 
-function readBlock(root, kind, id, cache) {
+function readBlock(root, kind, id, cache, readFile = fs.readFileSync) {
   requireValue(["text", "tree"].includes(kind), "Unsupported retained payload kind.");
   const key = `${root}:${kind}:${id}`;
   if (cache.has(key)) return cache.get(key);
   const file = blockFile(root, id);
   let bytes;
   try {
-    bytes = fs.readFileSync(file);
+    bytes = readFile(file);
   } catch (error) {
     const message = `Cannot read retained payload ${file}: ${error.message}; preserve state and repair explicitly.`;
     if (error.code === "ENOENT") throw new DomainError("PR_GRAPH_EVIDENCE_MISSING", message, { evidencePath: file });
@@ -106,16 +106,20 @@ function readBlock(root, kind, id, cache) {
   return text;
 }
 
-function decode(root, encoded, cache, active = new Set()) {
+function decode(root, encoded, cache, active = new Set(), inspection) {
   requireValue(Array.isArray(encoded), "Invalid retained state encoding.");
   const [kind, value, id] = encoded;
   if (kind === "ref") {
     requireValue(encoded.length === 3 && typeof id === "string" && !active.has(id), "Invalid retained payload reference.");
-    const text = readBlock(root, value, id, cache);
-    if (value === "text") return text;
-    active.add(id);
+    inspection?.reference(value, id);
     try {
-      return decode(root, JSON.parse(text), cache, active);
+      const text = readBlock(root, value, id, cache, inspection?.readFile);
+      if (value === "text") return text;
+      active.add(id);
+      return decode(root, JSON.parse(text), cache, active, inspection);
+    } catch (error) {
+      inspection?.invalidReference(value, id);
+      throw error;
     } finally {
       active.delete(id);
     }
@@ -126,10 +130,10 @@ function decode(root, encoded, cache, active = new Set()) {
     return value;
   }
   requireValue(Array.isArray(value), "Invalid retained state collection.");
-  if (kind === "array") return value.map((v) => decode(root, v, cache, active));
+  if (kind === "array") return value.map((v) => decode(root, v, cache, active, inspection));
   if (["array-parts", "object-parts"].includes(kind)) {
     requireValue(value.length > 0, "Invalid retained collection pages.");
-    const parts = value.map((part) => decode(root, part, cache, active));
+    const parts = value.map((part) => decode(root, part, cache, active, inspection));
     if (kind === "array-parts") {
       requireValue(parts.every(Array.isArray), "Invalid retained array page.");
       return parts.flat();
@@ -146,14 +150,14 @@ function decode(root, encoded, cache, active = new Set()) {
     requireValue(Array.isArray(entry) && entry.length === 2 && typeof entry[0] === "string" &&
       (previous === undefined || previous < entry[0]), "Invalid retained object keys.");
     previous = entry[0];
-    return [entry[0], decode(root, entry[1], cache, active)];
+    return [entry[0], decode(root, entry[1], cache, active, inspection)];
   }));
 }
 
-export function readJson(file, optional = false, cache = new Map()) {
+function readRecord(file, optional, cache, inspection) {
   if (optional && !fs.existsSync(file)) return null;
   try {
-    const value = JSON.parse(fs.readFileSync(file, "utf8"));
+    const value = JSON.parse((inspection?.readFile ?? fs.readFileSync)(file, "utf8"));
     const root = storageRoot(path.resolve(file));
     if (value?.format !== FORMAT) {
       requireValue(!root || !Object.hasOwn(value ?? {}, "format"), "Unsupported retained state format.");
@@ -161,12 +165,20 @@ export function readJson(file, optional = false, cache = new Map()) {
     }
     requireValue(root && value.version === 1 && Object.keys(value).sort().join(",") === "format,value,version",
       "Unsupported retained state envelope or location.");
-    return decode(root, value.value, cache);
+    return decode(root, value.value, cache, new Set(), inspection);
   } catch (error) {
     const message = `Cannot read ${file}: ${error.message}; preserve it and repair explicitly.`;
     if (error.code === "ENOENT") throw new DomainError("PR_GRAPH_EVIDENCE_MISSING", message, { evidencePath: file });
     throw wrapError(error, message);
   }
+}
+
+export function readJson(file, optional = false, cache = new Map()) {
+  return readRecord(file, optional, cache);
+}
+
+export function inspectStoredJson(file, inspection) {
+  return readRecord(file, false, new Map(), inspection);
 }
 
 export function storedJson(ctx, file, value) {

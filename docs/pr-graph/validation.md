@@ -28,8 +28,8 @@ does not make a node review-ready. After mutation, approve a separate
 Changed inputs require a new plan. The helper collects check failures when the
 worktree stays clean. The helper stops if identities change or worktree safety
 checks fail.
-The helper clears pending markers for passing nodes. It leaves unsuccessful
-nodes unvalidated and labels them failed. Validation alone never grants
+The helper clears pending markers for passing nodes. It labels unsuccessful
+nodes as failed and leaves them unvalidated. Validation alone never grants
 readiness, merge permission or a freshness extension.
 See the [full deferral contract](../../skills/pr-graph/references/validation.md#explicit-publish-first-validate-last-plans)
 for accepted allocation actions, selection and approval requirements.
@@ -71,8 +71,8 @@ verifying that commands, checkout hooks and shared writable resources are safe
 to use concurrently. No separate parallel request is required. The skill uses
 serial execution when safety or resources are insufficient, only one node has
 checks, or the user requests it. Direct helper calls remain serial without an
-approved concurrency policy. Each node uses a separate owned worktree unless
-approved warm reuse applies.
+approved concurrency policy. Each node uses a separate worktree owned by the
+helper unless approved warm reuse applies.
 An approved `--validation-environment <json>` policy lets the helper manage one
 to four owned validation workers. The policy identifies ignored cache directories
 and pins environment, toolchain and configuration inputs. It sets a cache-byte
@@ -116,11 +116,11 @@ identities or inputs stop the operation. Validation accepts current snapshots
 and the existing verified-forward freshness grace for `main` and `master`. It never
 renews that grace or refreshes integration snapshots.
 
-Results distinguish newly run checks, retained receipts from the same
-operation, explicit no-check reasons, unavailable or stale inputs, and skipped
-checks. The helper exits with code 0 only when every selected node passes its
-checks or has an explicit reason for running no checks. Otherwise, it returns
-the full JSON report and an error summary, then exits with a nonzero code.
+The report identifies newly run checks and retained receipts from the same
+operation. It labels explicit no-check reasons, unavailable or stale inputs,
+and skipped checks. The helper exits with code 0 only when every selected node
+passes its checks or has an explicit reason for running no checks.
+Otherwise, it returns the full JSON report and an error summary, then exits with a nonzero code.
 `--quiet` suppresses progress, not the summary or report.
 
 The helper rechecks identities, configuration and freshness before updating
@@ -180,7 +180,7 @@ inconclusive, the report does not attribute failures to nodes. New candidates or
 commands need a new approved plan. The helper does not choose new tests during
 execution.
 
-Localization records diagnostic evidence only. The helper does not issue
+The helper records diagnostic evidence for localization. It does not issue
 validation or readiness receipts for localization. Localization does not
 authorize setup, dependency installation, fixes, publication or merge.
 The helper stops after uncertain execution or failed hooks.

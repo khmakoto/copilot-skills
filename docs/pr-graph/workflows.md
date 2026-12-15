@@ -47,10 +47,10 @@ result.
 ```
 
 Prepare `plan transform --graph feature --spec <json>` and approve its exact plan.
-The specification names the active nodes, regular file paths, absolute executable,
-argument array, tool version and complete tool inputs. The helper runs one tool
-command at a time in new worktrees that it owns. It also transforms the combined
-graph snapshot in a separate worktree.
+The specification names the active nodes and regular file paths. It records the
+absolute executable, argument array, tool version and complete tool inputs.
+The helper runs one tool command at a time in new worktrees that it owns.
+It also transforms the combined graph snapshot in a separate worktree.
 
 The helper retains patches, proposal commits and private Git references. Proposal
 commits use normal hooks and signing. The operation leaves source files, graph
@@ -80,7 +80,7 @@ A failed check never authorizes fixes or installations. In ordinary auto mode,
 the user must approve proposal execution. In YOLO mode, the agent may approve it
 only within the task's established limits.
 
-The helper stops after unexpected writes, failed tools, failed hooks, signing
+The helper stops after unexpected writes, tool or hook failures, signing
 failures or interruption. It retains output for inspection. Approve an abort
 before preparing a new plan. Do not retry commands or continue without recovery.
 Approve a separate exact plan before cleanup. See the
@@ -98,9 +98,10 @@ task constraints. File counts do not determine whether to delegate. One agent
 handles small or tightly coupled changes and serial requests. If delegation is
 unavailable, the agent analyzes directly.
 
-Each analysis task records the exact source base and head commits and relevant
-graph identity. Analysts propose owned changes and recommend checks. They cite
-producers and consumers, identify interactions with other tasks and report gaps.
+Each analysis task records the exact source base and head commits. It also
+records the relevant graph identity. Analysts propose owned changes and recommend
+checks. They cite producers and consumers, identify interactions with other tasks
+and report gaps.
 They cannot execute repository code, hooks or validation. They cannot write
 files, move Git references, change graph or hosted state, or approve plans.
 
