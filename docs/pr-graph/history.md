@@ -23,7 +23,7 @@ shared payloads addressed by digest. It verifies and expands each payload before
 checking approval digests or history identities. The helper stops if a payload
 is missing or corrupt. It does not repair payloads automatically.
 
-The helper reads legacy inline records and migrates each record only on its next
+The helper reads legacy inline records. It migrates each record only on its next
 authorized write. Older helpers cannot read the new storage format. Include
 `payloads/` when copying local state. The helper retains all history and preserves
 the existing write and flush order. Portable archives remain self-contained. See
@@ -39,7 +39,7 @@ common base. It then compares the results. The comparison includes
 conflict-resolution changes. The `last-published` baseline requires the helper
 to read back and verify the published result. An attempted write is not enough.
 The `last-validated` baseline may include a recorded reason for running no
-automated checks. The report labels that reason rather than reporting passing
+automated checks. The report labels that reason instead of reporting passing
 tests. The helper reports an error if a baseline is missing. It does not infer a
 baseline.
 
@@ -68,8 +68,8 @@ The report identifies missing evidence and gaps in legacy records.
 Conflicting snapshots and unknown operation identifiers are errors.
 The helper does not select the newest snapshot or substitute today's graph.
 
-You may inspect a historical graph before freshness preflight. The command needs
-neither hosting authentication nor local Git objects. It does not query the
+You may inspect a historical graph before freshness preflight. The command
+requires no hosting authentication or local Git objects. It does not query the
 network, fetch, run checks, write state, or change Git references, indexes or
 worktrees. It does not restore or repair anything.
 Historical pull request metadata, branches, checks and policies do not verify
@@ -79,9 +79,9 @@ current identities, validation or readiness. They do not authorize merging. See 
 ## Divergent logical-node versions
 
 Use `divergence --graph <id> --node <id>` to list competing versions before
-choosing recovery. The report includes the recorded node, retained versions,
-local branch, remote product branch and hosted pull request. Select a comparison
-baseline with `--from last-published`, `--from current` or an exact local retained
+choosing a recovery action. The report includes the recorded node, retained
+versions, local branch, remote product branch and hosted pull request.
+Select a comparison baseline with `--from last-published`, `--from current` or an exact local retained
 version identifier. Without a baseline, comparisons remain unavailable. The
 helper does not invent a common ancestor or choose a version to keep. Output
 defaults to JSON. Use `--format text` to include patches and preservation guidance.
@@ -112,7 +112,7 @@ execution contract.
 Those records do not authorize recovery.
 
 Choose whether to keep an identified version, propose a reviewed combination,
-or retain both as separately modeled work. Before discarding any candidate during
+or retain both as separate changes. Before discarding any candidate during
 recovery, separately approve and verify its object retention. The diagnostic
 provides proposals, not retention receipts. Adoption, import, ownership changes,
 dependency changes and publication still require their own supported exact
@@ -160,7 +160,7 @@ disclosure.
 
 The archive preserves version identifiers, interrupted candidate versions and
 records of splits and folds. It retains historical publication and validation
-baselines. Inspect them offline without the source checkout. Missing
+baselines. You can inspect them offline without the source checkout. Missing
 objects block export. The archive reports gaps in legacy records when evidence
 is incomplete.
 

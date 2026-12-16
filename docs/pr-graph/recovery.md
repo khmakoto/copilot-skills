@@ -10,8 +10,8 @@ the workflow and recovery requirements.
 
 Per-node reports separate integration freshness, branch identity, and
 validation status. Integration branches named `main` or `master` allow a
-3-hour freshness grace for verified forward movement. This avoids repeated
-source rewrites during review. The grace period does not apply to merging.
+3-hour freshness grace for verified forward movement. The grace period avoids
+repeated source rewrites during review. It does not apply to merging.
 
 The grace period starts at the recorded start time of the latest successful
 fetch of the current tip. It does not start at fetch completion or plan
@@ -29,7 +29,7 @@ The helper supports legacy `visualstudio.com/DefaultCollection` repository URLs.
 Before a long reconstruction or continuation, compare the remaining grace with
 measured durations of similar operations. Allow extra time for hooks and
 validation. If the grace period may expire, refresh and replan unless the user
-specifically requests a separate operation-only extension. Establish recovery
+requests a separate operation-only extension. Establish recovery
 constraints for pending operations before moving Git references.
 
 When the user explicitly requests an interrupted-operation extension, prepare
@@ -79,6 +79,36 @@ Only `status` accepts `--offline`. Normal online checks remain unchanged. The
 report does not renew freshness or authorize recovery, continuation or retries.
 Use live readback to investigate unknown remote effects. Subsequent operations
 still require normal observations and exact approvals.
+
+### Retained storage inventory
+
+Inspect retained-state growth without fetching or changing anything:
+
+```text
+node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" storage --repo "<repo>" --format text
+```
+
+The report covers the repository-wide state shared by linked worktrees. It
+counts regular files and logical file bytes by category, including journals,
+history receipts, payloads, execution evidence and operation worktrees. Unique
+payload bytes are separate from overlapping per-record reference totals.
+These totals do not measure allocated disk space or exclusive ownership of
+Git objects.
+
+The scan follows payload references in recognized records and their payloads.
+It reports unsupported namespaces, corrupt or missing evidence, symlinks,
+unavailable worktrees and changes detected during the scan.
+It never follows symlinks or reads working-file contents.
+The command defaults to JSON. Exit code 2 means the report is incomplete.
+The scan is not an atomic snapshot, even when complete. It does not verify
+operation success.
+
+Unreferenced candidates and temporary files remain retained evidence.
+**Nothing in this report is safe-deletion advice or cleanup authorization.**
+The command needs no saved graph, authentication or freshness preflight.
+It rejects graph filters and execution limits. It does not write or repair
+state, migrate records, run garbage collection or change retention rules. See the
+[full accounting contract](../../skills/pr-graph/references/commands.md#retained-storage-inventory).
 
 ### Retained conflict evidence
 
@@ -149,7 +179,7 @@ worktree from a completed or aborted operation in the same graph and repository.
 The plan records the worktree's identity and HEAD. The helper rechecks both
 before applying the plan. It records the ownership transfer in both journals.
 It preserves the worktree's path and installed tools that Git ignores.
-Earlier owners cannot recover or clean the transferred worktree.
+The helper refuses recovery or cleanup under an earlier owner's operation.
 
 The helper transfers verified reconstruction receipts from compatible
 journals. It reuses committed results only when the parent, patch,
@@ -243,9 +273,9 @@ candidates require an exact receipt from a completed local-only sync or absorb
 operation in the source clone. Their recorded publication must remain unchanged.
 
 The helper preserves prior snapshots and the destination's remote and backup
-settings. It atomically updates only approved, unoccupied local branches. It
-never pushes, edits pull requests, changes integration branches or worktrees,
-uploads backups, or executes imported commands. It clears imported validation
+settings. It updates only approved, unoccupied local branches in an atomic
+transaction. It never pushes, edits pull requests, changes integration branches
+or worktrees, uploads backups, or executes imported commands. It clears imported validation
 commands and results, readiness, freshness timestamps, and composition evidence.
 Configure validation before subsequent source-changing operations. Resume
 interrupted imports with `continue` and the original operation identifier and

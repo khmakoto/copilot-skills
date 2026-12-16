@@ -35,7 +35,7 @@ Read the relevant action reference before preparing a plan:
 - [Content transformations](transformations.md): approved isolated tool proposals,
   complete-input deterministic reuse, aggregate/per-node previews and separate absorb allocation.
 - [Retained state storage](state-storage.md): shared immutable payloads, durable
-  record publication, corruption diagnostics and legacy-helper compatibility.
+  record publication, read-only storage accounting, corruption diagnostics and legacy-helper compatibility.
 - [Publication exclusions](publication-exclusions.md): persistent local-only
   node/lineage restrictions, exact outbound scope, release approval and limits.
 - [Review freezes](review-freezes.md): explicit authored-content or exact-review
@@ -49,6 +49,7 @@ node "<helper>" preflight --repo "<repo>" --remote enterprise --provider github
 node "<helper>" analyze --repo "<repo>" --base "<integration-ref>" --head "<source>"
 node "<helper>" status --repo "<repo>" --graph feature
 node "<helper>" status --repo "<repo>" --graph feature --offline
+node "<helper>" storage --repo "<repo>" --format text
 node "<helper>" conflicts --repo "<repo>" --graph feature --operation "<full-operation-digest>"
 node "<helper>" conflicts --repo "<repo>" --graph feature --operation "<full-operation-digest>" --inspect-worktree --format text
 node "<helper>" view --repo "<repo>" --graph feature
@@ -71,9 +72,83 @@ node "<helper>" plan review-freeze --repo "<repo>" --graph feature --spec "<free
 Commands emit JSON except `help` and `view`. Failures emit a JSON error to stderr
 and exit nonzero. Errors include the retained operation ID when applicable.
 `doctor` is read-only; it does not repair state implicitly.
-`history`, `interdiff`, `operation-diff`, `divergence`, and `conflicts` also accept
+`history`, `interdiff`, `operation-diff`, `divergence`, `conflicts`, and `storage` also accept
 `--format text`; their default is JSON. Historical
 `view --operation ... --side before|after` defaults to text and accepts `--format json`.
+
+### Retained storage inventory
+
+```text
+node "<helper>" storage --repo "<repo>"
+node "<helper>" storage --repo "<repo>" --format text
+```
+
+`storage` is a repository-wide, read-only inventory of
+`<git-common-dir>/pr-graph/`, shared by linked worktrees. It needs no saved graph,
+authentication or freshness preflight. Only `--repo`, `--format json|text` and
+`--quiet` are accepted. Graph filters would misrepresent shared-payload totals;
+`--execution-limits` is refused because it can write subprocess evidence.
+An absent state directory is an empty complete scan, not created by inspection.
+
+JSON is the default. The report includes:
+
+- `complete`, `diagnostics`: whether enumeration, recognized record closures and
+  recorded worktree scans completed without detected gaps. Diagnostics contain
+  codes and state-relative paths, never parser excerpts, patches or command output.
+- `totals`, `categories`: regular-file counts and logical file-byte totals.
+  Categories partition files into graphs, journals, history receipts, canonical
+  payloads, executions, worktrees, imported archives, publication policies,
+  metadata, atomic-publication temporaries and other files. Files inside operation
+  worktrees stay in `worktrees`, including ignored/untracked files and `.git`
+  pointer files; Git administrative data outside the state directory is excluded.
+- `payloads.unique`, `referenced`, `shared`, `unreferencedCandidates`:
+  canonical payload-file totals, files reached from at least one recognized record,
+  files reached from multiple records, and files not reached during this scan.
+  `shared` is a subset of `referenced`, not an additional byte category.
+  `referenceCoverageComplete` is false when unsupported, corrupt, missing,
+  unsafe or changing evidence prevents a complete reference inventory.
+  Candidates are provisional whenever coverage is incomplete, and are never
+  a garbage-collection or safe-deletion set, even with complete coverage.
+- `records`: per-record closure completeness, distinct payload addresses and
+  observed payload-file bytes, counted once per address per record. These
+  overlapping totals also appear as `payloads.perRecordReferences` and
+  `perRecordBytes`. Never add them to unique payload or overall byte totals.
+  Failed records can contain partial reference totals; missing/unsafe payloads
+  contribute addresses but no observed file bytes.
+- `worktrees`: discovered operation-tree directories and explicitly recorded
+  local tree paths, deduplicated by path, with source journals, regular-file
+  counts/bytes and `present`, `missing`, `unsafe` or `inaccessible` status.
+  Presence is not Git registration, ownership, cleanliness or operation success.
+  Missing trees may have been cleaned separately; the inventory does not infer why.
+
+Envelope roots include graphs, operation journals and history receipts, plus
+their recognized record-publication temporaries. The normal storage decoder
+verifies nested payload addresses, encodings and collection pages. Legacy
+inline records, imported archives, publication policies, history origin, lock
+metadata, and known execution intent/outcome/plan/ledger records are also
+recognized; ref-shaped inline user data is not a storage reference. Unknown
+namespaces/files and uninspected temporaries make coverage incomplete.
+
+Symlinks and special files are not followed or counted as regular-file bytes.
+Unreadable paths, missing/corrupt references, unavailable recorded worktrees and
+detected concurrent changes remain explicit diagnostics. Enumeration and reads
+are checked against observed filesystem metadata; this is a best-effort scan,
+not an atomic or writer-excluding snapshot. `complete` does not mean all
+unreferenced payload contents or logical operation receipts were validated.
+
+Logical bytes count file lengths per path, including separate hard-link paths.
+They are not physical allocated disk usage, decoded/expanded logical payload
+sizes, or exclusive Git-object ownership. Git objects, refs/pins, external/user
+worktrees, outside Git administrative directories and symlink targets are
+excluded. The helper does not read working-file contents, invoke hosting, fetch,
+run hooks, refresh indexes, acquire mutation locks, migrate records or write state.
+All candidates, temporary files, execution directories, pins and worktrees remain
+retained evidence; no cleanup, compaction, retention-policy change or repair is authorized.
+
+Exit 0 means no scan gaps were detected, exit 2 means the JSON/text report is
+incomplete, and exit 1 means the command could not run (for example invalid flags
+or repository discovery failure). No exit status establishes freshness,
+validation, readiness, successful execution, safe deletion or recovery authority.
 
 ### Structured refusal errors
 

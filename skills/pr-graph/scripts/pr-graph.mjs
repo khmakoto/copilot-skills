@@ -17,6 +17,7 @@ import { preflight } from "./lib/preflight.mjs";
 import { executionLimits, setExecutionContext, withExecution } from "./lib/execution.mjs";
 import { errorRecord, errorFromRecord } from "./lib/errors.mjs";
 import { conflicts, renderConflicts } from "./lib/conflicts.mjs";
+import { storageInventory, renderStorageInventory } from "./lib/storage-inventory.mjs";
 
 const HELP = `pr-graph (Node.js 22+, Git 2.31+)
 
@@ -37,6 +38,7 @@ Read-only:
   divergence --graph <id> --node <id> [--from <local-version|current|last-published|last-validated>]
              [--archive <imported-archive-digest>] [--format json|text]  Diagnose drift; no fetch/pins
   history-archives --graph <id>
+  storage [--format json|text]  Repository-wide retained file bytes and payload sharing; no cleanup
   history|interdiff ... --archive <imported-archive-digest>  Explicit imported evidence only
   interdiff --graph <id> --node <id> --from <version|last-published|last-validated|current>
             [--to <version|current>] [--format json|text]
@@ -134,6 +136,10 @@ export function main(argv) {
   const { flags, positional } = args(argv);
   const [command, action] = positional;
   if (!command || command === "help") return process.stdout.write(HELP);
+  if (command === "storage") requireValue(positional.length === 1 &&
+    Object.keys(flags).every((key) => ["repo", "format", "quiet"].includes(key)) &&
+    (flags.format === undefined || ["json", "text"].includes(flags.format)),
+  "Storage accepts only --repo, --format json|text and --quiet; no graph filter or execution limits.");
   requireValue(flags["execution-limits"] === undefined ||
     !(command === "view" && (flags.operation !== undefined || flags.side !== undefined)),
   "Historical view does not accept --execution-limits; inspection must not write retained subprocess evidence.");
@@ -161,6 +167,12 @@ function execute(flags, command, action) {
     const report = preflight({ cwd, provider: flags.provider, remote: flags.remote });
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     process.exitCode = report.status === "fail" ? 1 : report.status === "unverified" ? 2 : 0;
+    return report;
+  }
+  if (command === "storage") {
+    const report = storageInventory(git.context(flags.repo ?? process.cwd()));
+    process.stdout.write(`${flags.format === "text" ? renderStorageInventory(report) : JSON.stringify(report, null, 2)}\n`);
+    process.exitCode = report.complete ? 0 : 2;
     return report;
   }
   requireValue(flags["history-policy"] === undefined || (command === "plan" && action === "sync"),

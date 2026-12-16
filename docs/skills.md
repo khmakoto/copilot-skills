@@ -15,7 +15,7 @@ The skill analyzes a local or remote repository and ranks possible improvements.
 It covers product behavior, engineering practices, reliability, security,
 accessibility, delivery, and design.
 
-The skill presents one suggestion at a time for the user to refine or triage.
+The skill presents one suggestion at a time. The user can refine or triage it.
 The user must confirm the exact contents before the skill prepares a GitHub
 issue or Azure DevOps work item.
 
@@ -106,8 +106,8 @@ or a local Git branch. It reports defects, regressions, vulnerabilities,
 compatibility problems and gaps in test coverage.
 
 The agent reviews every changed hunk. It checks state and lifecycle behavior.
-It checks whether tests are valid. It identifies the behavioral branches they
-cover. When needed, it runs focused checks for user interface interactions,
+It checks whether tests are valid and which behavioral branches they cover.
+When needed, it runs focused checks for user interface interactions,
 wrappers and adapters, design systems, reactive state, service contracts and
 package boundaries.
 
@@ -165,7 +165,7 @@ renders the complete recorded graph at one exact retained operation.
 It includes dependency topology and recorded metadata.
 It defaults to text and accepts `--format json`.
 It distinguishes persisted snapshots, unproven candidates and unavailable
-evidence, and refuses conflicting snapshots. It can run before freshness
+evidence. It refuses conflicting snapshots. It can run before freshness
 preflight without network queries, hosting authentication or mutations.
 Recorded branches, pull requests and checks do not verify current identities or
 authorize readiness or merging. Ordinary `view` retains live inspection. See
@@ -205,6 +205,16 @@ share these payloads. The helper reads legacy inline state. Older helpers cannot
 read state written in the new format. Keep `payloads/` with local state backups.
 Portable history archives remain self-contained. They do not authorize execution.
 See [storage compatibility](../skills/pr-graph/references/state-storage.md).
+
+Use read-only `storage --repo "<repo>" [--format text]` to inventory retained
+file counts and logical bytes across the repository. The command follows
+shared-payload references and counts execution evidence and operation worktrees.
+It reports incomplete scans, unknown namespaces, corrupt or missing evidence,
+and changes detected during the scan. Logical bytes do not measure allocated
+disk space or ownership of Git objects. The command requires no freshness
+preflight and does not repair or delete anything. Its report does not authorize
+deleting unreferenced candidates. See
+[storage inventory](pr-graph/recovery.md#retained-storage-inventory).
 
 The helper preserves exception messages in error reports. Quiet and progress
 modes return the same stable error codes. Both include bounded context with
@@ -340,9 +350,9 @@ evidence. They do not retain current validation or authorization. See
 Local-only sync records approved source repairs for each owner and verifies the
 complete corrected combined tree. A separately approved
 `sync --history-policy append-only` preserves product and helper ancestry.
-The helper synchronizes exact trees and retains full-tree proofs. Explicit early
-source repairs run through normal hooks. The policy remains in effect for
-publication. It does not support reshaping, adoption, restore or retargeting.
+The helper synchronizes exact trees and retains full-tree proofs. It runs
+explicit early source repairs through normal hooks. The policy remains in effect
+for publication. It does not support reshaping, adoption, restore or retargeting.
 Review freezes and other safety requirements still apply. See
 [local-only sync](pr-graph/workflows.md#local-only-sync).
 
@@ -362,17 +372,17 @@ setup-script execution and disclosure of unpublished or discarded source and
 metadata.
 
 The agent uses the task and verified repository evidence to establish the exact
-source, destination, access permissions and limits on retained data. The agent
-stops the operation if intent or destinations are missing or ambiguous. It also
-stops if remote effects remain unresolved. Plans, digests, freshness, validation,
-hooks and provider policies remain mandatory. `--yolo` is not a helper flag. Its permission ends
-with this task and invocation and does not apply to other skills. Ordinary
-`--auto` remains unchanged. See the
+source and destination. It records access permissions and limits on retained
+data. The agent stops the operation if intent or destinations are missing or
+ambiguous. It also stops if remote effects remain unresolved. Plans, digests, freshness, validation,
+hooks and provider policies remain mandatory. `--yolo` is not a helper flag.
+Its permission ends with this task and invocation and does not apply to other
+skills. Ordinary `--auto` remains unchanged. See the
 [complete matrix](../skills/pr-graph/references/yolo-mode.md) and
 [examples](pr-graph/authorization.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations require
