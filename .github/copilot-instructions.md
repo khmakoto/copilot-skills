@@ -244,7 +244,8 @@ Fixture coverage is not live provider certification.
   setup explicitly approved in the same task and invocation. History transfer
   needs a separate invocation-scoped opt-in
   covering exact source, destination and retained-data scope. Merging,
-  source/ref/worktree deletion/cleanup, PR closure, restore, general adoption, graph
+  source/ref/worktree deletion/cleanup, PR closure, undo (including interrupted-undo
+  abort), restore, general adoption, graph
   import, checkpoint, new conflict fixes and other recovery retain human gates.
   Ordinary auto mode may reuse an already-approved matching conflict resolution
   without a first-reuse prompt under the skill's current-input/context evidence

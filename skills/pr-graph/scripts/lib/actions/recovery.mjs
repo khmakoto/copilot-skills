@@ -120,6 +120,7 @@ export function createRecoveryActions(io) {
       `Operation worktree was transferred to ${journal.worktreeReusedBy}; recover or clean its latest owner instead.`);
     const recovery = recoverySupport(journal, action);
     if (recovery.kind === "validation") return seal(validationRecoveryPlan(ctx, action, options, journal));
+    if (recovery.kind === "undo") return seal(io.undoRecoveryPlan(ctx, action, options, journal));
     const graph = state.load(ctx, journal.plan.graph?.id ?? options.graph, true);
     const cwd = worktreePath(ctx, journal);
     return recoveryHandlers[action].plan(ctx, action, options, journal, graph, cwd);
@@ -138,6 +139,7 @@ export function createRecoveryActions(io) {
       requireValue(plan.validationRecovery, "Validation recovery requires its own exact plan.");
       return applyValidationRecovery(ctx, plan, journal);
     }
+    if (recovery.kind === "undo") return io.applyUndoRecovery(ctx, plan, journal);
     const cwd = worktreePath(ctx, journal);
     return recoveryHandlers[plan.action].apply(ctx, plan, journal, cwd);
   }

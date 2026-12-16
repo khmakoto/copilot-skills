@@ -2,7 +2,7 @@
 name: pr-graph
 description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, propose approved content transformations, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, propose transformations across graph nodes, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | undo | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -160,7 +160,7 @@ including the [conditional approvals](references/auto-mode.md#conditional-auto-a
 
 Keep exact saved plans, `--yes --approve <digest>`, freshness, leases, hooks,
 validation and provider policies. Merging, source/ref/worktree deletion, PR
-closure, exclusion release, review freeze/unfreeze, restore, general adoption,
+closure, exclusion release, review freeze/unfreeze, undo, restore, general adoption,
 graph import, checkpoint and new setup/conflict/check fixes retain human gates
 outside the documented exceptions. History transfer needs its separate
 invocation-scoped opt-in.
@@ -556,6 +556,24 @@ candidate. Report missing snapshots and objects rather than inferring success
 or silently comparing against today's graph. This command does not undo,
 reconcile, compensate, fetch, repair, publish, run checks or renew freshness.
 Normal preflight and all recovery/side-effect approvals remain unchanged.
+
+For an explicitly requested reversal of a completed local operation, use
+`plan undo --graph <id> --operation <exact-digest>` and the
+[local undo contract](references/recovery-commands.md#undo-completed-local-operations).
+Inspect both retained snapshots and exact ref moves, including deletion of
+node/helper refs created by that operation. Require concrete human approval in
+ordinary auto mode; explicit YOLO may approve a requested in-scope undo, never
+an inferred rollback to hide a failure. Only newest-first completed local
+reconstruction/undo operations qualify. Remote attempts, incomplete evidence,
+append-only policy, occupied rewrites, policy/PR/landing changes and later
+dependent operations block undo. This local-only exception needs no freshness
+fetch or hosting authentication. It restores exact existing snapshots and
+historical receipts, not current validation/readiness or renewed freshness;
+subsequent sync, publication and merge retain all normal gates.
+Undo never deletes history, pins or worktrees, executes stored commands, or
+compensates remote effects. Interrupted undo has its own termination-backed
+continuation/readback and exact local-abort path; do not use general reconciliation
+or cleanup to recover it.
 
 When drift blocks work, use [divergence diagnostics](references/divergence.md)
 before choosing recovery. Show exact candidate identities, provenance, retained

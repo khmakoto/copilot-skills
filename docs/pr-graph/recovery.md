@@ -52,6 +52,43 @@ graph freshness, grants validation or readiness, or permits merge grace. See the
 
 ## Reconstruction and recovery
 
+### Undo completed local operations
+
+```text
+node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" plan undo --repo "<repo>" --graph feature --operation "<completed-operation-digest>" --out "<new-plan>"
+node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" apply --repo "<repo>" --plan "<new-plan>" --yes --approve "<undo-plan-digest>"
+```
+
+Use undo to restore the manifest saved before a completed local operation and
+its exact node and helper branch references. Supported operations are `add`,
+`deps`, `split-node`, `fold`, `remove`, `absorb`, `sync` and `undo`.
+The helper refuses undo after recorded remote writes or write attempts.
+It also refuses undo with incomplete evidence, append-only rewinds or changes
+to policy, pull requests or landing evidence. It never rewrites an occupied branch.
+Undo later operations first. You may also undo an undo.
+The helper removes node and helper branch references that the original operation
+created, with exact leases. It retains history, commits, pins and worktrees.
+It never moves integration or backup branches.
+
+The plan records exact manifests, local references and retained commit and tree
+proofs. When you apply the plan, the helper rechecks them. It changes references
+in one atomic transaction through normal reference hooks.
+Undo needs no network, hosting authentication or freshness preflight.
+It runs no stored checks or reconstruction commands.
+Restored verification timestamps and receipts remain historical.
+They do not establish new validation, readiness, freshness or merge permission.
+Later operations retain their normal approval and safety requirements.
+
+Undo and aborting an interrupted undo require human approval even in ordinary
+auto mode. In explicit YOLO mode, the agent may approve an exact reversal that
+the user requested within the task's scope.
+After interruption, continue the original exact plan only after verifying
+subprocess termination and reading back the complete pre-undo or post-undo state.
+Before the helper saves the graph, restore the pre-undo references through a
+separately approved `plan abort --operation <undo-digest>`.
+Undo does not support general `resolve`, `reconcile` or `cleanup` recovery. See the
+[complete contract](../../skills/pr-graph/references/recovery-commands.md#undo-completed-local-operations).
+
 ### Offline recovery diagnostics
 
 When hosting or authentication is unavailable, inspect retained local state:
@@ -103,8 +140,8 @@ The command defaults to JSON. Exit code 2 means the report is incomplete.
 The scan is not an atomic snapshot, even when complete. It does not verify
 operation success.
 
-Unreferenced candidates and temporary files remain retained evidence.
-**Nothing in this report is safe-deletion advice or cleanup authorization.**
+Unreferenced candidates and temporary files are still evidence.
+**This report does not identify files as safe to delete or authorize cleanup.**
 The command needs no saved graph, authentication or freshness preflight.
 It rejects graph filters and execution limits. It does not write or repair
 state, migrate records, run garbage collection or change retention rules. See the
@@ -274,9 +311,10 @@ operation in the source clone. Their recorded publication must remain unchanged.
 
 The helper preserves prior snapshots and the destination's remote and backup
 settings. It updates only approved, unoccupied local branches in an atomic
-transaction. It never pushes, edits pull requests, changes integration branches
-or worktrees, uploads backups, or executes imported commands. It clears imported validation
-commands and results, readiness, freshness timestamps, and composition evidence.
+transaction. It never pushes, edits pull requests or changes integration branches
+or worktrees. It never uploads backups or executes imported commands.
+It clears imported validation commands and results, readiness, freshness
+timestamps, and composition evidence.
 Configure validation before subsequent source-changing operations. Resume
 interrupted imports with `continue` and the original operation identifier and
 approval digest.

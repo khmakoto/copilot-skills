@@ -35,7 +35,7 @@ failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements below apply to interactive mode and ordinary
@@ -51,7 +51,7 @@ preserve user work. It must pause when outcomes are uncertain.
 | [Validation](pr-graph/validation.md) | Standalone checks, bounded parallel execution, publish-first ordering and regression localization. |
 | [History](pr-graph/history.md) | Node history, interdiff, divergent versions, operation-wide diffs and portable evidence. |
 | [Authorization](pr-graph/authorization.md) | Interactive, auto and YOLO approval boundaries, plus progress reporting. |
-| [Recovery](pr-graph/recovery.md) | Freshness, offline diagnostics, read-only storage inventory, reconstruction, retained worktrees, adoption and graph import. |
+| [Recovery](pr-graph/recovery.md) | Freshness, undo for completed local operations, offline diagnostics, read-only storage inventory, reconstruction, retained worktrees, adoption and graph import. |
 
 ## Example requests
 
@@ -73,7 +73,7 @@ approval. See [auto mode](pr-graph/authorization.md#auto-mode-and-progress) and
 [YOLO mode](pr-graph/authorization.md#yolo-mode) before letting the agent approve
 actions.
 
-For installation diagnostics, use this request:
+To check installation prerequisites, use this request:
 
 ```text
 /pr-graph Check local prerequisites for this repository without fetching or installing anything.
@@ -88,6 +88,7 @@ It never renews freshness.
 /pr-graph Sync graph feature locally after model lands. Rebuild dependent nodes and run their required checks, but do not push or update pull requests.
 /pr-graph Run the configured checks for model and its transitive dependents in graph feature. Rerun successful checks too, report every result, and do not reconstruct, fix or publish anything.
 /pr-graph Inspect interrupted operation <operation-digest> in graph feature. Separate verified effects from unknown outcomes and propose recovery without retrying writes.
+/pr-graph Undo completed local operation <operation-digest> in graph feature. Show the exact restored manifest and ref moves; do not compensate remote effects.
 ```
 
 ## Detailed topics

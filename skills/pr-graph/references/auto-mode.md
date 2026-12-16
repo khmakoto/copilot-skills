@@ -81,6 +81,7 @@ outside the helper.
   establish the outcome, pause and ask.
 - **Local `abort`:** Use only when necessary to safely replan the original task,
   with no remote effects, unchanged expected refs, and no occupied branch moves.
+  This allowance excludes interrupted undo; its ref deletion/recreation needs human approval.
   Preserve new refs, snapshots, dirty work, and retained worktrees. Do not
   automatically abandon the task. Compensation for remote effects and cleanup
   still need human approval.
@@ -183,13 +184,20 @@ auto allowance only when allocation was requested and ownership is unambiguous.
 **Always ask for concrete approval** before merging, source removal (`remove`),
 branch/worktree deletion or cleanup, closing retired PRs, publication-policy
 changes (especially exclusion release/relaxation), explicit review freeze/unfreeze
-(`review-freeze`), restore, `adopt`, `import-graph`, or `checkpoint`, except for
+(`review-freeze`), `undo`, restore, `adopt`, `import-graph`, or `checkpoint`, except for
 the narrow landing-only adoption allowance above. Ask before new conflict resolutions, installations, or fixes
 for failed checks/hooks, except for verified setup replay above and the
 repeat-resolution rule below. Actions outside the routine list
 and conditional allowances above also need human approval. Inspect all plan
 effects: a routine plan containing an unapproved backup upload still needs a
 prompt. Never silently disable backup to avoid that prompt.
+
+`undo` always needs a new exact human-approved plan in ordinary auto mode,
+even when the original local operation was auto-approved or the user requests
+its reversal. The conditional local-abort allowance is not permission to undo
+a completed operation. An interrupted undo's `abort` also needs human approval;
+it can recreate or delete branch refs and must not inherit that allowance.
+Read the [undo contract](recovery-commands.md#undo-completed-local-operations).
 
 **Pause and ask on blockers:** conflicts, failed validation or hooks, missing
 tooling, unexplained divergence, unsafe worktree updates, ambiguous

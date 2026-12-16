@@ -5,6 +5,7 @@ import { realize, verifyComposition } from "../changes.mjs";
 import { resolveProvider, identity } from "../providers/index.mjs";
 import { nodeDetails, step } from "../progress.mjs";
 import { defineAction, graphRecovery, noRecovery } from "./contracts.mjs";
+import { planUndo, executeUndo, undoRecoveryPlan, applyUndoRecovery, completedUndo } from "../undo.mjs";
 
 export function createSnapshotActions(io) {
   function planRestore(ctx, action, options) {
@@ -112,6 +113,16 @@ export function createSnapshotActions(io) {
   }
 
   const actions = [
+    defineAction("undo", {
+      planSchema: { kind: "undo", required: ["graph", "previous", "previousDigest", "operation",
+        "sourceJournalDigest", "expectedLocal", "refMoves", "treeProofs", "abortedUndos"] },
+      effects: { localRefs: true }, auto: "human",
+      recovery: Object.freeze({ kind: "undo", actions: Object.freeze(["abort"]) }),
+      plan: planUndo,
+      apply: (ctx, plan) => io.applyGraph(ctx, plan,
+        (context, approved, journal) => executeUndo(context, approved, journal, io)),
+      completed: completedUndo,
+    }),
     defineAction("restore", {
       planSchema: { kind: "restore", required: ["graph", "backupRef", "expectedLocal"] },
       effects: { localRefs: true }, auto: "human", recovery: graphRecovery,
@@ -130,5 +141,5 @@ export function createSnapshotActions(io) {
       apply: (ctx, plan) => io.applyGraph(ctx, plan),
     }),
   ];
-  return { actions };
+  return { actions, undoRecoveryPlan, applyUndoRecovery };
 }

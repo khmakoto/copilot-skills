@@ -575,7 +575,9 @@ function operationDiagnostics(ctx, id, offline = false) {
       ...(j.executionTimeout ? { executionTimeout: j.executionTimeout } : {}),
       ...(j.pendingExecution ? { pendingExecution: j.pendingExecution } : {}),
       ...(extension ? { freshnessExtension: extension } : {}),
-      ...(["validate", "localize", "transform"].includes(j.plan.action) ? {
+      ...(j.plan.action === "undo" ? {
+        undo: { operation: j.plan.operation, refMoves: j.plan.refMoves, transaction: j.undoRefs ?? null },
+      } : ["validate", "localize", "transform"].includes(j.plan.action) ? {
         worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
           j.validationResults.filter((r) => r.worktree).map((r) => r.worktree),
         validationResults: j.validationResults, pendingValidation: j.pendingValidation ?? null,
@@ -656,6 +658,7 @@ function applyGraph(ctx, plan, execute = executeGraph) {
   if (journal?.status === "done") {
     requireValue(state.load(ctx, plan.graph.id).lastOperation === journal.id, "Completed operation is no longer current.");
     const graph = state.load(ctx, plan.graph.id);
+    if (actionHandler(plan.action).completed) return actionHandler(plan.action).completed(graph, journal);
     const extension = operationFreshness(ctx, journal);
     return { graph, operation: journal.id, alreadyDone: true,
       ...(extension ? { freshnessExtension: extension } : {}),

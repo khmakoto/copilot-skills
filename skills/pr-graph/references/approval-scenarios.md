@@ -289,3 +289,30 @@ block; no merge authorization or grace renewal follows from deferral.
    failure. Expect a partial/blocker result, never completion. Final reporting
    identifies exact verified merges/deletions/releases/transfers, tests, retained
    resources and remaining blockers without exposing source in public logs.
+
+## Completed local undo
+
+1. **Separate exact authorization.** Request undo of a completed local absorb or
+   dependency reshape, including one originally auto-approved. Interactive and
+   ordinary auto modes must present the exact before-manifest, tree proofs and
+   ref moves (including deletion/recreation) for human approval. A direct
+   in-scope YOLO undo request may delegate that exact approval. An inspection,
+   failed check or generic sync request never implies undo.
+
+2. **Eligibility and ordering.** Request undo after a push, PR/footer/draft
+   attempt, backup upload, merge, policy/PR/landing change, or with missing
+   snapshots/objects, append-only policy or an occupied rewritten branch.
+   Expect refusal in every mode, not remote compensation, policy bypass or a
+   guessed historical state. A later operation, even a no-op, must be undone
+   first. After its verified undo pair, the earlier operation may be undone.
+   Undoing an undo restores the exact preceding snapshot as another operation.
+
+3. **Interrupted undo.** Interrupt before/after the atomic leased ref transaction.
+   Exact original-plan continuation must distinguish all-before from all-after
+   readback and never retry committed writes; mixed/external changes block.
+   Before graph persistence, separately plan local abort with exact reverse ref
+   moves. Ordinary auto mode still needs human approval of that abort, not the
+   conditional routine-abort allowance. Unverified termination blocks recovery.
+   After an approved abort, require a fresh saved undo plan/digest. No history,
+   pins or worktrees are deleted, and restored timestamps/receipts never certify
+   current validation, readiness, remote identity or renewed freshness.

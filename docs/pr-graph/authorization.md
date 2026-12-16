@@ -52,9 +52,11 @@ and inputs. A matching command or lockfile alone is not enough. New or failed
 setup, changed inputs, and unverifiable evidence require approval.
 
 Outside the documented exceptions, the user must approve merges, source removal,
-Git reference or worktree cleanup, and pull request closure. Restore, general
+Git reference or worktree cleanup, and pull request closure. Undo, restore, general
 adoption, graph import, checkpoint, new conflict fixes, new installations, and
 fixes for failed checks or hooks also require human approval.
+Undoing a completed local operation and aborting an interrupted undo both need
+exact human approval. The conditional local-abort allowance does not cover them.
 If readback leaves a remote outcome unknown, the agent pauses instead of
 retrying the write. History transfer requires separate permission for the current
 invocation. The helper still requires plan digests, freshness checks, leases,
@@ -69,8 +71,8 @@ The helper writes progress to standard error by default. For each node, it shows
 phase, branch, pull request identity, validation commands and results, and elapsed
 time. Results on standard output remain unchanged. Interactive terminals use
 colors and spinners. The helper uses plain lines for redirected output.
-Quiet steps emit a progress update every two minutes. Reconstruction validation shows command output
-only on failure.
+Quiet steps emit a progress update every two minutes.
+Validation during reconstruction shows command output only on failure.
 Standalone validation returns the output of every recorded check. The agent
 reports work outside the helper, including freshness preflight and pull request
 diagrams. It does not repeat every helper line. The helper's `--quiet` flag
@@ -95,9 +97,9 @@ A request to split locally does not authorize publication, merge, cleanup or
 history transfer.
 
 The [complete authorization matrix](../../skills/pr-graph/references/yolo-mode.md)
-covers routine operations, all supported recovery, restore, general adoption,
-graph import, checkpoint, new conflict resolutions, setup, fixes for failed
-checks or hooks, backup changes, publication-exclusion release, and history
+covers routine operations, all supported recovery, requested local undo, restore,
+general adoption, graph import, checkpoint, new conflict resolutions, setup,
+fixes for failed checks or hooks, backup changes, publication-exclusion release, and history
 export and import. The agent reviews and saves exact plans and supplies
 `--yes --approve <digest>`. It does not disable checks. It reviews policy releases
 and transfers as separate operations.
@@ -110,7 +112,8 @@ storage cost.
 
 The user's task and verified context must establish these details without
 ambiguity. The agent then approves the exact payload without another prompt.
-This includes the history-transfer opt-in or any necessary exclusion release.
+This approval covers the history-transfer opt-in or any necessary exclusion
+release.
 An explicit "keep local" constraint still forbids release. The agent asks the
 user if destinations or access are unknown or ambiguous. It asks if
 disclosure exceeds the established limits.
@@ -137,8 +140,8 @@ remain unresolved. It also stops the affected operation if worktrees or locks
 are unsafe. It stops if freshness checks, validation or hooks fail. The helper
 blocks the operation when provider-policy results are unknown, pending or failed.
 The agent may diagnose the failure and approve a supported fix within the task's
-scope when the evidence justifies it.
-It then reruns checks. It never retries writes whose outcomes are unknown.
+scope when the evidence justifies it. After a fix, it reruns checks.
+It never retries writes whose outcomes are unknown.
 It never bypasses policies. The helper reports progress and verified completion
 in both YOLO and auto modes.
 

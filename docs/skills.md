@@ -171,6 +171,20 @@ Recorded branches, pull requests and checks do not verify current identities or
 authorize readiness or merging. Ordinary `view` retains live inspection. See
 [historical graph view](pr-graph/history.md#historical-whole-graph-view).
 
+Use `plan undo --operation <digest>` to undo a completed local reconstruction
+or undo operation. The helper restores the manifest saved before that operation
+and the exact node and helper branch references. Undo later operations first.
+The helper records undo as a new operation that you may also undo. It retains
+all history, pins and worktrees.
+The helper refuses undo after remote writes or write attempts. It also refuses
+when evidence is missing, append-only policy applies, or it would rewrite an
+occupied branch. Changes to policy, pull requests or landing evidence block undo.
+Undo makes no network calls, runs no stored checks and does not renew freshness.
+Ordinary auto mode requires human approval for undo and for aborting an
+interrupted undo. Explicit YOLO mode lets the agent approve an exact plan for
+a requested undo within the task's scope.
+See [local undo](pr-graph/recovery.md#undo-completed-local-operations).
+
 The read-only `operation-diff` command reports graph and node changes for a
 retained operation. It includes lineage, validation and readiness evidence.
 It distinguishes verified publication from planned effects, interrupted
@@ -230,7 +244,7 @@ retries. If the helper cannot verify child-process termination, it keeps the
 mutation lock. Commands without a limit run without a deadline.
 See [execution deadlines](../skills/pr-graph/references/commands.md#execution-deadlines).
 
-Preview graph-relative selections with `select --graph <id> --select "<expression>"`.
+Preview node selections with `select --graph <id> --select "<expression>"`.
 Compose `node:<id>`, `dependents:<id>`, `prerequisites:<id>`, `eligible` and
 `unpublished` with union `|`, intersection `&`, difference `~` and parentheses.
 The `dependents` atom includes the named node. The `prerequisites` atom excludes it.
@@ -253,9 +267,10 @@ requests it. The helper remains serial without an approved policy.
 Exact `--validation-concurrency <json>` plans limit execution to one to four
 concurrent checks. They record reviewed safety assumptions. Concurrent checks
 do not share writable workers or caches. The helper preserves command order
-within each node. It records every in-flight intent. If an execution outcome is
-uncertain, the helper cancels other active checks. Recovery requires verified
-child-process termination. Never retry a command with an uncertain outcome.
+within each node. It records each command's intent before execution.
+If an execution outcome is uncertain, the helper cancels other active checks.
+Recovery requires verified child-process termination.
+Never retry a command with an uncertain outcome.
 Reconstruction, publication and merging remain serial.
 The helper records each check's result. It distinguishes reasons for running no
 checks from stale or unavailable inputs. It preserves source checkouts, Git
@@ -278,8 +293,8 @@ operation. It leaves ownership unassigned.
 Applying edits requires a separate exact absorb plan with semantic ownership
 evidence and complete-tree proofs. A failed validation check never authorizes
 fixes. In ordinary auto mode, the user must approve proposal execution. A
-proposal does not authorize source changes, validation or readiness receipts,
-publication or cleanup. See
+proposal does not authorize source changes or publication. It does not authorize
+validation or readiness receipts, or cleanup. See
 [content-transformation proposals](pr-graph/workflows.md#propose-content-transformations).
 
 When you request a regression investigation, approve a separate
@@ -352,7 +367,8 @@ complete corrected combined tree. A separately approved
 `sync --history-policy append-only` preserves product and helper ancestry.
 The helper synchronizes exact trees and retains full-tree proofs. It runs
 explicit early source repairs through normal hooks. The policy remains in effect
-for publication. It does not support reshaping, adoption, restore or retargeting.
+for publication. The helper rejects reshaping, adoption, restore, undo and
+retargeting under this policy.
 Review freezes and other safety requirements still apply. See
 [local-only sync](pr-graph/workflows.md#local-only-sync).
 
@@ -365,24 +381,26 @@ requires approval to retain them first. See the
 
 Explicit `--yolo` lets the agent approve every pr-graph action that needs human
 approval for this task and invocation. These actions include merging, deletion,
-pull request closure, recovery, new setup and fixes, restore, graph import,
-checkpoint, exclusion release, explicit review freezing and unfreezing, and history
-transfer. Actions approved in YOLO mode include irreversible resource deletion,
+pull request closure, recovery, new setup and fixes, requested local undo, restore,
+graph import, checkpoint, exclusion release, explicit review freezing and
+unfreezing, and history transfer.
+Actions approved in YOLO mode include irreversible resource deletion,
 setup-script execution and disclosure of unpublished or discarded source and
 metadata.
 
 The agent uses the task and verified repository evidence to establish the exact
 source and destination. It records access permissions and limits on retained
 data. The agent stops the operation if intent or destinations are missing or
-ambiguous. It also stops if remote effects remain unresolved. Plans, digests, freshness, validation,
-hooks and provider policies remain mandatory. `--yolo` is not a helper flag.
+ambiguous. It also stops if remote effects remain unresolved.
+The helper still requires exact plans, approval digests, freshness, validation,
+hooks and provider policies. `--yolo` is not a helper flag.
 Its permission ends with this task and invocation and does not apply to other
 skills. Ordinary `--auto` remains unchanged. See the
 [complete matrix](../skills/pr-graph/references/yolo-mode.md) and
 [examples](pr-graph/authorization.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations require
