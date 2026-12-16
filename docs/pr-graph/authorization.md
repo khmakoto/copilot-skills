@@ -71,7 +71,7 @@ The helper writes progress to standard error by default. For each node, it shows
 phase, branch, pull request identity, validation commands and results, and elapsed
 time. Results on standard output remain unchanged. Interactive terminals use
 colors and spinners. The helper uses plain lines for redirected output.
-Quiet steps emit a progress update every two minutes.
+During quiet steps, the helper reports progress every two minutes.
 Validation during reconstruction shows command output only on failure.
 Standalone validation returns the output of every recorded check. The agent
 reports work outside the helper, including freshness preflight and pull request

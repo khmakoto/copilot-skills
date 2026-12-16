@@ -89,8 +89,9 @@ An incomplete write is preserved, not silently replaced; inspect it and choose
 a new export path. An interrupted import may leave validated objects or private
 pins before the evidence file is saved. Inspect those effects, then reapply the
 same exact plan; identical imports are idempotent. No operational journal is
-created, copied, resumed, or required for these transfers. A mutation lock still
-blocks apply. Retained interrupted operations need not be resolved merely to
+created, copied, resumed, or required for these transfers. The selected graph's
+mutation lock, or a legacy repository-wide lock, still blocks apply. Retained
+interrupted operations need not be resolved merely to
 transfer their historical evidence.
 
 Archive inspection and transfer work offline and do not require live branch

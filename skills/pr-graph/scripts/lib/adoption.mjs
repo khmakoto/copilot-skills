@@ -31,8 +31,8 @@ function observations(ctx, graph, previous = graph) {
   };
 }
 
-function noPending(ctx, operation) {
-  const pending = state.journals(ctx, ({ id, status }) => ({ id, status }))
+function noPending(ctx, graph, operation) {
+  const pending = state.graphJournals(ctx, graph, ({ id, status }) => ({ id, status }))
     .find((j) => j.status === "running" && j.id !== operation);
   requireValue(!pending, `Interrupted operation ${pending?.id} must be recovered first.`);
 }
@@ -59,7 +59,7 @@ function landingTarget(ctx, graph, snapshot, observed, previous = snapshot) {
 }
 
 export function createAdoptionPlan(ctx, options) {
-  noPending(ctx);
+  noPending(ctx, options.graph);
   const previous = state.load(ctx, options.graph);
   const spec = options.spec;
   const landingsOnly = options.landingsOnly === true;
@@ -229,7 +229,7 @@ export function createAdoptionPlan(ctx, options) {
 export function applyAdoptionPlan(ctx, plan) {
   const file = state.journalFile(ctx, plan.approval);
   let journal = state.readJson(file, true);
-  noPending(ctx, plan.approval);
+  noPending(ctx, plan.graph.id, plan.approval);
   if (journal?.status === "done") {
     requireValue(digest(state.load(ctx, plan.graph.id)) === digest(journal.candidate),
       "Completed adoption is no longer current.");

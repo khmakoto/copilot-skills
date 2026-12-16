@@ -399,15 +399,15 @@ test("extension planning and continuation share journal reads only until the nex
   };
   scans = 0;
   applyPlan(f.ctx, extension, extension.approval, true);
-  assert.equal(beforeWrite, 1);
-  assert.equal(scans, 2, "receipt readback must use a new collection after persisting the extension");
+  assert.equal(beforeWrite, 2, "one ownership audit and one extension read boundary");
+  assert.equal(scans, 3, "receipt readback must use a new collection after persisting the extension");
   beforeWrite = undefined;
   f.ctx.storageEvent = (event) => {
     if (event.phase === "before-record" && event.file === journalFile(f.ctx, f.sync.approval)) beforeWrite ??= scans;
   };
   scans = 0;
   assert.throws(() => applyPlan(f.ctx, f.sync, f.sync.approval, true), /Validation failed/);
-  assert.equal(beforeWrite, 1);
+  assert.equal(beforeWrite, 2, "one ownership audit and one continuation read boundary");
 });
 
 for (const target of ["main", "master"]) {

@@ -175,7 +175,7 @@ Use `plan undo --operation <digest>` to undo a completed local reconstruction
 or undo operation. The helper restores the manifest saved before that operation
 and the exact node and helper branch references. Undo later operations first.
 The helper records undo as a new operation that you may also undo. It retains
-all history, pins and worktrees.
+all history, retention references and worktrees.
 The helper refuses undo after remote writes or write attempts. It also refuses
 when evidence is missing, append-only policy applies, or it would rewrite an
 occupied branch. Changes to policy, pull requests or landing evidence block undo.
@@ -200,7 +200,7 @@ It identifies provenance, conflicts, affected descendants and missing evidence.
 It does not choose a version to keep.
 
 The command may inspect drift before the freshness preflight. It never fetches
-or pins objects. It does not renew validation or freshness. Retaining
+or retains objects. It does not renew validation or freshness. Retaining
 candidate objects and recovering the node each require separate authorization.
 See
 [divergent versions](pr-graph/history.md#divergent-logical-node-versions).
@@ -244,6 +244,13 @@ retries. If the helper cannot verify child-process termination, it keeps the
 mutation lock. Commands without a limit run without a deadline.
 See [execution deadlines](../skills/pr-graph/references/commands.md#execution-deadlines).
 
+Independent graphs can plan, apply and validate concurrently in one clone or
+linked worktrees. Each graph has its own mutation lock and recovery records.
+The helper serializes merges to a shared integration target and rejects
+overlapping Git reference namespaces. A legacy repository-wide lock still
+blocks all graphs. See
+[graph locks and recovery](pr-graph/recovery.md#graph-locks-and-concurrent-operations).
+
 Preview node selections with `select --graph <id> --select "<expression>"`.
 Compose `node:<id>`, `dependents:<id>`, `prerequisites:<id>`, `eligible` and
 `unpublished` with union `|`, intersection `&`, difference `~` and parentheses.
@@ -253,7 +260,7 @@ preserves inactive-node exclusions and exact-plan approval.
 Only publication and standalone validation plans accept selections.
 
 Approve a separate `plan validate --select <selector>` plan to rerun configured
-checks at existing pinned heads. The helper does not reconstruct or
+checks at the exact recorded heads. The helper does not reconstruct or
 publish nodes. By default, it runs checks in a separate worktree for each node.
 An approved environment policy lets the helper reuse validation workers and build
 artifacts. The policy limits worker counts and cache bytes. Clean mode starts
@@ -374,9 +381,9 @@ Review freezes and other safety requirements still apply. See
 
 Separate recovery approvals let the helper reopen a rejected original-owner
 resolution or checkpoint a checkout whose graph membership is stale. An exact
-plan must pin the checkpoint's current branch and head. The helper also imports
-verified append-only graphs. Replacing divergent unpublished destination tips
-requires approval to retain them first. See the
+plan must record the checkpoint's exact current branch and head. The helper also
+imports verified append-only graphs. Replacing divergent unpublished destination
+tips requires approval to retain them first. See the
 [recovery contracts](pr-graph/recovery.md#reconstruction-and-recovery).
 
 Explicit `--yolo` lets the agent approve every pr-graph action that needs human
@@ -473,7 +480,7 @@ installed skill is a local wrapper. It fetches the complete instructions from
 on every explicit invocation, not during installation.
 
 The skill requires network access and uses the current upstream rules rather
-than a pinned local copy. If the fetch fails or returns incomplete or unexpected
+than a fixed local copy. If the fetch fails or returns incomplete or unexpected
 content, the skill stops. It does not invent rules, substitute cached rules, or
 send the user's text or repository content upstream.
 

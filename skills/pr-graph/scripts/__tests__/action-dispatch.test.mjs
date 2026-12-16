@@ -1,11 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import path from "node:path";
 import { fixture, git } from "./fixtures.mjs";
 import { createPlan, applyPlan } from "../lib/operations.mjs";
 import { digest } from "../lib/graph.mjs";
-import { journalFile, readJson, saveJournal } from "../lib/state.mjs";
+import { journalFile, load, mutationLockFile, readJson, saveJournal } from "../lib/state.mjs";
 
 test("unknown actions cannot fall through to graph execution even with exact approval", (t) => {
   const f = fixture({ names: ["a"] });
@@ -18,7 +17,7 @@ test("unknown actions cannot fall through to graph execution even with exact app
     changed.approval = digest(changed);
     assert.throws(() => applyPlan(f.ctx, changed, changed.approval, true), /Unknown action/);
   }
-  assert.equal(fs.existsSync(path.join(f.ctx.dir, "mutation.lock")), false);
+  assert.equal(fs.existsSync(mutationLockFile(f.ctx, "example")), false);
   assert.equal(fs.existsSync(journalFile(f.ctx, approval)), false);
   assert.equal(git(f.root, "branch", "--list", "pr-graph/*"), "");
 });
@@ -44,7 +43,7 @@ test("recovery requires support from the recorded source action before planning 
     assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /does not support .* recovery/);
     assert.deepEqual(fs.readFileSync(file), before);
   }
-  assert.equal(fs.existsSync(path.join(f.ctx.dir, "mutation.lock")), false);
+  assert.equal(fs.existsSync(mutationLockFile(f.ctx, "example")), false);
 });
 
 test("a reapproved validation recovery cannot reinterpret reconciliation as cleanup", (t) => {
@@ -66,4 +65,28 @@ test("a reapproved validation recovery cannot reinterpret reconciliation as clea
   assert.deepEqual(fs.readFileSync(file), before);
   assert.equal(git(f.root, "for-each-ref"), refs);
   for (const worktree of plan.worktrees) assert.ok(fs.existsSync(worktree.path));
+});
+
+test("reapproved recovery cannot select another graph's lock through an added graph payload", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const source = f.apply("split", { spec: f.spec });
+  f.apply("split", { spec: { ...f.spec, id: "other" } });
+  const plan = createPlan(f.ctx, "cleanup", {
+    operation: source.operation, spec: { branches: [], worktree: true },
+  });
+  const { approval: _approval, ...payload } = plan;
+  const before = fs.readFileSync(journalFile(f.ctx, source.operation));
+  for (const fields of [
+    { graph: load(f.ctx, "other") },
+    { graph: load(f.ctx, "example"), graphId: "other" },
+    { graph: load(f.ctx, "other"), graphId: "other" },
+  ]) {
+    const changed = { ...payload, ...fields };
+    changed.approval = digest(changed);
+    assert.throws(() => applyPlan(f.ctx, changed, changed.approval, true), /graph mismatch/);
+  }
+  assert.deepEqual(fs.readFileSync(journalFile(f.ctx, source.operation)), before);
+  assert.ok(fs.existsSync(source.worktree));
+  assert.equal(fs.existsSync(mutationLockFile(f.ctx, "other")), false);
 });

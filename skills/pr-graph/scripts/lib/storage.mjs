@@ -199,7 +199,16 @@ export function storedJson(ctx, file, value) {
       if (fs.existsSync(target)) readBlock(root, kind, id, verified);
       else {
         report(event, "before-payload", { file: target, kind });
-        atomicBytes(target, bytes, event);
+        atomicBytes(target, bytes, event, (source, destination) => {
+          try {
+            fs.linkSync(source, destination);
+          } catch (error) {
+            if (error.code !== "EEXIST") throw error;
+            readBlock(root, kind, id, new Map());
+          } finally {
+            fs.unlinkSync(source);
+          }
+        });
         report(event, "after-payload", { file: target, kind });
       }
       blocks.set(key, bytes.toString("utf8"));

@@ -35,7 +35,7 @@ Equal comparisons do not prove that a merge is safe.
 
 The agent groups changes by behavior and proposes dependencies. The helper
 checks that approved splits and folds preserve the complete combined tree.
-For `absorb`, select and pin the committed changes to allocate. Every change
+For `absorb`, select the exact committed changes to allocate. Every change
 needs an active, unlanded owner. Absorb preserves node identities and
 dependencies. It does not stage dirty work, create new nodes or publish the
 result.
@@ -205,7 +205,7 @@ reduces repeated work without reducing the required per-edge output. Reports
 for individual edge removals do not describe their combined effects. See
 the [scaling measurements and limits](../../skills/pr-graph/references/dependency-advice.md#snapshot-scoped-analysis-and-scaling).
 
-The agent reviews pinned owned patches, producers, consumers and tests before
+The agent reviews the exact owned patches, producers, consumers and tests before
 proposing a change. It checks the reason for each edge. Edits in the same file
 need not conflict.
 Edits in different files need not be independent. Clean application or passing
@@ -382,9 +382,9 @@ changes to ownership or dependencies.
 When the user explicitly requests a source correction, local-only sync accepts
 `sourceRepairs` entries. Each entry contains `node`, a nonempty `reason`, the
 exact recorded owner head as `base`, and a full-index Git `patch` against that
-head. The helper pins each corrected owned delta. It reconstructs the original
-and corrected combined trees and verifies full-tree equality before updating
-Git references. Hooks, validation and recovery requirements remain unchanged.
+head. The helper records each owner's corrected change. It reconstructs the
+original and corrected combined trees and verifies full-tree equality before
+updating Git references. Hooks, validation and recovery requirements remain unchanged.
 `--defer-validation` requires its own explicit request and retains all check
 definitions. Repairs cannot change frozen owned content or authorize hosted
 writes. See the
@@ -408,8 +408,8 @@ The helper rejects reshaping, adoption, restore and retargeting in this mode.
 Verified local graph import remains available under its separate recovery
 contract. For version-2 reconstruction receipts, the helper commits the exact
 independently composed tree without storing its binary patch. If a synchronization
-hook fails, a separate resolution plan must pin that exact tree and its original
-parent.
+hook fails, a separate resolution plan must record that exact tree and its
+original parent.
 If a history join has an uncertain outcome, explicitly abort and prepare a new
 plan. Do not retry the join automatically. See the
 [append-only contract](../../skills/pr-graph/references/lifecycle-commands.md#append-only-source-repair-and-sync).

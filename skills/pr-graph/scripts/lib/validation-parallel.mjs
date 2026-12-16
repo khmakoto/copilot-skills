@@ -5,6 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { executionLease, executionStopped } from "./execution.mjs";
 import { atomicJson } from "./storage.mjs";
+import { mutationLockFile } from "./state.mjs";
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
 const read = (file) => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
@@ -60,7 +61,7 @@ export function runConcurrentChecks(ctx, plan, requests, io) {
     for (const request of requests) {
       const directory = path.join(ctx.dir, "executions", randomUUID());
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const file = path.join(ctx.dir, "mutation.lock");
+      const file = mutationLockFile(ctx, plan.graph.id);
       const owner = read(file);
       const record = { directory, planFile, host: os.hostname(), operation: plan.approval, action: "validate",
         parallelValidation: true, kind: "validation", command: request.command.command,

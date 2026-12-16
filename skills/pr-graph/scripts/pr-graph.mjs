@@ -52,6 +52,7 @@ Prepare a concrete execution/mutation plan:
            export-history, import-history, publication-policy, review-freeze, validate, localize, transform, extend-freshness
   extend-freshness --operation <digest> --extend-by 1h|never
                              Separate exact approval; add to this interrupted operation's expiry only
+  unlock --graph <id>        Exact dead-owner graph unlock; omit graph only for legacy/coordinator ownership
   validate --select <selector>  Rerun configured checks at pinned heads; no reconstruction or publication
   localize --spec <json>     Fixed baseline/candidate regression diagnostics; no graph receipts or publication
   transform --spec <json>    Approved isolated tool proposals; scoped deterministic reuse, no allocation/publication

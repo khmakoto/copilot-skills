@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { journals, lock, readJson } from "../lib/state.mjs";
+import { journals, lock, mutationLockFile, readJson } from "../lib/state.mjs";
 import { executionLease, withExecution } from "../lib/execution.mjs";
 import { run } from "../lib/git.mjs";
 
@@ -14,6 +14,65 @@ function journalFixture(t) {
   fs.mkdirSync(operations);
   return { ctx: { dir }, operations };
 }
+
+test("graph locks exclude the same graph across linked contexts without blocking independent graphs", (t) => {
+  const { ctx } = journalFixture(t);
+  const linked = { ...ctx, root: path.join(ctx.dir, "another-checkout") };
+  lock(ctx, () => {
+    assert.throws(() => lock(linked, () => assert.fail("same graph"), "alpha"), /Repository locked/);
+    lock(linked, () => {
+      assert.ok(fs.existsSync(mutationLockFile(ctx, "alpha")));
+      assert.ok(fs.existsSync(mutationLockFile(ctx, "beta")));
+      assert.equal(fs.existsSync(mutationLockFile(ctx)), false);
+      assert.throws(() => lock(ctx, () => assert.fail("global ownership")), /Repository locked/);
+    }, "beta");
+  }, "alpha");
+  assert.equal(fs.existsSync(mutationLockFile(ctx, "alpha")), false);
+  lock(ctx, () => {
+    assert.throws(() => lock(linked, () => assert.fail("legacy lock"), "beta"), /Repository locked/);
+  });
+});
+
+test("unverified child ownership retains only its graph lock", (t) => {
+  const { ctx } = journalFixture(t);
+  const record = { host: "unverifiable-host", directory: path.join(ctx.dir, "unknown"), parallelValidation: true };
+  withExecution(undefined, { ctx }, () => lock(ctx, () => executionLease(record), "alpha"));
+  assert.equal(readJson(mutationLockFile(ctx, "alpha")).execution.directory, record.directory);
+  assert.throws(() => lock(ctx, () => assert.fail("retained ownership"), "alpha"), /Repository locked/);
+  lock(ctx, () => {}, "beta");
+});
+
+test("active graph claims protect new namespaces and serialize only shared-target merges", (t) => {
+  const { ctx } = journalFixture(t);
+  const alpha = { id: "alpha", target: "trunk", nodes: [{ id: "a", branch: "product/alpha" }] };
+  const beta = { id: "beta", target: "trunk", nodes: [{ id: "b", branch: "product/beta" }] };
+  lock(ctx, () => {
+    assert.throws(() => lock(ctx, () => assert.fail("active branch collision"), "beta", {
+      graph: { ...beta, nodes: [{ id: "b", branch: "product/alpha" }] },
+    }), /resources overlap/);
+    assert.throws(() => lock(ctx, () => assert.fail("active target collision"), "beta", {
+      graph: { ...beta, target: "product/alpha" },
+    }), /resources overlap/);
+    assert.throws(() => lock(ctx, () => assert.fail("concurrent merge"), "beta", {
+      action: "merge", graph: beta,
+    }), /serialize merges/);
+    lock(ctx, () => {}, "beta", { action: "validate", graph: beta });
+    lock(ctx, () => {}, "beta", { action: "merge", graph: { ...beta, target: "another-target" } });
+  }, "alpha", { action: "merge", graph: alpha });
+  const checkpoint = { action: "checkpoint", repository: "/owned-checkout", originalBranch: "trunk" };
+  lock(ctx, () => {
+    assert.throws(() => lock(ctx, () => assert.fail("shared checkpoint checkout"), "beta", {
+      ...checkpoint, graph: beta, branch: "saved/beta",
+    }), /checkpoint checkouts/);
+    lock(ctx, () => {}, "beta", { action: "validate", graph: beta });
+    lock(ctx, () => {}, "beta", { ...checkpoint, graph: beta, branch: "saved/beta", repository: "/another-checkout" });
+  }, "alpha", { ...checkpoint, graph: alpha, branch: "saved/alpha" });
+  lock(ctx, () => {
+    assert.throws(() => lock(ctx, () => assert.fail("source operation claims"), "beta", {
+      graph: { ...beta, nodes: [{ id: "b", branch: "product/alpha" }] },
+    }), /resources overlap/);
+  }, "alpha", { action: "abort", graph: { ...alpha, nodes: [] } }, { action: "split", graph: alpha });
+});
 
 test("bounded lock owner updates close the creation descriptor without releasing ownership", (t) => {
   const { ctx } = journalFixture(t);

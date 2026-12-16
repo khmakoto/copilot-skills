@@ -69,6 +69,9 @@ test("storage inventory accounts for nested shared payload closures once per rec
   write(ctx, `history-archives/example/${id("archive")}.json`, { format: "pr-graph-history", version: 1 });
   write(ctx, "history-origin.json", { id: id("origin") });
   write(ctx, "mutation.lock", { token: "retained-owner", pid: 123 });
+  write(ctx, "locks/graphs/example.lock", { token: "graph-owner", graph: "example", pid: 456 });
+  write(ctx, "locks/coordinator.lock", { token: "coordinator-owner", pid: 789 });
+  write(ctx, `locks/repairs/${id("lock-owner")}/1.json`, { version: 1, sequence: 1 });
   write(ctx, `executions/operations/${id("operation")}.json`, { status: "done" });
   write(ctx, `executions/plans/${id("operation")}.json`, { approval: id("operation"), patch: large });
   write(ctx, `executions/${uuid}/intent.json`, { command: "do-not-run", args: [] });

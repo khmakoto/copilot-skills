@@ -94,7 +94,7 @@ test("parallel checks overlap within exact bounds, retain every in-flight intent
       while (!fs.existsSync(path.join(dir, partner + '-' + index + '-ready'))) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
       }
-      const lock = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(f.ctx.dir, "mutation.lock"))}, 'utf8'));
+      const lock = JSON.parse(fs.readFileSync(${JSON.stringify(state.mutationLockFile(f.ctx, "example"))}, 'utf8'));
       const executions = lock.execution?.executions || [lock.execution];
       const own = executions.find(e => e.cwd === process.cwd());
       if (!own) throw Error('missing execution ownership');
@@ -201,7 +201,7 @@ test("parallel timeout cancels other in-flight checks, retains outputs and block
   assert.ok(Object.values(retained.pendingValidations).every((p) => ["ETIMEDOUT", "ECANCELED"].includes(p.execution.code)));
   assert.deepEqual(state.load(f.ctx, "example"), original);
   assert.deepEqual(product(f), before);
-  assert.equal(fs.existsSync(path.join(f.ctx.dir, "mutation.lock")), false);
+  assert.equal(fs.existsSync(state.mutationLockFile(f.ctx, "example")), false);
   assert.throws(() => apply(f, plan), /Parallel validation commands/);
   assert.deepEqual(inspect(f.ctx, "example").operations.find((o) => o.id === plan.approval).pendingValidations, retained.pendingValidations);
   const uncertain = structuredClone(retained);
@@ -322,7 +322,7 @@ test("parallel supervisor loss cancels siblings but retains ownership while its 
   const retained = journal(f, plan);
   assert.equal(retained.pendingValidations.a.execution.termination.confirmed, false);
   assert.equal(retained.pendingValidations.b.execution.code, "ECANCELED");
-  assert.ok(fs.existsSync(path.join(f.ctx.dir, "mutation.lock")));
+  assert.ok(fs.existsSync(state.mutationLockFile(f.ctx, "example")));
   assert.throws(() => createPlan(f.ctx, "abort", { operation: plan.approval }), /termination is unresolved/);
   const until = Date.now() + 10000;
   while (!executionStopped(retained.pendingValidations.a.execution) && Date.now() < until) {
@@ -378,8 +378,8 @@ test("coordinator death terminates every owned parallel command before unlock an
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.ok(pending.every((p) => executionStopped(p.execution)));
-  assert.ok(fs.existsSync(path.join(f.ctx.dir, "mutation.lock")));
-  f.apply("unlock");
+  assert.ok(fs.existsSync(state.mutationLockFile(f.ctx, "example")));
+  f.apply("unlock", { graph: "example" });
   f.apply("abort", { operation: plan.approval });
   assert.equal(journal(f, plan).status, "aborted");
   assert.ok(pending.every((p) => fs.readFileSync(path.join(p.execution.directory, "stdout"), "utf8").includes(p.node + " retained")));

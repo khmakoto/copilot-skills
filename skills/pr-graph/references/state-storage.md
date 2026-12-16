@@ -78,6 +78,13 @@ is durable is the small journal/receipt/graph envelope atomically replaced and
 synced. Existing intent-before-effect and attempted-versus-verified receipt
 boundaries remain unchanged; no journal write or fsync is deferred or coalesced.
 
+Different graph owners may publish payloads concurrently. Exclusive hard-link
+publication exposes only a fully written file, never replaces a winner, and
+verifies an existing winner's kind/address/bytes before using it. Graph envelopes,
+journals and graph-scoped policy ledgers remain under the corresponding graph
+lock. Clone-wide history-origin and exclusive archive-output publication use the
+short repository coordinator, not a long-running repository mutation lock.
+
 A crash before record replacement leaves the previous complete record and
 possibly unreferenced blocks/temporary files. A crash after replacement leaves a
 complete new record, not a partially updated payload graph. These files are

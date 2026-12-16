@@ -157,7 +157,8 @@ function report(journal, alreadyDone = false) {
 }
 
 export function applyTransformationPlan(ctx, plan, io, journals) {
-  requireValue(!journals.some((journal) => journal.status === "running" && journal.id !== plan.approval),
+  requireValue(!journals.some((journal) => journal.status === "running" && journal.id !== plan.approval &&
+    (!state.graphIdentity(journal.plan) || state.graphIdentity(journal.plan) === plan.graph.id)),
     "Continue or explicitly abort the interrupted operation first.");
   let journal = state.readJson(state.journalFile(ctx, plan.approval), true);
   requireValue(!journal || (journal.id === plan.approval && digest(journal.plan) === digest(plan)), "Transformation journal identity mismatch.");

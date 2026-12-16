@@ -170,7 +170,7 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
   Shared option/payload guards live in `lib/actions/schemas.mjs`; action-specific
   validation remains with its handler. These contracts are internal, never
   additional plan/journal fields or helper authorization modes.
-- The coordinator retains exact approval, repository-wide locking, policy/freeze
+- The coordinator retains exact approval, per-graph locking, policy/freeze
   gates, observations/readback, freshness, journaling, worktree ownership, and
   finalization. Graph handlers run inside that lifecycle; standalone handlers
   reuse their existing implementations under the same coordinator gates.
@@ -179,6 +179,12 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
   retain only shared services, not per-operation observations or mutable state.
   Reconstruction fingerprints include every installed `lib/actions/*.mjs` file;
   moving execution logic must not remove it from the receipt-reuse input closure.
+- Graph locks share the Git common directory. A short repository coordinator
+  admits/releases owners and checks ref/checkpoint claims; it never covers hooks,
+  validation or provider calls. Legacy `mutation.lock` blocks every graph.
+  Graph-scoped policies/journals remain under their graph owner; payloads use
+  no-overwrite publication and verification, and history-origin publication uses
+  the short coordinator. Unknown child termination retains only its graph lock.
 - With progress enabled, the CLI runs synchronous operations in a worker thread
   so the main thread can render live progress and heartbeats. `lib/progress.mjs`
   owns phase events, per-node identity, elapsed times, and terminal rendering.

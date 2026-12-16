@@ -36,6 +36,30 @@ const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((ent
   return entry.isDirectory() ? files(file) : [file];
 });
 
+for (const corrupt of [false, true]) {
+  test(`concurrent payload publication ${corrupt ? "refuses corrupt winners without overwriting" : "verifies and reuses an identical winner"}`, (t) => {
+    const ctx = storage(t);
+    const value = journal();
+    let winner;
+    ctx.storageEvent = (event) => {
+      if (event.phase !== "before-payload" || event.kind !== "text" || winner) return;
+      winner = event.file;
+      fs.mkdirSync(path.dirname(winner), { recursive: true });
+      fs.writeFileSync(winner, corrupt ? "corrupt concurrent writer" : largePatch);
+    };
+    if (corrupt) {
+      assert.throws(() => state.saveJournal(ctx, value), /Corrupt retained payload/);
+      assert.equal(fs.readFileSync(winner, "utf8"), "corrupt concurrent writer");
+      assert.equal(fs.existsSync(state.journalFile(ctx, value.id)), false);
+    } else {
+      state.saveJournal(ctx, value);
+      assert.deepEqual(state.readJson(state.journalFile(ctx, value.id)), value);
+    }
+    assert.ok(winner);
+    assert.equal(files(ctx.dir).some((file) => file.endsWith(".tmp")), false);
+  });
+}
+
 for (const scenario of [
   {
     name: "namespaced drive paths",
@@ -538,7 +562,7 @@ for (const stage of stages) {
       assert.notEqual(commits, "");
       assert.deepEqual(retained.commits, {});
     }
-    f.apply("unlock");
+    f.apply("unlock", { graph: plan.graph.id });
     if (retained.pendingChange) {
       assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /pending change/);
     } else {

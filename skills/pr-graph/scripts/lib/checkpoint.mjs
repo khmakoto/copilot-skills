@@ -6,8 +6,8 @@ const staged = (ctx) => git.git(ctx.root, [
   "diff", "--cached", "--binary", "--full-index", "--no-ext-diff", "--no-textconv",
 ]).stdout;
 
-function pending(ctx, operation) {
-  const running = state.journals(ctx, ({ id, status }) => ({ id, status }))
+function pending(ctx, graph, operation) {
+  const running = state.graphJournals(ctx, graph, ({ id, status }) => ({ id, status }))
     .find((j) => j.status === "running" && j.id !== operation);
   requireValue(!running, `Interrupted operation ${running?.id} must be recovered first.`);
 }
@@ -20,7 +20,7 @@ function cleanOutsideIndex(ctx) {
 }
 
 export function createCheckpointPlan(ctx, options) {
-  pending(ctx);
+  pending(ctx, options.graph);
   const graph = state.load(ctx, options.graph);
   const spec = options.spec;
   requireValue(spec?.mode === undefined || spec.mode === "release", "Unknown checkpoint mode.");
@@ -64,7 +64,7 @@ export function createCheckpointPlan(ctx, options) {
 }
 
 export function applyCheckpointPlan(ctx, plan) {
-  pending(ctx, plan.approval);
+  pending(ctx, plan.graph.id, plan.approval);
   const file = state.journalFile(ctx, plan.approval);
   let journal = state.readJson(file, true);
   requireValue(digest(state.load(ctx, plan.graph.id)) === plan.previousDigest,
