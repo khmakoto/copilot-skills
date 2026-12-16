@@ -2,6 +2,9 @@
 
 History archives are opt-in, local, evidence-only transfers. They are not graph
 recovery, portable approvals, universal undo, or automatic synchronization.
+The separate [local undo](recovery-commands.md#undo-completed-local-operations)
+command requires original local journals and snapshots; imported history never
+supplies undo or execution authority.
 Both export and import require human approval of the **complete exact plan**
 unless the separate invocation-scoped transfer authorization below or explicit
 [YOLO authorization](yolo-mode.md#disclosure-bounds-without-repeated-prompts) applies.

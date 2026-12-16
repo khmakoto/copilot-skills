@@ -301,9 +301,10 @@ The helper accepts at most 4096 characters, 256 tokens and 32 nested parentheses
 It rejects executable predicates and aliases.
 
 The helper excludes retired and landed nodes after evaluation.
-Closures still traverse them. Composite expressions report other omitted active nodes as
-`outside selection`. Missing identifiers in any operand produce an
-error. A preview can return no nodes, but a mutation plan needs at least one.
+It still traverses those nodes when computing closures. Composite expressions
+report other omitted active nodes as `outside selection`.
+Missing identifiers in any operand produce an error.
+A preview may return no nodes, but a mutation plan needs at least one.
 Eligibility means only that prerequisites have landed. It does not show whether
 validation or provider policies passed, or whether the node is ready.
 
@@ -317,8 +318,8 @@ The approval digest covers the selector, resolved identifiers, graph state, and
 provider observations. When applying or continuing a plan, the helper verifies
 the expression against its saved snapshot. It uses that exact selection.
 It does not reevaluate a live scope or expand the selection.
-External changes to the graph, Git references, or pull
-requests require a new plan. The helper does not add prerequisites to the
+External changes to the graph, Git references, or pull requests require a new
+plan. The helper does not add prerequisites to the
 approved selection. Selection does not authorize readiness, merging, or recovery.
 See the
 [selection contract](../../skills/pr-graph/references/commands.md#graph-relative-node-selection).

@@ -81,10 +81,11 @@ current identities, validation or readiness. They do not authorize merging. See 
 Use `divergence --graph <id> --node <id>` to list competing versions before
 choosing a recovery action. The report includes the recorded node, retained
 versions, local branch, remote product branch and hosted pull request.
-Select a comparison baseline with `--from last-published`, `--from current` or an exact local retained
-version identifier. Without a baseline, comparisons remain unavailable. The
-helper does not invent a common ancestor or choose a version to keep. Output
-defaults to JSON. Use `--format text` to include patches and preservation guidance.
+Select a comparison baseline with `--from last-published`, `--from current` or an
+exact local retained version identifier. Without a baseline, comparisons remain
+unavailable. The helper does not invent a common ancestor or choose a version to
+keep. Output defaults to JSON. Use `--format text` to include patches and
+preservation guidance.
 
 The report separates retained authored changes from reconstruction and metadata
 changes. Comparisons of complete head trees include prerequisite and integration
@@ -109,7 +110,7 @@ Use `status --offline` instead to inspect retained state without live remote
 queries. Other operations retain their existing approval and safety requirements.
 Opt-in subprocess deadlines retain execution intent and output under the shared
 execution contract.
-Those records do not authorize recovery.
+Those execution records do not authorize recovery.
 
 Choose whether to keep an identified version, propose a reviewed combination,
 or retain both as separate changes. Before discarding any candidate during
@@ -137,8 +138,8 @@ It separates the planned graph and intended effects from execution records.
 Use matching publication receipts for individual nodes to verify partial
 publication after an interruption. Attempted remote writes, reference records
 and pull request responses alone do not prove that publication succeeded.
-The helper may write a receipt before saving the resulting graph. A receipt alone
-does not prove that the helper saved the graph.
+The helper may write a receipt before saving the resulting graph.
+A receipt alone does not prove that the helper saved the graph.
 The report lists gaps for missing or legacy snapshots, unavailable objects and
 unmatched receipts. It does not infer success from incomplete evidence.
 
@@ -160,7 +161,7 @@ disclosure.
 
 The archive preserves version identifiers, interrupted candidate versions and
 records of splits and folds. It retains historical publication and validation
-baselines. You can inspect them offline without the source checkout. Missing
+baselines. Inspect them offline without the source checkout. Missing
 objects block export. The archive reports gaps in legacy records when evidence
 is incomplete.
 

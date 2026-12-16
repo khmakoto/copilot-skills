@@ -32,6 +32,73 @@ checks/local commands need explicit abort/replanning or applicable existing
 resolution. Never erase output, blindly rerun, or treat a timeout as proof of no
 effect. Windows tree ownership that cannot be verified remains blocked.
 
+## Undo completed local operations
+
+```text
+node "<helper>" plan undo --repo "<repo>" --graph feature --operation "<completed-operation-digest>" --out "<new-plan>"
+node "<helper>" apply --repo "<repo>" --plan "<new-plan>" --yes --approve "<undo-plan-digest>"
+```
+
+`--graph` may be omitted when the exact operation journal identifies it.
+The operation must be complete, with its original digest-checked approved plan,
+matching journal and persisted before/after snapshots retained locally.
+Supported source actions are `add`, `deps`, `split-node`, `fold`, `remove`,
+`absorb`, `sync` and `undo`. The journal must show no push/provider attempt,
+remote ref or PR writes, publication receipt, backup commit or merge receipt.
+Even an attempted write whose outcome was reconciled is not eligible. Hosted
+effects require their own compensating plan, never undo.
+
+Undo is newest-first: a later operation must be undone before an earlier one.
+The helper follows verified undo pairs so an earlier operation becomes eligible
+after its successors are undone. No-op successors still count. Undo itself is a
+new operation and can be undone to restore its exact preceding snapshot.
+Initialization (no before graph), restore/import boundaries, policy changes and
+PR/landing changes are not supported. Persistent append-only history forbids
+undo; active review freezes and publication policies remain enforced.
+
+The exact plan pins the restored manifest, current graph digest, source journal
+digest, local observations, every changed node/helper ref's expected old and new
+SHA (null means absence), and commit-to-tree proofs for retained snapshots and
+affected refs. Retained aborted undo attempts are pinned too, so replanning after
+an explicit abort produces a new approval rather than replaying an aborted plan.
+Required commits, trees and blobs must exist locally. Apply
+rechecks the evidence and unoccupied direct refs, retains both sides' objects,
+then moves refs with one expected-old-SHA Git transaction, through normal ref
+hooks. Node/helper refs created by the original operation are deleted; undoing
+undo can recreate them. Integration and backup branches are never moved.
+There is no history, pin, commit or worktree deletion.
+
+This is a local-only exception to freshness preflight: neither planning nor
+applying undo needs network access, hosting authentication, fetches, fresh
+integration or a new operation worktree. No validation, commit hooks, setup or
+stored commands execute, because no commits are reconstructed. Existing
+snapshot trees and recorded validation/readiness are restored, but the result
+does not certify current checks, readiness, remote identity or merge safety.
+Verification timestamps are restored unchanged, never renewed; subsequent
+operations retain normal live freshness, validation and provider gates.
+The new graph revision and `lastOperation` identify undo rather than rewriting
+its predecessor's history.
+
+Interactive and ordinary `--auto` invocations require concrete human approval
+of undo, including ref removal/recreation, even if the original operation was
+auto-approved. An explicit, in-scope YOLO undo request permits agent approval of
+the exact saved plan. Neither mode invents rollback after failure.
+
+The journal records intent before the atomic ref transaction. After a normal
+interruption, `status --graph <id> --offline` exposes the undo source, ref moves
+and retained transaction without inventing an undo-owned worktree. Original-plan
+continuation with
+`continue --operation <undo-digest> --yes --approve <undo-digest>`
+accepts only exact all-before or all-after local readback; mixed or externally
+changed refs block. Committed ref writes are not retried. Once graph persistence
+has completed, continuation only finalizes the matching journal. Unresolved
+subprocess outcomes still require verified termination and explicit recovery.
+Before graph persistence, separately approved `plan abort --operation <undo-digest>`
+can restore exactly the pre-undo refs without modifying the graph. That abort
+requires human approval even in ordinary auto mode; the routine local-abort
+allowance does not apply. General `resolve`, `reconcile` and `cleanup` recovery
+are unsupported for undo. Retained worktrees belong to their original operations.
+
 ## Backup and recovery actions
 
 Before choosing between divergent recorded, local, hosted or other-clone node

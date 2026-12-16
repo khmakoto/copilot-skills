@@ -47,7 +47,7 @@ Prepare a concrete execution/mutation plan:
   plan <action> --graph <id> [--spec <json>] --out <file>
   Actions: init, split, add, deps, split-node, fold, remove, absorb,
            publish, sync, retarget, ready, merge, describe, backup,
-           fetch-backup, restore, resolve, reconcile, abort, cleanup, unlock,
+           fetch-backup, restore, undo, resolve, reconcile, abort, cleanup, unlock,
            record-landing, adopt, checkpoint, remove-retired, import-graph,
            export-history, import-history, publication-policy, review-freeze, validate, localize, transform, extend-freshness
   extend-freshness --operation <digest> --extend-by 1h|never
@@ -72,6 +72,7 @@ Prepare a concrete execution/mutation plan:
   adopt --spec <json>         Local-only adoption of verified external PR rewrites
   --landings-only             Adopt only new provider-confirmed landings; preserve source identities and refs
   absorb --spec <json>        Local-only exact allocation of pinned follow-up edits; preserves identities/edges
+  undo --operation <digest>   Newest-first restore of completed local-only graph operations; no remote compensation
   checkpoint --spec <json>    Preserve staged source on a new local branch and release its occupied graph branch
   remove-retired --node <id>  Remove retired unpublished node metadata, preserving all Git refs and files
   --detach-hosted            Explicitly detach a draft/closed superseded PR; preserve PR and all refs
@@ -83,7 +84,7 @@ Prepare a concrete execution/mutation plan:
   --landing <sha>             Verified external local landing to record
   --remote <name>             Backup download/restore remote
   --backup-ref <sha>          Downloaded snapshot to restore
-  --operation <digest>        Inspect/resolve/abort/cleanup operation
+  --operation <digest>        Inspect/undo/resolve/abort/cleanup operation
   --retain-published-refs     Abort push-only publication without deleting its verified candidate refs
   --accept-observed-metadata  Plan reconcile with separately pinned hosted metadata; preserve source identities
   --body-file <file>          Explicit describe replacement
@@ -136,6 +137,9 @@ export function main(argv) {
   const { flags, positional } = args(argv);
   const [command, action] = positional;
   if (!command || command === "help") return process.stdout.write(HELP);
+  if (command === "plan" && action === "undo") requireValue(positional.length === 2 &&
+    Object.keys(flags).every((key) => ["repo", "graph", "operation", "out", "quiet", "execution-limits"].includes(key)),
+  "Undo accepts only --operation, optional --graph, --repo, --out, --quiet and --execution-limits.");
   if (command === "storage") requireValue(positional.length === 1 &&
     Object.keys(flags).every((key) => ["repo", "format", "quiet"].includes(key)) &&
     (flags.format === undefined || ["json", "text"].includes(flags.format)),

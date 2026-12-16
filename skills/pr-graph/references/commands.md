@@ -671,6 +671,29 @@ or Git object availability and performs no network queries, object hydration,
 scratch reconstruction, durable writes, ref/index/worktree mutations, restore,
 or repair. It does not renew evidence or add any approval authority.
 
+### Undo completed local operations
+
+```text
+node "<helper>" plan undo --repo "<repo>" --graph feature --operation "<completed-operation-digest>" --out "<new-plan>"
+node "<helper>" apply --repo "<repo>" --plan "<new-plan>" --yes --approve "<undo-plan-digest>"
+```
+
+See the [complete undo contract](recovery-commands.md#undo-completed-local-operations).
+This restores a completed local reconstruction/undo operation's retained
+before-manifest and exact node/helper refs, newest first. The plan pins old/new
+refs and retained tree proofs; apply uses an atomic leased ref transaction.
+Newly created node/helper refs are removed, but all history, pins and worktrees
+remain. Undo is recorded as a new operation and is itself undoable.
+Remote effects/attempts, incomplete evidence, append-only policy, occupied
+rewrites, policy/PR/landing changes and later dependent operations block it.
+No network, validation commands, commit reconstruction or freshness renewal
+occurs. Ordinary auto mode requires human approval of undo and its interrupted
+abort; explicit YOLO may approve a requested in-scope exact plan.
+`--graph` is optional when the operation identifies it; only `--operation`,
+optional `--execution-limits` and shared repo/output/progress flags are accepted.
+Interrupted undo supports exact original-plan continuation and separately
+approved local abort before graph persistence, not general resolve/reconcile/cleanup.
+
 ### Operation-wide diffs
 
 ```text

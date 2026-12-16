@@ -81,6 +81,18 @@ Recorded branches, PRs, checks and landings do not establish current identity,
 validation, readiness or merge safety. See
 [historical whole-graph view](commands.md#historical-whole-graph-view).
 
+Completed local reconstruction operations can be reversed with a separate
+[`undo` plan](recovery-commands.md#undo-completed-local-operations), newest first.
+It restores exact retained manifest/ref snapshots, records a new undoable
+operation, and never deletes history, pins or worktrees. It cannot compensate
+remote attempts/effects or remove append-only, freeze or publication restrictions.
+The local-only path needs no freshness preflight and renews no verification.
+Normal ref hooks and occupancy/lease checks remain. Its intent-backed atomic
+transaction accepts only exact before/after readback on continuation, with a
+separately approved local abort before graph persistence; unknown subprocess
+execution still requires termination-backed recovery. Ordinary auto mode requires
+human approval of both undo and that abort.
+
 Graph files are version-checked and atomically replaced. Corruption is an error,
 not an empty graph. Journals record intent before changes and individual write
 results afterward. The repository-wide mutation lock covers operations through

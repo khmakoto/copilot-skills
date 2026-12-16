@@ -97,11 +97,11 @@ approval applies. Worktree isolation or independent nodes alone do not prove
 safety. The helper preserves command order within each node. It limits the number
 of active nodes and runs their commands in rounds. Concurrent checks never share
 writable workers or caches. Managed concurrency cannot exceed `maxWorkers`.
-The helper's serial default is unchanged. Checks during reconstruction,
-publication and merging remain serial. Never add concurrency to an already
+Checks during reconstruction, publication and merging remain serial.
+Never add concurrency to an already
 approved plan.
 
-One coordinator records every in-flight command. When an execution outcome is
+One coordinator records each command before it starts. When an execution outcome is
 uncertain, the helper cancels other active checks and retains all output. It
 blocks continuation without recovery. Abort and cleanup require separate exact
 approval and verified termination of every child process.
@@ -120,7 +120,8 @@ The report identifies newly run checks and retained receipts from the same
 operation. It labels explicit no-check reasons, unavailable or stale inputs,
 and skipped checks. The helper exits with code 0 only when every selected node
 passes its checks or has an explicit reason for running no checks.
-Otherwise, it returns the full JSON report and an error summary, then exits with a nonzero code.
+Otherwise, it returns the full JSON report and an error summary.
+It exits with a nonzero code.
 `--quiet` suppresses progress, not the summary or report.
 
 The helper rechecks identities, configuration and freshness before updating
