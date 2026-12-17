@@ -55,7 +55,7 @@ preserve user work. It must pause when outcomes are uncertain.
 | [Validation](pr-graph/validation.md) | Standalone checks, bounded parallel execution, publish-first ordering and regression localization. |
 | [History](pr-graph/history.md) | Node history, interdiff, divergent versions, operation-wide diffs and portable evidence. |
 | [Authorization](pr-graph/authorization.md) | Interactive, auto and YOLO approval boundaries, plus progress reporting. |
-| [Recovery](pr-graph/recovery.md) | Freshness, undo for completed local operations, offline diagnostics, read-only storage inventory, reconstruction, retained worktrees, adoption and graph import. |
+| [Recovery](pr-graph/recovery.md) | Freshness, undo for completed local operations, offline diagnostics, read-only storage inventory, opt-in conflict continuation, retained worktrees, adoption and graph import. |
 
 ## Example requests
 

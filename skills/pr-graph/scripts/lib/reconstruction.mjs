@@ -48,7 +48,7 @@ export function executionFingerprint(cwd) {
     const handlers = fs.readdirSync(path.join(import.meta.dirname, "actions"))
       .filter((name) => name.endsWith(".mjs")).sort().map((name) => `actions/${name}`);
     const implementation = ["operations.mjs", "reconstruction.mjs", "changes.mjs", "git.mjs",
-      "composition.mjs", "append-only.mjs", ...handlers]
+      "composition.mjs", "append-only.mjs", "node-conflicts.mjs", ...handlers]
       .map((name) => [name, digest(fs.readFileSync(path.join(import.meta.dirname, name)).toString("base64"))]);
     return digest({ config, hooks, authoring, implementation, node: process.version,
       git: git.out(cwd, ["--version"]) });
@@ -74,8 +74,8 @@ export function verifyReconstructionReceipt(cwd, key, receipt, objects = git.rea
   "Reconstruction receipt no longer matches its exact commit.");
 }
 
-export function recordReconstruction(cwd, journal, sha) {
-  const recipe = journal.pendingChange?.recipe;
+export function recordReconstruction(cwd, journal, sha, pending = journal.pendingChange) {
+  const recipe = pending?.recipe;
   if (!recipe) return;
   journal.reconstructionReceipts ??= {};
   journal.reconstructionReceipts[digest(recipe)] = {
@@ -121,6 +121,7 @@ function applyOwned(journal, { root, persist }, cwd, change, title, onApplied) {
   journal.inheritedReconstructions = journal.inheritedReconstructions?.filter((item) => item !== key);
   journal.reconstruction.applied++;
   journal.pendingChange = { key, before, title: message, worktree: cwd,
+    ...(journal.reconstructingNode ? { node: journal.reconstructingNode } : {}),
     ...(recipe ? { recipe } : {}) };
   persist(journal);
   let sha;

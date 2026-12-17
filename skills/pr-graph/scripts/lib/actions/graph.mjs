@@ -1,6 +1,6 @@
 import { requireDomain } from "../errors.mjs";
 import {
-  VERSION, digest, requireValue, validateGraph, prerequisites, eligible, footer,
+  VERSION, digest, requireValue, validateGraph, prerequisites, topological, eligible, footer,
   updateFooter, helperBranch, MAIN_FRESHNESS_MS, selectNodes, withGraphQuerySnapshot,
 } from "../graph.mjs";
 import * as git from "../git.mjs";
@@ -13,6 +13,7 @@ import { planAbsorb, verifyAbsorb } from "../absorb.mjs";
 import { assertFreezes } from "../freezes.mjs";
 import { outboundScope, checkOutbound } from "../publication.mjs";
 import { defineAction, SHAPE, graphRecovery } from "./contracts.mjs";
+import { nodeWorktreeId, nodeWorktreePath } from "../node-conflicts.mjs";
 
 export function createGraphActions(io) {
   function normalizeSpec(ctx, spec, previous) {
@@ -307,6 +308,7 @@ export function createGraphActions(io) {
       graph, previousDigest: previous ? digest(previous) : null, landing,
       ...(localOnly ? { localOnly: true } : {}),
       ...(options.deferValidation === true ? { deferValidation: true } : {}),
+      ...(options.continueOnConflict === true ? { continueOnConflict: true } : {}),
       ...(options.commitTrailers ? { commitTrailers: [...options.commitTrailers] } : {}),
       ...(reuseWorktree ? { reuseWorktree } : {}),
       ...(options.publishNodes ? { publishNodes: [...options.publishNodes].sort() } : {}),
@@ -326,6 +328,11 @@ export function createGraphActions(io) {
       ].filter((r) => typeof r === "string" && !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(r))
         .map((r) => [r, git.commitId(ctx.root, r)])),
       effects: [
+        ...(options.continueOnConflict === true ? [
+          "Retain each conflicting node in its own operation-owned worktree; block it and its descendants while reconstructing and validating independent nodes. Each resolution needs separate exact approval.",
+          "Do not update any product/helper refs, publish, ready, merge or finalize until every conflict is resolved and whole-graph composition, freshness and all normal gates succeed. Non-conflict failures and aggregate composition conflicts still stop the operation.",
+          "Retain the additional node worktrees for separately approved cleanup; do not reuse a previous operation's worktree or transfer this operation's worktrees to a later owner.",
+        ] : []),
         ...(graph.historyPolicy === "append-only" ? [
           "Preserve existing product and helper tips as ancestors. Independently reconstruct approved trees, synchronize those trees through normal hooked commits, then join identical-tree histories through normal merge commits; never select an ours/theirs strategy.",
           "Enforce fast-forward ancestry before every product/helper ref write in addition to exact leases. Persist this history policy for publication. An uncertain history-merge outcome requires inspection and explicit abort/replan; never rerun it implicitly.",
@@ -561,9 +568,15 @@ export function createGraphActions(io) {
     saveJournal(ctx, journal);
   }
 
-  function validateNodes(ctx, graph, journal, cwd) {
+  function validateNodes(ctx, graph, journal, cwd, nodes = graph.nodes) {
     const { saveJournal } = io;
-    for (const node of graph.nodes.filter((n) => !n.landing && !n.retired)) {
+    for (const node of nodes.filter((n) => !n.landing && !n.retired)) {
+      if (journal.plan.continueOnConflict) {
+        const receipt = journal.validated?.[node.id];
+        if (receipt?.head === node.head && receipt.commands === digest(node.validations)) {
+          node.validation = receipt;
+        }
+      }
       requireValue(node.validations.length || node.validationReason,
         `Validation configuration required for restored node ${node.id}; approve repository-specific checks first.`);
       const details = nodeDetails(graph, node);
@@ -627,6 +640,55 @@ export function createGraphActions(io) {
     }
   }
 
+  function realizeUnaffected(ctx, plan, journal, graph, target, previous, apply) {
+    const { saveJournal } = io;
+    journal.conflicts ??= [];
+    journal.nodeWorktrees ??= {};
+    journal.nodeProgress = {};
+    const conflicted = new Set(journal.conflicts.map((pending) => pending.node));
+    for (const node of topological(graph).filter((item) => !item.landing && !item.retired)) {
+      const blockedBy = prerequisites(graph, node.id).filter((item) => conflicted.has(item.id)).map((item) => item.id);
+      if (conflicted.has(node.id) || blockedBy.length) {
+        journal.nodeProgress[node.id] = conflicted.has(node.id)
+          ? { status: "conflicted" } : { status: "blocked", blockedBy };
+        saveJournal(ctx, journal);
+        continue;
+      }
+      const id = nodeWorktreeId(journal, node.id);
+      journal.nodeWorktrees[node.id] = nodeWorktreePath(ctx, journal, node.id);
+      journal.reconstructingNode = node.id;
+      saveJournal(ctx, journal);
+      try {
+        const cwd = git.createWorktree(ctx, id, target);
+        git.operationWorktreeInfo(ctx, cwd);
+        realize(cwd, graph, target, previous, (item) => {
+          git.pin(ctx.root, journal.id, `nodes/${item.id}`, item.head);
+        }, apply, [node]);
+        const closure = new Set([...prerequisites(graph, node.id), node].map((item) => item.id));
+        const proof = verifyComposition(cwd, { ...graph, nodes: graph.nodes.filter((item) => closure.has(item.id)) },
+          target, node.head, apply);
+        assertFreezes(previous, graph);
+        validateNodes(ctx, graph, journal, cwd, [node]);
+        journal.nodeProgress[node.id] = { status: "completed", head: node.head, base: node.base, proof,
+          validation: node.validation ?? null, validationPending: node.validationPending ?? null };
+      } catch (error) {
+        const pending = journal.pendingChange;
+        if (error.code !== "PR_GRAPH_CHANGE_CONFLICT" || !pending?.conflictInputs ||
+          pending.node !== node.id || journal.pendingHistoryMerge) throw error;
+        journal.conflicts.push(pending);
+        journal.pendingChange = null;
+        conflicted.add(node.id);
+        journal.nodeProgress[node.id] = { status: "conflicted" };
+      } finally {
+        delete journal.reconstructingNode;
+        saveJournal(ctx, journal);
+      }
+    }
+    requireDomain(!journal.conflicts.length, "PR_GRAPH_CHANGE_CONFLICT",
+      `Conflicts retained for nodes: ${journal.conflicts.map((pending) => pending.node).join(", ")}. Independent nodes completed; resolve each with plan resolve --node, then continue.`,
+      { operation: journal.id, graph: graph.id });
+  }
+
   function reconstructGraph({ ctx, plan, journal, graph, provider, target, previous, cwd, apply }) {
     const { saveJournal, verifyFacts } = io;
     if (plan.sourceRepairs || ["deps", "split-node", "fold", "retarget", "absorb"].includes(plan.action)) {
@@ -655,9 +717,13 @@ export function createGraphActions(io) {
         "Follow-up base differs from the reconstructed original graph.");
       verifyAbsorb(cwd, graph, previous, plan.absorption, apply);
     }
-    realize(cwd, graph, target, previous, (node) => {
-      git.pin(ctx.root, journal.id, `nodes/${node.id}`, node.head);
-    }, apply);
+    if (plan.continueOnConflict) {
+      realizeUnaffected(ctx, plan, journal, graph, target, previous, apply);
+    } else {
+      realize(cwd, graph, target, previous, (node) => {
+        git.pin(ctx.root, journal.id, `nodes/${node.id}`, node.head);
+      }, apply);
+    }
     graph.combined = verifyComposition(cwd, graph, target,
       plan.action === "absorb" ? plan.source.head : journal.repairedCombined ?? journal.beforeCombined ?? plan.source?.head, apply);
     if (plan.source) requireValue(git.tree(cwd, graph.combined) === git.tree(cwd, plan.source.head),

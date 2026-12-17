@@ -178,6 +178,15 @@ does not authorize changing hooks, weakening checks, extending freshness,
 publishing, readiness or merging. Retain the old helper and operation and use
 supported abort/replanning rather than changing their receipts in place.
 
+### Conflict continuation
+
+Sync and retarget plans may opt into `--continue-on-conflict` to retain each
+conflicted node separately while independent nodes reconstruct, prove and
+validate. No local product/helper ref or remote publication advances until
+all conflicts and whole-graph checks succeed. The option is plan-pinned and
+cannot combine with retained-worktree reuse. See
+[node-scoped recovery and limits](safety-and-recovery.md#continuing-unaffected-nodes).
+
 ### Append-only source repair and sync
 
 Enable history preservation with a separately approved

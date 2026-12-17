@@ -1078,6 +1078,20 @@ installation does not establish that the original plan is still current.
   matching resolution only with the documented evidence checks in auto mode;
   otherwise propose and obtain approval of a new semantic fix. Stage only that
   fix there and approve the exact current `resolve` plan before resuming.
+- When the user requests independent progress during conflicts, pin
+  `--continue-on-conflict` in the allocation/reshape, sync or retarget plan.
+  Read the [continuation contract](references/safety-and-recovery.md#continuing-unaffected-nodes).
+  Retain every conflicted node in its own worktree; block descendants, not
+  independent reconstruction, complete-tree closure proofs or validation.
+  Present the full retained conflict set and distinguish locally completed work
+  from publication. Stage only separately authorized fixes in the named
+  worktrees and generate a fresh `plan resolve --node <id>` after each applied
+  resolution. Original-plan continuation can discover further descendant or
+  aggregate conflicts. Never publish or update product/helper refs until every
+  conflict and final whole-graph/freshness gate succeeds. Non-conflict failures
+  still stop; the mode neither implies validation deferral nor permits setup or
+  dirty-worktree cleanup. It cannot combine with `--reuse-worktree`, and its
+  worktrees cannot be transferred to a later operation.
 - If a hook created a commit with a rejected tree change, inspect its exact
   parent-to-result patch and obtain separate approval of a `resolve` plan
   recording that existing commit. Require the clean owned worktree and exact

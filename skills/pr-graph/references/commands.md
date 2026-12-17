@@ -334,6 +334,14 @@ The JSON report separates:
   paths so control characters cannot create apparent report lines.
 - `live.status: "not-requested"`: no live verification in the default report.
 
+For a plan approved with `--continue-on-conflict`, the additional `conflicts`
+array contains every pending entry's `node`, `change`, `retained` and `live`
+report (null node means aggregate recovery). `nodes` records retained node
+progress, not publication or readiness. The original top-level fields describe
+the first entry for compatibility. Live inspection checks each worktree
+independently. See [conflict continuation](safety-and-recovery.md#continuing-unaffected-nodes)
+for supported plans, node-scoped resolution and finalization gates.
+
 Add `--inspect-worktree` explicitly to inspect the owned operation index and
 local object availability. This remains read-only and needs no freshness fetch.
 Before reading the index, the helper verifies the retained path, repository,

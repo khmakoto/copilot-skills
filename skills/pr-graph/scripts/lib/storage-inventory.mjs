@@ -105,6 +105,8 @@ export function storageInventory(ctx) {
     if (!value || typeof value !== "object") return;
     const locations = [
       value.pendingChange?.worktree, value.pendingHistoryMerge?.worktree,
+      ...Object.values(value.nodeWorktrees ?? {}),
+      ...(Array.isArray(value.conflicts) ? value.conflicts : []).map((item) => item?.worktree),
       value.pendingValidationWorktree?.worktree, value.pendingValidation?.worktree,
       value.plan?.reuseWorktree?.path,
       ...Object.values(value.pendingValidations ?? {}).map((item) => item?.worktree),

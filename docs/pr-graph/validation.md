@@ -163,7 +163,8 @@ array, the candidate combinations and the trial limit. Each candidate must
 include every active prerequisite of its nodes. Review these details before
 approving the exact digest.
 
-The helper tests the baseline without active node changes, then each candidate.
+The helper tests the baseline without active node changes. It then tests each
+candidate.
 It runs trials serially in new worktrees that it owns. It applies the exact
 node patches with normal hooks and signing, without changing product branches.
 Choose one to three repetitions to check for differing outcomes.

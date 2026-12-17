@@ -11,6 +11,7 @@ import { validationRecoveryPlan, applyValidationRecovery } from "../validation.m
 import { operationFreshness } from "../freshness.mjs";
 import { outboundScope, checkOutbound } from "../publication.mjs";
 import { defineAction, noRecovery } from "./contracts.mjs";
+import { selectPending, conflictWorktree, nodeWorktreePath } from "../node-conflicts.mjs";
 
 export function createRecoveryActions(io) {
   function existingResolutionCommit(cwd, journal) {
@@ -122,7 +123,9 @@ export function createRecoveryActions(io) {
     if (recovery.kind === "validation") return seal(validationRecoveryPlan(ctx, action, options, journal));
     if (recovery.kind === "undo") return seal(io.undoRecoveryPlan(ctx, action, options, journal));
     const graph = state.load(ctx, journal.plan.graph?.id ?? options.graph, true);
-    const cwd = worktreePath(ctx, journal);
+    const cwd = action === "resolve" && !options.spec?.reopenRejectedSource
+      ? conflictWorktree(ctx, journal, selectPending(journal, options.node), worktreePath(ctx, journal))
+      : worktreePath(ctx, journal);
     return recoveryHandlers[action].plan(ctx, action, options, journal, graph, cwd);
   }
 
@@ -140,7 +143,9 @@ export function createRecoveryActions(io) {
       return applyValidationRecovery(ctx, plan, journal);
     }
     if (recovery.kind === "undo") return io.applyUndoRecovery(ctx, plan, journal);
-    const cwd = worktreePath(ctx, journal);
+    const cwd = plan.action === "resolve" && !plan.reopenRejectedSource
+      ? conflictWorktree(ctx, journal, selectPending(journal, plan.node), worktreePath(ctx, journal))
+      : worktreePath(ctx, journal);
     return recoveryHandlers[plan.action].apply(ctx, plan, journal, cwd);
   }
 
@@ -187,26 +192,30 @@ export function createRecoveryActions(io) {
         effects: ["Retain rejected commit and receipt; reopen only its staged source at its original parent. No product/helper branch or provider writes.",
           "Separately resolve the exact complete recorded owner tree through normal hooks. Original freshness and preservation gates remain."] });
     }
-    requireValue(journal.status === "running" && journal.pendingChange, "No pending change to resolve.");
+    const pending = selectPending(journal, options.node);
+    const pendingJournal = { ...journal, pendingChange: pending };
+    requireValue(journal.status === "running", "No pending change to resolve.");
     requireWorktreeOwner(ctx, journal);
-    requireValue(journal.pendingChange.worktree === cwd, "Unexpected operation worktree path.");
+    git.operationWorktreeInfo(ctx, cwd);
+    requireValue(pending.worktree === cwd, "Unexpected operation worktree path.");
     requireValue(!git.out(cwd, ["diff", "--name-only", "--diff-filter=U"]), "Unmerged index entries remain.");
     requireValue(git.git(cwd, ["diff", "--quiet"], undefined, true).status === 0, "Stage the approved resolution; unstaged changes remain.");
     requireValue(!git.out(cwd, ["ls-files", "--others", "--exclude-standard"]), "Untracked operation files require explicit handling.");
-    const expectedSource = guardRecordedSource(cwd, journal);
-    if (journal.pendingChange.recipe?.treeSync) {
+    const expectedSource = guardRecordedSource(cwd, pendingJournal);
+    if (pending.recipe?.treeSync) {
       const tree = git.out(cwd, ["write-tree"]);
-      requireValue(tree === journal.pendingChange.recipe.treeSync &&
-        git.commitId(cwd, "HEAD") === journal.pendingChange.before,
+      requireValue(tree === pending.recipe.treeSync &&
+        git.commitId(cwd, "HEAD") === pending.before,
       "Tree synchronization recovery differs from the approved tree or parent.");
       return seal({ version: VERSION, action, repository: ctx.root, common: ctx.common,
         operation: journal.id, journalDigest: digest(journal),
-        head: journal.pendingChange.before,
-        treeSync: { tree, recipe: journal.pendingChange.recipe },
+        ...(pending.node ? { node: pending.node } : {}),
+        head: pending.before,
+        treeSync: { tree, recipe: pending.recipe },
         effects: ["Commit the exact independently composed tree through normal hooks; then resume the original operation."] });
     }
     let patch = git.git(cwd, ["diff", "--cached", "--binary", "--full-index"]).stdout;
-    const existingCommit = patch.trim() ? null : existingResolutionCommit(cwd, journal);
+    const existingCommit = patch.trim() ? null : existingResolutionCommit(cwd, pendingJournal);
     if (existingCommit) {
       patch = git.git(cwd, ["diff", "--binary", "--full-index",
         existingCommit.before, existingCommit.head]).stdout;
@@ -214,6 +223,7 @@ export function createRecoveryActions(io) {
     requireValue(patch.trim(), "No staged resolution.");
     return seal({ version: VERSION, action, repository: ctx.root, common: ctx.common,
       operation: journal.id, journalDigest: digest(journal),
+      ...(pending.node ? { node: pending.node } : {}),
       head: git.commitId(cwd, "HEAD"), patch,
       ...(existingCommit ? { existingCommit } : {}),
       ...(expectedSource ? { expectedSource } : {}),
@@ -255,6 +265,15 @@ export function createRecoveryActions(io) {
     requireValue(["done", "aborted"].includes(journal.status), "Cannot clean an unfinished operation.");
     requireValue(options.spec && Array.isArray(options.spec.branches), "Cleanup requires spec.branches (possibly empty) and spec.worktree.");
     if (options.spec.worktree) requireWorktreeOwner(ctx, journal);
+    const nodeWorktrees = options.spec.worktree ? Object.entries(journal.nodeWorktrees ?? {})
+      .map(([node, location]) => {
+        requireValue(location === nodeWorktreePath(ctx, journal, node), "Node worktree ownership changed.");
+        if (!fs.existsSync(location)) return null;
+        const info = git.operationWorktreeInfo(ctx, location);
+        requireValue(!git.out(location, ["status", "--porcelain", "--untracked-files=all"]),
+          `Node worktree has changes; preserve and handle them explicitly: ${location}`);
+        return { node, ...info };
+      }).filter(Boolean) : [];
     const branches = options.spec.branches;
     const remoteBranches = options.spec.remoteBranches ?? [];
     const closeRetired = options.spec.closeRetired ?? [];
@@ -282,10 +301,12 @@ export function createRecoveryActions(io) {
       remoteBranches: Object.fromEntries(remoteBranches.map((b) => [b, remote[`refs/heads/${b}`] ?? null])),
       closeRetired: prs, graphId: graph?.id ?? null,
       worktree: options.spec.worktree === true && fs.existsSync(cwd),
+      ...(nodeWorktrees.length ? { nodeWorktrees } : {}),
       effects: [...branches.map((b) => `Delete local obsolete branch ${b}; remote branches/PRs remain untouched.`),
         ...remoteBranches.map((b) => `Delete remote obsolete branch ${graph.repository.remote}/${b}, guarded by its exact observed SHA.`),
         ...Object.values(prs).map((p) => `Close/abandon superseded PR ${p.url}; do not merge it.`),
-        ...(options.spec.worktree ? [`Remove clean tool-owned worktree ${cwd}; never force removal.`] : [])] });
+        ...(options.spec.worktree ? [`Remove clean tool-owned worktree ${cwd}; never force removal.`,
+          ...nodeWorktrees.map((info) => `Remove clean node worktree ${info.node}: ${info.path}; never force removal.`)] : [])] });
   }
 
   function applyReconcile(ctx, plan, journal, cwd) {
@@ -436,44 +457,51 @@ export function createRecoveryActions(io) {
         next: "Restore the recorded owner tree and separately plan resolve through normal hooks." };
     }
     requireWorktreeOwner(ctx, journal);
-    const expectedSource = guardRecordedSource(cwd, journal);
+    git.operationWorktreeInfo(ctx, cwd);
+    const pending = selectPending(journal, plan.node);
+    const pendingJournal = { ...journal, pendingChange: pending };
+    const expectedSource = guardRecordedSource(cwd, pendingJournal);
     requireValue(digest(plan.expectedSource ?? null) === digest(expectedSource),
       "Recorded source identity changed after approval.");
     let sha;
     if (plan.existingCommit) {
-      const actual = existingResolutionCommit(cwd, journal);
+      const actual = existingResolutionCommit(cwd, pendingJournal);
       requireValue(actual.head === plan.head && digest(actual) === digest(plan.existingCommit) &&
         git.git(cwd, ["diff", "--binary", "--full-index", actual.before, actual.head]).stdout === plan.patch,
       "Resolution changed after approval.");
       sha = actual.head;
     } else if (plan.treeSync) {
       requireValue(git.commitId(cwd, "HEAD") === plan.head &&
-        digest(journal.pendingChange.recipe) === digest(plan.treeSync.recipe) &&
+        digest(pending.recipe) === digest(plan.treeSync.recipe) &&
         git.out(cwd, ["write-tree"]) === plan.treeSync.tree &&
-        plan.treeSync.tree === journal.pendingChange.recipe.treeSync &&
+        plan.treeSync.tree === pending.recipe.treeSync &&
         !git.out(cwd, ["diff", "--name-only"]) &&
         !git.out(cwd, ["ls-files", "--others", "--exclude-standard"]),
       "Tree synchronization resolution changed after approval.");
-      sha = git.commitStaged(cwd, journal.pendingChange.title);
+      sha = git.commitStaged(cwd, pending.title);
     } else {
       requireValue(git.commitId(cwd, "HEAD") === plan.head &&
-        git.git(cwd, ["diff", "--cached", "--binary", "--full-index"]).stdout === plan.patch,
+        git.git(cwd, ["diff", "--cached", "--binary", "--full-index"]).stdout === plan.patch &&
+        !git.out(cwd, ["diff", "--name-only"]) &&
+        !git.out(cwd, ["ls-files", "--others", "--exclude-standard"]),
       "Resolution changed after approval.");
-      sha = git.commitStaged(cwd, journal.pendingChange.title);
+      sha = git.commitStaged(cwd, pending.title);
     }
     if (expectedSource) requireValue(git.tree(cwd, sha) === expectedSource.tree,
       "Resolution differs from the complete recorded original owner tree.");
-    git.pin(ctx.root, journal.id, `commits/${journal.pendingChange.key}`, sha);
-    journal.commits[journal.pendingChange.key] = sha;
-    recordReconstruction(cwd, journal, sha);
-    if (journal.pendingChange.conflictInputs || plan.existingCommit) {
+    git.pin(ctx.root, journal.id, `commits/${pending.key}`, sha);
+    journal.commits[pending.key] = sha;
+    recordReconstruction(cwd, journal, sha, pending);
+    if (pending.conflictInputs || plan.existingCommit) {
       journal.resolutionReceipts ??= [];
       journal.resolutionReceipts.push({
-        plan, conflictInputs: journal.pendingChange.conflictInputs,
+        plan, conflictInputs: pending.conflictInputs,
         beforeTree: git.tree(cwd, plan.existingCommit?.before ?? plan.head), head: sha, tree: git.tree(cwd, sha),
       });
     }
-    journal.pendingChange = null;
+    if (journal.pendingChange === pending) journal.pendingChange = null;
+    if (journal.conflicts) journal.conflicts = journal.conflicts.filter((entry) => entry !== pending);
+    if (pending.node && journal.nodeProgress) journal.nodeProgress[pending.node] = { status: "resolved", head: sha };
     recordRecovery(ctx, journal, plan);
     saveJournal(ctx, journal);
     return { resolved: sha, resume: journal.id };
@@ -511,6 +539,14 @@ export function createRecoveryActions(io) {
   function applyCleanup(ctx, plan, journal, cwd) {
     const { getProvider, requireWorktreeOwner } = io;
     if (plan.worktree) requireWorktreeOwner(ctx, journal);
+    for (const info of plan.nodeWorktrees ?? []) {
+      requireValue(info.path === nodeWorktreePath(ctx, journal, info.node) &&
+        journal.nodeWorktrees?.[info.node] === info.path &&
+        digest(git.operationWorktreeInfo(ctx, info.path)) === digest({
+          path: info.path, head: info.head, gitDir: info.gitDir,
+        }) && !git.out(info.path, ["status", "--porcelain", "--untracked-files=all"]),
+      "Node worktree changed after cleanup approval.");
+    }
     for (const [branch, expected] of Object.entries(plan.branches)) {
       requireValue(!git.occupied(ctx.root, branch), `Branch became occupied: ${branch}`);
       requireValue(git.refId(ctx.root, `refs/heads/${branch}`) === expected, `Cleanup branch changed: ${branch}`);
@@ -542,6 +578,7 @@ export function createRecoveryActions(io) {
         "Cleanup worktree identity mismatch.");
       git.out(ctx.root, ["worktree", "remove", cwd]);
     }
+    for (const info of plan.nodeWorktrees ?? []) git.out(ctx.root, ["worktree", "remove", info.path]);
     return { cleaned: plan.effects };
   }
 

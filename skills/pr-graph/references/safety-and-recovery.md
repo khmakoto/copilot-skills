@@ -207,6 +207,55 @@ index, invokes hooks, fetches, repairs state or grants resolution/continuation
 authority. Index equality is not a semantic applicability proof. See the
 [report contract and observation limits](commands.md#retained-conflict-evidence).
 
+### Continuing unaffected nodes
+
+`plan sync --continue-on-conflict` opts into node-local conflict retention.
+Allocation/reshape plans (`init`, `split`, `add`, `deps`, `split-node`, `fold`,
+`remove`, `absorb`) and `retarget` also support it. The complete plan digest pins
+`continueOnConflict: true`; apply and continue cannot enable or change the mode.
+Without it, the first conflict still stops the entire operation.
+
+Each visited active node gets a separate detached operation-owned worktree.
+A confirmed reconstruction conflict retains its exact pending recipe and index
+inputs there. That node and all transitive descendants block; independent nodes
+continue through normal commits/hooks/signing, complete-tree prerequisite-closure
+proofs and configured validation. Previously approved exact reconstruction
+receipts may be reused under the existing rules. Validation deferral still needs
+its own explicit request; the mode does not imply it.
+
+`conflicts` reports every retained pending change and `nodes` progress:
+`conflicted`, `blocked` (with `blockedBy`), `resolved` (awaiting reconstruction),
+or `completed` (head, base, closure proof and validation/pending evidence).
+Offline status also exposes retained conflicts and progress. Completed here
+means local candidate work only: the journal remains running, the saved graph
+and all product/helper refs remain unchanged, and no push, PR update, backup,
+ready or merge is permitted while any conflict remains.
+
+Resolve each node in its named worktree with a separately saved and approved
+`plan resolve --operation <digest> --node <id>`. With multiple pending changes,
+the node selector is mandatory. Each recovery plan pins the complete current
+journal and exact staged payload, so plan the next resolution after applying the
+previous one. A resolution does not itself unblock descendants: continue the
+original exact-approved operation to reconstruct and prove them. Retained
+unresolved indexes are not touched. Additional conflicts can appear in newly
+unblocked descendants. Existing semantic resolution-reuse and human gates remain
+unchanged; matching file paths do not authorize reuse.
+
+Non-conflict failures, unknown execution/termination, uncertain history merges,
+source-repair/reshape preflight proofs and aggregate composition conflicts still
+stop the operation normally. An aggregate pending change uses the main operation
+worktree and ordinary `resolve` without a node selector. Once all nodes complete,
+the original whole-graph/source-preservation proofs, freezes, validation,
+freshness, observations and leases must pass before any ref or hosted write.
+There is deliberately no partial publication or persisted partial graph.
+
+This mode cannot combine with `--reuse-worktree`, and its operation cannot supply
+a worktree for a later ownership transfer: the main and additional node worktrees
+remain owned together for cleanup. Explicit cleanup with `spec.worktree: true`
+includes these exact node worktrees, refuses dirty/changed ones and never forces
+removal. Abort preserves them and their unresolved indexes. Separate worktrees
+are not sandboxes and do not authorize setup, conflict fixes or extra effects.
+
 ### Reusing an approved conflict resolution
 
 In ordinary auto mode, reuse a previously human-approved matching resolution

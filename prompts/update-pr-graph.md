@@ -25,6 +25,25 @@ effects remain unresolved. Authorization ends with this task and invocation.
 It does not approve other skills' actions or override tool or environment
 permissions.
 
+If retained, local or hosted node heads disagree, use the read-only `divergence`
+diagnostic with an explicit retained baseline before choosing recovery.
+Preserve competing versions; diagnosis does not authorize adoption, undo or
+overwriting refs.
+
+This prompt requests independent progress during reconstruction conflicts.
+Pin `--continue-on-conflict` in supported allocation/reshape, sync or retarget
+plans. Retain all conflicts, block descendants, and let independent nodes
+reconstruct, prove and validate. Inspect `conflicts` and, when needed,
+`status --offline`. Resolve each conflict in its named owned worktree with a
+fresh exact `plan resolve --operation <digest> --node <id>` after applying any
+previous recovery. Aggregate conflicts have no node and use ordinary `resolve`.
+Resume the original approved operation only under its normal recovery gates.
+New fixes remain subject to the skill's YOLO scope and correctness checks.
+Do not write product/helper refs or publish until all conflicts and final
+whole-graph gates pass. Other failures and uncertain execution still stop.
+Do not combine this mode with `--reuse-worktree` or transfer its worktrees;
+cleanup remains separate and clean-only.
+
 Preserve publication exclusions across lineage and retained history. A blocked
 outbound scope is not permission to release an exclusion, disable backup, or
 rewrite approved content. Under YOLO, the agent may approve a separate exact
@@ -46,8 +65,19 @@ never infer one merely from YOLO or an expiring operation. They do not relax
 review freezes or permit merge grace.
 
 For checks that do not require reconstruction, use a separately approved
-`plan validate --select <selector>`. Proactively prefer warm workers whenever
-safe, supported reuse is possible. This prompt requests warm worker and artifact
+`plan validate --select <selector>`. Preview the intended active nodes with
+`select --select "<expression>"`; unions of `dependents:<id>` can cover changed
+owners and their shared descendants once. When graph publication is needed for
+this task, use a fresh exact `plan publish --select "<expression>"` to avoid
+unrelated PR/ref updates. Account for required prerequisites explicitly; do not
+expand publication automatically. `unpublished` does not select already-published
+stale nodes. Selectors apply only to standalone validate/publish plans, not sync,
+absorb or recovery, and never reduce whole-graph reconstruction/proof/validation
+requirements. Review any enabled whole-graph backup separately from the selected
+PR/ref scope.
+
+Proactively prefer warm workers whenever safe, supported reuse is possible.
+This prompt requests warm worker and artifact
 reuse for necessary validation within this task. Review and approve the exact
 `--validation-environment <json>` policy under the skill's YOLO contract.
 Verify cache semantics and complete input identity, set worker and cache-byte

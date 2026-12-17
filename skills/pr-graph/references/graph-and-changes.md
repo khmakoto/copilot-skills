@@ -101,7 +101,12 @@ Binary objects and Git tree metadata are indivisible when text splitting is
 not meaningful.
 
 Three-way application handles shifted context and independent edits; it cannot
-decide semantic conflicts. A conflict pauses in a retained worktree. An approved
+decide semantic conflicts. By default a conflict pauses in a retained worktree.
+An exact plan may opt into
+[continuing unaffected nodes](safety-and-recovery.md#continuing-unaffected-nodes):
+retain conflicting nodes separately and block their descendants while independent
+nodes reconstruct, prove and validate. No product/helper refs or publication
+advance until every conflict and the whole-graph proof are complete. An approved
 resolution must preserve the intended behavior, and the final reconstruction
 gate still applies.
 
