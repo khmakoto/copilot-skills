@@ -91,6 +91,7 @@ Prepare a concrete execution/mutation plan:
   --body-file <file>          Explicit describe replacement
   --fetch-observation <json>  Main/master live-tip SHA and fetch-start time
   --commit-trailers-file <json>  Exact trailer lines for reconstruction commits
+  --continue-on-conflict  Opt-in allocation/reshape/sync/retarget: retain node conflicts, finish independent nodes
   --reuse-worktree <digest>   Reuse a clean completed/aborted operation worktree (add/fold/sync/publish/retarget)
   --local-only               Sync locally without pushes, PR changes, or backup uploads
   --allow-non-atomic          Approve fallback when atomic push is unsupported
@@ -98,6 +99,7 @@ Prepare a concrete execution/mutation plan:
 After user approval of the exact plan:
   apply --plan <file> --yes --approve <digest>
   continue --operation <digest> --yes --approve <original-digest>
+  plan resolve --operation <digest> [--node <id>]  Separately approve one staged retained resolution
 
 All commands accept --repo <working-tree-path>. No command auto-installs tools.
 Preflight also accepts a non-Git directory; exit 0=pass, 1=fail, 2=unverified.
@@ -115,7 +117,7 @@ Plans contain code/payloads; keep them outside the product working tree.
 function args(argv) {
   const flags = {};
   const positional = [];
-  const boolean = new Set(["yes", "allow-non-atomic", "retain-published-refs", "accept-observed-metadata", "quiet", "local-only", "landings-only", "defer-validation", "await-freshness-extension", "pause-before-checks", "detach-hosted", "offline", "inspect-worktree"]);
+  const boolean = new Set(["yes", "allow-non-atomic", "retain-published-refs", "accept-observed-metadata", "quiet", "local-only", "landings-only", "defer-validation", "continue-on-conflict", "await-freshness-extension", "pause-before-checks", "detach-hosted", "offline", "inspect-worktree"]);
   const known = new Set(["repo", "graph", "spec", "out", "node", "strategy", "remote",
     "backup-ref", "backup-branch", "operation", "body-file", "plan", "approve", "base", "head", "landing",
     "fetch-observation", "commit-trailers-file", "reuse-worktree", "nodes", "source-repo",
@@ -193,6 +195,9 @@ function execute(flags, command, action) {
   requireValue(flags["defer-validation"] === undefined || (command === "plan" &&
     ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "sync", "publish"].includes(action)),
   "Use --defer-validation only when planning allocation, sync, or publish; apply and continue use the approved plan.");
+  requireValue(flags["continue-on-conflict"] === undefined || (command === "plan" &&
+    ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "sync", "retarget"].includes(action)),
+  "Use --continue-on-conflict only when planning allocation, reshape, sync, or retarget; continuation uses the approved plan.");
   requireValue(flags["validation-environment"] === undefined || (command === "plan" && action === "validate"),
     "Use --validation-environment only with plan validate.");
   requireValue(flags["validation-concurrency"] === undefined || (command === "plan" && action === "validate"),
@@ -317,6 +322,7 @@ function execute(flags, command, action) {
       awaitFreshnessExtension: flags["await-freshness-extension"],
       pauseBeforeChecks: flags["pause-before-checks"],
       deferValidation: flags["defer-validation"],
+      continueOnConflict: flags["continue-on-conflict"],
       landing: flags.landing,
       remote: flags.remote, backupRef: flags["backup-ref"], backupBranch: flags["backup-branch"],
       operation: flags.operation, allowNonAtomic: flags["allow-non-atomic"],

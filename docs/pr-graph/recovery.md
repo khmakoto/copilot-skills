@@ -169,6 +169,28 @@ state, migrate records, run garbage collection or change retention rules. See th
 
 ### Retained conflict evidence
 
+Request conflict continuation to let the helper finish independent nodes during
+sync or reshape. The exact helper plan pins `--continue-on-conflict`.
+Without it, the helper stops at the first conflict.
+The helper retains each conflicted node in a separate worktree and blocks its
+descendants. It reconstructs independent nodes, verifies their full-tree closure
+proofs and runs their configured validation.
+
+The report includes all pending conflicts and per-node progress. Resolve each
+in its named worktree through a separately approved
+`plan resolve --operation <digest> --node <id>`.
+Plan each recovery after applying the previous one. Continue with the original
+operation digest to reconstruct descendants. New descendant or aggregate
+conflicts may appear.
+Aggregate recovery uses ordinary `resolve` without a node.
+The helper does not update product or helper Git references, save the graph or
+write to hosting until all conflicts and final whole-graph checks pass.
+Non-conflict failures stop the operation.
+The helper retains node worktrees for separately approved cleanup. It refuses
+cleanup of dirty worktrees. This mode does not support retained-worktree reuse
+or ownership transfer to a later operation. See the
+[conflict-continuation contract](../../skills/pr-graph/references/safety-and-recovery.md#continuing-unaffected-nodes).
+
 Inspect a pending conflict without changing it:
 
 ```text
@@ -238,7 +260,7 @@ before applying the plan. It records the ownership transfer in both journals.
 It preserves the worktree's path and installed tools that Git ignores.
 The helper refuses recovery or cleanup under an earlier owner's operation.
 
-The helper transfers verified reconstruction receipts from compatible
+The helper transfers verified reconstruction receipts between compatible
 journals. It reuses committed results only when the parent, patch,
 full message, and execution fingerprint match exactly. Reuse avoids repeated
 patch applications and commit hooks. Changed or unknown inputs require

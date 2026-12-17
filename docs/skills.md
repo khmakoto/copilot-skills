@@ -205,6 +205,14 @@ candidate objects and recovering the node each require separate authorization.
 See
 [divergent versions](pr-graph/history.md#divergent-logical-node-versions).
 
+An opt-in `--continue-on-conflict` plan supports allocation, reshaping, sync and
+retargeting. The helper retains multiple node conflicts and blocks their
+descendants. It reconstructs unaffected nodes, proves their trees and runs
+validation. Each node resolution requires approval of its exact plan.
+The helper updates no product or helper Git references and makes no hosted writes
+until all conflicts and final whole-graph checks pass.
+See [recovery details](pr-graph/recovery.md#retained-conflict-evidence).
+
 The read-only `conflicts` command decodes a retained operation's conflict inputs
 into exact paths, index stages, object identifiers and modes. By default, the
 command reads only retained state. Add `--inspect-worktree` to inspect the owned
@@ -386,11 +394,11 @@ imports verified append-only graphs. Replacing divergent unpublished destination
 tips requires approval to retain them first. See the
 [recovery contracts](pr-graph/recovery.md#reconstruction-and-recovery).
 
-Explicit `--yolo` lets the agent approve every pr-graph action that needs human
-approval for this task and invocation. These actions include merging, deletion,
-pull request closure, recovery, new setup and fixes, requested local undo, restore,
-graph import, checkpoint, exclusion release, explicit review freezing and
-unfreezing, and history transfer.
+Explicit `--yolo` lets the agent approve pr-graph actions that would otherwise
+require human approval. Permission applies only to this task and invocation.
+These actions include merging, deletion, pull request closure, recovery, new
+setup and fixes, requested local undo, restore, graph import, checkpoint,
+exclusion release, explicit review freezing and unfreezing, and history transfer.
 Actions approved in YOLO mode include irreversible resource deletion,
 setup-script execution and disclosure of unpublished or discarded source and
 metadata.

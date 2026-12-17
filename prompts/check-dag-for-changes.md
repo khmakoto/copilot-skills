@@ -24,6 +24,25 @@ effects remain unresolved. Authorization ends with this task and invocation.
 It does not approve other skills' actions or override tool or environment
 permissions.
 
+If retained, local or hosted node heads disagree, use the read-only `divergence`
+diagnostic with an explicit retained baseline before choosing recovery.
+Preserve competing versions; diagnosis does not authorize adoption, undo or
+overwriting refs.
+
+This prompt requests independent progress during reconstruction conflicts.
+Pin `--continue-on-conflict` in supported allocation/reshape, sync or retarget
+plans. Retain all conflicts, block descendants, and let independent nodes
+reconstruct, prove and validate. Inspect `conflicts` and, when needed,
+`status --offline`. Resolve each conflict in its named owned worktree with a
+fresh exact `plan resolve --operation <digest> --node <id>` after applying any
+previous recovery. Aggregate conflicts have no node and use ordinary `resolve`.
+Resume the original approved operation only under its normal recovery gates.
+New fixes remain subject to the skill's YOLO scope and correctness checks.
+Do not write product/helper refs or publish until all conflicts and final
+whole-graph gates pass. Other failures and uncertain execution still stop.
+Do not combine this mode with `--reuse-worktree` or transfer its worktrees;
+cleanup remains separate and clean-only.
+
 Preserve explicit review freezes during allocation and dependent reconstruction.
 If one blocks this task, use the skill's separate exact unfreeze contract under
 YOLO only when in scope and not contrary to a preserve-review instruction, then
@@ -41,9 +60,19 @@ preserved identities, descendant reconstruction, validations and the expected
 full tree. Apply unambiguous allocations under the skill's YOLO contract
 without another approval prompt.
 
+Keep allocation local. If a separate integration sync is needed, use
+`plan sync --local-only`; do not publish, merge, upload backups or clean up
+merely because YOLO delegates approvals.
+
 For checks that do not require reconstruction, use a separately approved
-`plan validate --select <selector>`. Proactively prefer warm workers whenever
-safe, supported reuse is possible. This prompt requests warm worker and artifact
+`plan validate --select <selector>`. Preview the intended active nodes with
+`select --select "<expression>"`; unions of `dependents:<id>` can cover changed
+owners and their shared descendants once. Pin the exact selected checks and
+exclusions in the validation plan. Do not attach selectors to absorb, sync or
+recovery, or reduce required whole-graph reconstruction/proof/validation.
+
+Proactively prefer warm workers whenever safe, supported reuse is possible.
+This prompt requests warm worker and artifact
 reuse for necessary validation within this task. Review and approve the exact
 `--validation-environment <json>` policy under the skill's YOLO contract.
 Verify cache semantics and complete input identity, set worker and cache-byte
@@ -62,3 +91,8 @@ or a serial request. The helper remains serial without a policy. An exact
 `--validation-concurrency <json>` plan must pin the limit and command/hook/shared-resource
 assumptions; warm reuse alone does not authorize concurrent effects. Preserve each
 in-flight command's evidence and never retry uncertain execution.
+
+Use read-only `operation-diff` with each relevant exact retained operation digest
+to explain the result. Separate authored allocations, descendant reconstruction,
+validation and readiness changes, and interrupted candidates. Report missing
+evidence; inspection does not renew freshness or authorize recovery or undo.

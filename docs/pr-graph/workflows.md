@@ -132,6 +132,11 @@ speedup.
 Local-only sync leaves publication pending. Publication creates draft pull
 requests or updates existing pull requests. Review diffs contain only each
 node's own changes.
+With an explicitly requested `--continue-on-conflict` plan, the helper
+reconstructs independent nodes, proves their trees and runs validation.
+It retains conflicted nodes in worktrees and blocks their descendants.
+It does not publish or update branches until all conflicts and final checks pass.
+See [node-scoped recovery](recovery.md#retained-conflict-evidence).
 Before marking a node ready or merging it, the helper requires landed
 prerequisites, current validation and the relevant freshness and provider
 checks. Sync and publication do not mark nodes ready or merge them. Diagram
@@ -414,7 +419,7 @@ If a history join has an uncertain outcome, explicitly abort and prepare a new
 plan. Do not retry the join automatically. See the
 [append-only contract](../../skills/pr-graph/references/lifecycle-commands.md#append-only-source-repair-and-sync).
 The [append-only measurements](../../skills/pr-graph/references/append-only-performance.md)
-cover batched fingerprint reads without weakening these boundaries.
+cover batched fingerprint reads under the same requirements.
 
 The agent checks the journal during preflight to determine why branches differ.
 It distinguishes approved local reconstruction awaiting publication from

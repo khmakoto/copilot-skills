@@ -101,6 +101,16 @@ are unsupported for undo. Retained worktrees belong to their original operations
 
 ## Backup and recovery actions
 
+For an operation approved with `--continue-on-conflict`, first inspect every
+entry in `conflicts --graph <id> --operation <digest>`. Stage a resolution only
+in that entry's retained worktree, then save and approve
+`plan resolve --operation <digest> --node <id> --out <new-plan>`.
+Generate each resolution plan after applying the previous one: the full journal
+digest is pinned. Continue using the original operation and approval digest;
+independent completed work and unresolved sibling indexes remain retained.
+An aggregate conflict has no node and uses ordinary `plan resolve`.
+See [continuation and finalization boundaries](safety-and-recovery.md#continuing-unaffected-nodes).
+
 Before choosing between divergent recorded, local, hosted or other-clone node
 versions, use the read-only [divergence diagnostic](divergence.md). It can explain
 drift without first fetching or moving branches to satisfy normal preflight.

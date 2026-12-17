@@ -234,7 +234,10 @@ function reusableOperation(ctx, operation, graphId) {
   const source = state.readJson(state.journalFile(ctx, operation));
   requireValue(source.id === operation && source.plan.common === ctx.common &&
     source.plan.graph?.id === graphId, "Reuse source belongs to another repository or graph.");
-  requireValue(["done", "aborted"].includes(source.status) && !source.pendingChange && !source.pendingHistoryMerge,
+  requireValue(!source.plan.continueOnConflict,
+    "Conflict-continuation operations retain multiple worktrees and cannot transfer worktree ownership.");
+  requireValue(["done", "aborted"].includes(source.status) && !source.pendingChange &&
+    !source.conflicts?.length && !source.pendingHistoryMerge,
     "Reuse requires a completed or explicitly aborted operation without a pending change.");
   requireValue(!source.worktreeReusedBy,
     `Operation worktree was transferred to ${source.worktreeReusedBy}; select its latest owner.`);
@@ -572,6 +575,7 @@ function operationDiagnostics(ctx, id, offline = false) {
     const extension = freshness ? freshness(j) : null;
     return {
       id: j.id, status: j.status, error: j.error, pending: j.pendingChange,
+      ...(j.plan.continueOnConflict ? { conflicts: j.conflicts ?? [], nodes: j.nodeProgress ?? {} } : {}),
       ...(j.executionTimeout ? { executionTimeout: j.executionTimeout } : {}),
       ...(j.pendingExecution ? { pendingExecution: j.pendingExecution } : {}),
       ...(extension ? { freshnessExtension: extension } : {}),

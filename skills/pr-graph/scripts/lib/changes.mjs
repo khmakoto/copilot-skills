@@ -42,9 +42,9 @@ export function compose(cwd, base, nodes, apply = applyChange) {
   return git.commitId(cwd, "HEAD");
 }
 
-export function realize(cwd, graph, target, previous, onNode, apply = applyChange) {
+export function realize(cwd, graph, target, previous, onNode, apply = applyChange, nodes = topological(graph)) {
   const results = [];
-  for (const node of topological(graph)) {
+  for (const node of nodes) {
     if (node.landing || node.retired) continue;
     step("Reconstructing branch (reusing unchanged snapshots where possible)", () => {
       node.integration = graph.integration ? { ...graph.integration } : { target: graph.target, sha: target };

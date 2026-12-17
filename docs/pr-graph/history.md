@@ -69,7 +69,7 @@ The report identifies missing evidence and gaps in legacy records.
 Conflicting snapshots and unknown operation identifiers are errors.
 The helper does not select the newest snapshot or substitute today's graph.
 
-You may inspect a historical graph before freshness preflight. The command
+Historical graph inspection requires no freshness preflight. The command
 requires no hosting authentication or local Git objects. It does not query the
 network, fetch, run checks, write state, or change Git references, indexes or
 worktrees. It does not restore or repair anything.

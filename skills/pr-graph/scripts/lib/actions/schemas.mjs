@@ -21,6 +21,12 @@ export function createActionSchemas(io) {
     requireValue(options.deferValidation === undefined ||
       (DEFER_VALIDATION.has(action) && typeof options.deferValidation === "boolean"),
     "Validation deferral is supported only for allocation, sync, and publish plans and must be boolean.");
+    requireValue(options.continueOnConflict === undefined ||
+      ((SHAPE.has(action) || ["sync", "retarget"].includes(action)) &&
+        typeof options.continueOnConflict === "boolean"),
+    "Conflict continuation is supported only for graph allocation, reshape, sync, and retarget plans and must be boolean.");
+    requireValue(!options.continueOnConflict || !options.reuseWorktree,
+      "Conflict continuation uses separate node worktrees; retained-worktree reuse is not supported.");
     requireValue(options.validationEnvironment === undefined || action === "validate",
       "Validation environments are supported only for standalone validate plans.");
     requireValue(options.validationConcurrency === undefined || action === "validate",
@@ -59,7 +65,11 @@ export function createActionSchemas(io) {
   }
 
   function validateApprovedPlan(plan) {
-    const { validatePublicationNodes, DEFER_VALIDATION } = io;
+    const { validatePublicationNodes, DEFER_VALIDATION, SHAPE } = io;
+    requireValue(plan.continueOnConflict === undefined ||
+      ((SHAPE.has(plan.action) || ["sync", "retarget"].includes(plan.action)) &&
+        plan.continueOnConflict === true && !plan.reuseWorktree),
+    "Invalid approved conflict continuation.");
     requireValue(plan.extendByMs === undefined || plan.action === "extend-freshness",
       "Freshness extensions require their own approved extend-freshness action.");
     requireValue(plan.sourceRepairs === undefined || (plan.action === "sync" && plan.localOnly === true &&

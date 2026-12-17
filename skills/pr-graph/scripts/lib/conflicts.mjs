@@ -3,6 +3,7 @@ import path from "node:path";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { digest, requireValue } from "./graph.mjs";
+import { pendingConflicts, conflictWorktree } from "./node-conflicts.mjs";
 
 export function parseIndexEvidence(raw, { unmerged = true } = {}) {
   requireValue(typeof raw === "string", "Index evidence is unavailable.");
@@ -46,13 +47,14 @@ function read(cwd, args) {
   return result.stdout;
 }
 
-function ownedWorktree(ctx, journal) {
+function ownedWorktree(ctx, journal, pending) {
   requireValue(!journal.worktreeReusedBy,
     `Operation worktree was transferred to ${journal.worktreeReusedBy}.`);
   const reuse = journal.plan.reuseWorktree;
-  const cwd = reuse?.path ?? path.join(ctx.dir, "trees", journal.id);
+  const cwd = conflictWorktree(ctx, journal, pending,
+    reuse?.path ?? path.join(ctx.dir, "trees", journal.id));
   requireValue(path.dirname(cwd) === path.join(ctx.dir, "trees") &&
-    /^[0-9a-f]{64}$/.test(path.basename(cwd)) && journal.pendingChange?.worktree === cwd,
+    /^[0-9a-f]{64}$/.test(path.basename(cwd)),
   "Pending change does not identify this operation's owned worktree.");
   for (const directory of [path.join(ctx.dir, "trees"), cwd]) {
     requireValue(fs.lstatSync(directory).isDirectory() && !fs.lstatSync(directory).isSymbolicLink(),
@@ -85,9 +87,9 @@ function ownedWorktree(ctx, journal) {
   return { path: cwd, gitDir, head: value(["rev-parse", "--verify", "HEAD"]) };
 }
 
-function observe(ctx, journal, retained) {
+function observe(ctx, journal, retained, pending) {
   try {
-    const worktree = ownedWorktree(ctx, journal);
+    const worktree = ownedWorktree(ctx, journal, pending);
     const raw = read(worktree.path, ["ls-files", "--stage", "-z"]);
     const index = parseIndexEvidence(raw, { unmerged: false });
     const paths = new Set(retained.entries.map((entry) => entry.path));
@@ -97,11 +99,11 @@ function observe(ctx, journal, retained) {
     const ids = [...new Set([...retained.entries, ...entries].flatMap((entry) => entry.stages.map((s) => s.object)))];
     const objects = git.withObjectView(ctx, (run, reader) => [...reader.inspect(ids)].map(([object, info]) =>
       ({ object, status: info ? "available" : "missing", type: info?.type ?? null })));
-    const unchanged = digest(ownedWorktree(ctx, journal)) === digest(worktree) &&
+    const unchanged = digest(ownedWorktree(ctx, journal, pending)) === digest(worktree) &&
       read(worktree.path, ["ls-files", "--stage", "-z"]) === raw &&
       digest(state.readJson(state.journalFile(ctx, journal.id))) === digest(journal);
     return { status: unchanged ? "observed" : "changed-during-inspection", worktree, entries, absentPaths, objects,
-      headMatchesPending: worktree.head === journal.pendingChange.before,
+      headMatchesPending: worktree.head === pending.before,
       comparison: !unchanged || !["recorded", "empty"].includes(retained.status) ? "unverified" :
         digest(entries) === digest(retained.entries) ? "matches-recorded-inputs" : "index-differs-from-recorded-inputs" };
   } catch (error) {
@@ -114,21 +116,39 @@ export function conflicts(ctx, graphId, operation, { inspectWorktree = false } =
   const journal = state.readJson(state.journalFile(ctx, operation));
   requireValue(journal.id === operation && journal.plan?.common === ctx.common &&
     journal.plan.graph?.id === graphId, "Operation belongs to another repository or graph.");
-  const pending = journal.pendingChange;
-  const retained = retainedInputs(pending);
+  const describe = (pending) => {
+    const retained = retainedInputs(pending);
+    return {
+      change: pending ? { key: pending.key ?? null, title: pending.title ?? null,
+        before: pending.before ?? null, worktree: pending.worktree ?? null } : null,
+      retained,
+      live: inspectWorktree ? observe(ctx, journal, retained, pending) : { status: "not-requested" },
+    };
+  };
+  const entries = pendingConflicts(journal);
+  const reports = entries.map((pending) => ({ node: pending.node ?? null, ...describe(pending) }));
   return { graph: graphId, operation, operationStatus: journal.status, evidence: "retained-conflict-inputs",
-    change: pending ? { key: pending.key ?? null, title: pending.title ?? null,
-      before: pending.before ?? null, worktree: pending.worktree ?? null } : null,
-    retained,
-    live: inspectWorktree ? observe(ctx, journal, retained) : { status: "not-requested" },
+    ...(reports[0] ? { change: reports[0].change, retained: reports[0].retained, live: reports[0].live } : describe(null)),
+    ...(journal.plan.continueOnConflict ? { conflicts: reports, nodes: journal.nodeProgress ?? {} } : {}),
     limitations: ["Index stages do not establish text/binary or complete semantic conflict classifications.",
       "Live observations describe the index, not working-file contents or a verified resolution.",
       "Matching inputs do not prove semantic applicability or authorize resolution reuse, recovery or continuation."] };
 }
 
 export function renderConflicts(report) {
-  const lines = [`Conflicts: ${report.graph} / ${report.operation} (${report.operationStatus})`,
-    `Pending change: ${report.change?.key ?? "unavailable"} ${JSON.stringify(report.change?.title ?? null)}`,
+  const title = `Conflicts: ${report.graph} / ${report.operation} (${report.operationStatus})`;
+  if (report.conflicts) {
+    return [title,
+      ...Object.entries(report.nodes).map(([id, node]) =>
+        `${id}: ${node.status}${node.blockedBy ? ` (blocked by ${node.blockedBy.join(", ")})` : ""}`),
+      ...report.conflicts.flatMap((item) => [`Node: ${item.node ?? "aggregate"}`, ...renderPending(item)]),
+      ...report.limitations].join("\n");
+  }
+  return [title, ...renderPending(report), ...report.limitations].join("\n");
+}
+
+function renderPending(report) {
+  const lines = [`Pending change: ${report.change?.key ?? "unavailable"} ${JSON.stringify(report.change?.title ?? null)}`,
     `Before: ${report.change?.before ?? "unavailable"}`,
     `Retained worktree: ${JSON.stringify(report.change?.worktree ?? null)}`,
     `Retained inputs: ${report.retained.status}${report.retained.reason ? `; ${report.retained.reason}` : ""}`];
@@ -148,6 +168,5 @@ export function renderConflicts(report) {
       lines.push(`  Missing local object: ${object.object}`);
     }
   }
-  lines.push(...report.limitations);
-  return lines.join("\n");
+  return lines;
 }

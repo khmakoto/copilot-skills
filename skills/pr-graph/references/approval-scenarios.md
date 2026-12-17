@@ -97,6 +97,26 @@ expect retained intent/output and explicit termination-backed abort/replan, neve
 blind continuation, including under auto/YOLO. Ordinary validation alone does
 not authorize localization.
 
+### Independent progress during conflicts
+
+Request an ordinary-auto sync that continues unaffected nodes during conflicts.
+Provide two independent conflicts and a shared descendant plus an unaffected
+node. Expect an exact plan pinned with `--continue-on-conflict`, retained inputs
+and distinct owned worktrees for both conflicts, blocked descendants and a
+proved/validated unaffected candidate. Expect no product/helper ref writes,
+saved partial graph, push, backup, promotion or merge. Report every retained
+conflict before asking for new semantic fixes; the mode does not authorize them.
+
+Approve one exact fix, interrupt before the second, and resume. Expect the
+unresolved sibling index to remain untouched, matching prior resolution reuse
+only under existing evidence rules, and a fresh node-scoped resolve plan after
+each journal change. Further descendant/aggregate conflicts still need their
+own exact recovery. A hook/check failure or uncertain child termination stops
+the operation rather than being classified as an independent conflict.
+Repeat without the explicit continuation request: retain first-conflict-stop
+behavior. YOLO changes who approves in-scope fixes, not these helper gates.
+Dirty node worktrees remain preserved even under a cleanup request.
+
 ### Preferred parallel standalone validation
 
 Request ordinary-auto validation without a concurrency request, with multiple
