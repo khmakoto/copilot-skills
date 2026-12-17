@@ -18,8 +18,8 @@ function snapshots(graph) {
         n.pr?.head, n.pr?.base])].filter(Boolean);
 }
 
-function noPending(ctx, operation) {
-  const pending = state.journals(ctx, ({ id, status }) => ({ id, status }))
+function noPending(ctx, graph, operation) {
+  const pending = state.graphJournals(ctx, graph, ({ id, status }) => ({ id, status }))
     .find((j) => j.status === "running" && j.id !== operation);
   requireValue(!pending, `Interrupted operation ${pending?.id} must be recovered first.`);
 }
@@ -99,12 +99,13 @@ function fastForwardKnown(ctx, source, before, after) {
 }
 
 export function createImportPlan(ctx, options) {
-  noPending(ctx);
+  noPending(ctx, options.graph);
   requireValue(options.sourceRepo, "Import requires an explicit --source-repo.");
   const source = git.context(fs.realpathSync(options.sourceRepo));
   requireValue(source.common !== ctx.common, "Import requires a different local clone.");
-  noPending(source);
-  requireValue(!fs.existsSync(`${source.dir}/mutation.lock`), "Source graph is locked.");
+  noPending(source, options.graph);
+  requireValue(!fs.existsSync(state.mutationLockFile(source)) &&
+    !fs.existsSync(state.mutationLockFile(source, options.graph)), "Source graph is locked.");
   const previous = state.load(ctx, options.graph);
   const incoming = state.load(source, options.graph);
   const spec = options.spec ?? {};
@@ -263,7 +264,7 @@ export function createImportPlan(ctx, options) {
 export function applyImportPlan(ctx, plan) {
   const file = state.journalFile(ctx, plan.approval);
   let journal = state.readJson(file, true);
-  noPending(ctx, plan.approval);
+  noPending(ctx, plan.graph.id, plan.approval);
   const current = state.load(ctx, plan.graph.id);
   if (journal?.candidate && digest(current) === digest(journal.candidate)) {
     journal.status = "done";
@@ -274,8 +275,9 @@ export function applyImportPlan(ctx, plan) {
   requireValue(digest(current) === plan.previousDigest, "Destination graph changed; replan import.");
   const source = git.context(plan.source.root);
   requireValue(source.common === plan.source.common, "Source repository identity changed.");
-  noPending(source);
-  requireValue(!fs.existsSync(`${source.dir}/mutation.lock`), "Source graph is locked.");
+  noPending(source, plan.graph.id);
+  requireValue(!fs.existsSync(state.mutationLockFile(source)) &&
+    !fs.existsSync(state.mutationLockFile(source, plan.graph.id)), "Source graph is locked.");
   requireValue(digest(state.load(source, plan.graph.id)) === plan.sourceDigest,
     "Source graph changed; replan import.");
   if (plan.sourceReceiptDigest) {

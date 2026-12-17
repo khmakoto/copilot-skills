@@ -312,7 +312,7 @@ repair. Require separate human approval of the entire extension plan even under
 ordinary auto mode. Explicit task-scoped YOLO may delegate this exact approval,
 not waive it or any checks. The original plan and approval remain immutable;
 the helper records an atomic, auditable receipt in the extension's own operation
-journal under the normal repository mutation lock. It does not edit the original
+journal under the original operation's graph mutation lock. It does not edit the original
 journal or any graph, ref, index, worktree or provider resource. Reapplying that
 same extension is idempotent and never adds its duration twice.
 
@@ -415,8 +415,19 @@ node "<helper>" plan reconcile --repo "<repo>" --operation "<operation-id>" --ou
 node "<helper>" continue --repo "<repo>" --operation "<operation-id>" --yes --approve "<original-digest>"
 node "<helper>" plan abort --repo "<repo>" --operation "<operation-id>" --out "<abort-plan>"
 node "<helper>" plan abort --repo "<repo>" --operation "<operation-id>" --retain-published-refs --out "<retained-ref-abort-plan>"
-node "<helper>" plan unlock --repo "<repo>" --out "<unlock-plan>"
+node "<helper>" plan unlock --repo "<repo>" --graph feature --out "<unlock-plan>"
 ```
+
+Graph unlock pins that graph's exact owner, rechecks same-host owner death and
+every recorded child's termination, and removes only its lock. Omit `--graph`
+only to target an existing legacy repository-wide lock, or, when no legacy lock
+exists, a retained short coordinator lock. The exact plan identifies that scope;
+neither form releases any other graph owner or aborts an operation. A retained
+coordinator needs its own approved unlock, but cannot prevent exact dead-owner
+repair of a graph or legacy lock. Immutable per-owner repair claims serialize
+concurrent unlocks without relying on that coordinator. If an unlock itself
+was interrupted, replan against the retained claims only after proving the
+repair owner dead; do not delete claims or blindly replay the old unlock plan.
 
 Enable backup in a new or updated complete graph spec:
 

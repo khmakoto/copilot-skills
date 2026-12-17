@@ -60,7 +60,7 @@ the original checks by zero-based index. For example:
 
 `{"operation":"<digest>","checks":[{"node":"model","index":2}]}`.
 
-The helper reruns only the named recorded failures at current pinned heads.
+The helper reruns only the named recorded failures at the exact current heads.
 Commands remain unchanged. The helper records diagnostic results in the journal.
 Graph validation, readiness and historical outcomes remain unchanged. See the
 [full diagnostic contract](../../skills/pr-graph/references/validation.md#diagnostic-only-failed-check-reruns).
@@ -75,9 +75,9 @@ approved concurrency policy. Each node uses a separate worktree owned by the
 helper unless approved warm reuse applies.
 An approved `--validation-environment <json>` policy lets the helper manage one
 to four owned validation workers. The policy identifies ignored cache directories
-and pins environment, toolchain and configuration inputs. It sets a cache-byte
-budget for each worker. The helper reuses worktrees and build artifacts for
-compatible revisions. It reruns checks and does not replay setup.
+and records exact environment, toolchain and configuration inputs. It sets a
+cache-byte budget for each worker. The helper reuses worktrees and build
+artifacts for compatible revisions. It reruns checks and does not replay setup.
 
 Reuse across runs requires an exact ownership transfer from the worker's latest
 owner. The helper does not reuse a worker with failures or contaminated output.
@@ -98,8 +98,7 @@ safety. The helper preserves command order within each node. It limits the numbe
 of active nodes and runs their commands in rounds. Concurrent checks never share
 writable workers or caches. Managed concurrency cannot exceed `maxWorkers`.
 Checks during reconstruction, publication and merging remain serial.
-Never add concurrency to an already
-approved plan.
+Never add concurrency to an already approved plan.
 
 One coordinator records each command before it starts. When an execution outcome is
 uncertain, the helper cancels other active checks and retains all output. It
@@ -120,8 +119,8 @@ The report identifies newly run checks and retained receipts from the same
 operation. It labels explicit no-check reasons, unavailable or stale inputs,
 and skipped checks. The helper exits with code 0 only when every selected node
 passes its checks or has an explicit reason for running no checks.
-Otherwise, it returns the full JSON report and an error summary.
-It exits with a nonzero code.
+Otherwise, it returns the full JSON report and an error summary, then exits
+with a nonzero code.
 `--quiet` suppresses progress, not the summary or report.
 
 The helper rechecks identities, configuration and freshness before updating

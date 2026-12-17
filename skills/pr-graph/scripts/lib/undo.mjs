@@ -146,10 +146,10 @@ export function planUndo(ctx, action, options) {
   requireValue(Object.entries(options).every(([key, value]) => value === undefined ||
     ["graph", "operation", "executionLimits"].includes(key)),
   "Undo accepts only graph, operation and execution limits; no reconstruction, publication or recovery options.");
-  requireValue(!state.journals(ctx, (j) => j.status).includes("running"),
-    "Recover interrupted operations before planning undo.");
   const selected = state.readJson(state.journalFile(ctx, options.operation));
   const graphId = options.graph ?? selected.plan.graph?.id;
+  requireValue(!state.graphJournals(ctx, graphId, (j) => j.status).includes("running"),
+    "Recover interrupted operations before planning undo.");
   const previous = state.load(ctx, graphId);
   const evidence = newest(ctx, previous, options.operation);
   const moves = refMoves(evidence);

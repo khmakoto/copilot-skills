@@ -351,11 +351,11 @@ export function createPlan(ctx, action, options = {}) {
 function createExecutionPlan(ctx, action, options) {
   requireValue(options.detachHosted === undefined || action === "remove-retired",
     "Use hosted detachment only with remove-retired.");
-  const graphId = options.graph ?? options.spec?.id;
+  const graphId = actionHandler(action).effects.unlock ? undefined : options.graph ?? options.spec?.id;
   if (graphId) requireAppendOnlyAction(state.load(ctx, graphId, true), action);
   const { approval, ...plan } = preparePlan(ctx, action, options);
   requireAppendOnlyAction(plan.graph, action);
-  const id = plan.graph?.id ?? plan.graphId;
+  const id = actionHandler(action).effects.unlock ? undefined : plan.graph?.id ?? plan.graphId;
   if (id) {
     const previous = state.load(ctx, id, true);
     if (action === "import-graph" && (previous?.reviewFreezes || plan.graph.reviewFreezes)) {
@@ -603,7 +603,7 @@ function operationDiagnostics(ctx, id, offline = false) {
 function applyExecutionPlan(ctx, plan, approval, yes) {
   verifyApproval(plan, approval, yes);
   requireAppendOnlyAction(plan.graph, plan.action);
-  const policyGraphId = plan.graph?.id ?? plan.graphId;
+  const policyGraphId = actionHandler(plan.action).effects.unlock ? undefined : plan.graph?.id ?? plan.graphId;
   if (policyGraphId) {
     const current = state.load(ctx, policyGraphId, true);
     requireAppendOnlyAction(current, plan.action);
@@ -614,6 +614,13 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
   requireValue(plan.repository === ctx.root && plan.common === ctx.common, "Plan belongs to another checkout.");
   const handler = actionHandler(plan.action);
   if (handler.effects.lock === false) return handler.apply(ctx, plan);
+  const source = plan.operation
+    ? state.readJson(state.journalFile(ctx, plan.operation)).plan : plan;
+  const graphId = state.graphIdentity(source);
+  requireValue(graphId, "Mutation requires an identifiable graph.");
+  requireValue([plan.graph?.id, plan.graphId, source.graph?.id, source.graphId]
+    .every((id) => id == null || id === graphId),
+    "Recovery graph mismatch with its source operation.");
   return state.lock(ctx, () => {
     if (plan.graph && plan.action !== "review-freeze") {
       const current = state.load(ctx, plan.graph.id, true);
@@ -642,7 +649,7 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
       }
     }
     return handler.apply(ctx, plan);
-  });
+  }, graphId, plan, source);
 }
 
 function applyGraph(ctx, plan, execute = executeGraph) {
@@ -668,7 +675,8 @@ function applyGraph(ctx, plan, execute = executeGraph) {
   const journals = state.journals(ctx);
   ctx = { ...ctx, operationFreshness: journal ? operationFreshness(ctx, journal, journals) : null };
   const other = journals
-    .filter((j) => j.id !== plan.approval && j.status === "running");
+    .filter((j) => j.id !== plan.approval && j.status === "running" &&
+      (!state.graphIdentity(j.plan) || state.graphIdentity(j.plan) === plan.graph.id));
   requireValue(!other.length, `Interrupted operation ${other[0]?.id} must be continued or explicitly aborted first.`);
   journal ??= {
     id: plan.approval, plan, status: "running", local: {}, remote: {}, prs: {},

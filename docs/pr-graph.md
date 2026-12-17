@@ -13,6 +13,10 @@ within the task. Merging and deleting source, Git references, or worktrees still
 require human approval in ordinary auto mode. Explicit YOLO mode
 lets the agent approve all actions needed for the current task and invocation.
 The helper checks plan digests, freshness, validation and provider policies.
+Independent graphs can run concurrently in the same clone or linked worktrees.
+Each graph has its own mutation lock and recovery records. The helper serializes
+merges to a shared integration target and rejects overlapping Git reference
+namespaces. See [graph lock recovery](pr-graph/recovery.md#graph-locks-and-concurrent-operations).
 
 The skill splits changes within a file and reshapes the graph. It supports
 merge, squash, and rebase strategies. Recovering committed snapshots on another
@@ -88,7 +92,7 @@ It never renews freshness.
 /pr-graph Sync graph feature locally after model lands. Rebuild dependent nodes and run their required checks, but do not push or update pull requests.
 /pr-graph Run the configured checks for model and its transitive dependents in graph feature. Rerun successful checks too, report every result, and do not reconstruct, fix or publish anything.
 /pr-graph Inspect interrupted operation <operation-digest> in graph feature. Separate verified effects from unknown outcomes and propose recovery without retrying writes.
-/pr-graph Undo completed local operation <operation-digest> in graph feature. Show the exact restored manifest and ref moves; do not compensate remote effects.
+/pr-graph Undo completed local operation <operation-digest> in graph feature. Show the exact restored manifest and Git reference changes. Do not compensate remote effects.
 ```
 
 ## Detailed topics

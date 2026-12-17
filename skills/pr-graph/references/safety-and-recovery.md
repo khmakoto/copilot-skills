@@ -10,7 +10,10 @@ operations/<approval-digest>.json
 history/<graph-id>/<receipt-digest>.json
 payloads/<payload-digest>
 publication-policies/<graph-id>.json
-mutation.lock
+locks/graphs/<graph-id>.lock
+locks/coordinator.lock
+locks/repairs/<owner-digest>/<sequence>.json
+mutation.lock (legacy repository-wide owner, if present)
 executions/<execution-id>/
 trees/<operation-id>/
 ```
@@ -95,15 +98,49 @@ human approval of both undo and that abort.
 
 Graph files are version-checked and atomically replaced. Corruption is an error,
 not an empty graph. Journals record intent before changes and individual write
-results afterward. The repository-wide mutation lock covers operations through
-their writes; it is not expired based on age.
+results afterward. Each graph's mutation lock covers operations through their
+writes and is shared by linked worktrees; it is not expired based on age.
+Independent graphs can plan, apply and validate concurrently. Running or
+interrupted operations block new operations only for their own graph; unknown
+legacy journal identities remain conservative blockers. Recovery locks the
+original operation's graph, even before its first graph manifest exists.
+
+A short repository coordinator admits/releases owners and checks graph manifests,
+active owners and interrupted journals for overlapping product/helper/backup ref
+namespaces or checkpoint checkouts. These resources must be distinct across
+graphs, including ref directory/file prefixes. Merges sharing an integration
+target serialize; other graphs may still reconstruct or validate against that
+target, subject to normal freshness/lease checks. The coordinator never covers
+Git commands, hooks, validation or provider calls. A live coordinator may be
+waited on for at most 30 seconds; dead, foreign-host or unverifiable ownership
+requires explicit repair, never lock expiry or stealing.
+
+Graph-specific policy ledgers, manifests, journals, history/archive refs and
+worktree ownership remain protected by their graph owner. Operation-digest
+namespaces isolate private refs, worktrees and execution files. Git supplies
+ref transactions/expected-old checks, push leases and native object/worktree
+publication locks. Shared payloads use exclusive no-overwrite publication with
+winner verification; clone-wide history-origin/output publication uses the short
+coordinator. See [retained storage](state-storage.md). Configured commands and
+hooks are not sandboxed: callers must serialize or independently protect their
+own shared writable resources; graph independence is not evidence of command safety.
+
+An existing legacy `mutation.lock` blocks all graph mutations until its owner
+releases it or exact approved dead-owner unlock succeeds. Do not run old and new
+helper versions concurrently: older helpers do not understand graph ownership.
+No locks, journals, refs or worktrees are silently migrated or deleted.
+Exact dead-owner unlock retains an exclusive per-owner repair intent. Concurrent
+or stale unlocks cannot remove a replacement owner, and repair does not depend
+on a working coordinator. An interrupted repair needs fresh exact approval of
+the retained claim sequence and proof that its repair owner is dead.
 
 Opt-in [subprocess deadlines](commands.md#execution-deadlines) retain per-command
 intent, output and termination evidence. Approved plans pin separate read/write/
 validation limits. Timeouts and pending execution intent block blind continuation;
 potentially completed hosted writes need supported readback and separate exact
-reconciliation. Unverified child termination retains the mutation lock and blocks
-dead-owner unlock. Process-tree controls are not containment of detached daemons
+reconciliation. Unverified child termination retains that graph's mutation lock
+and blocks its dead-owner unlock, not unrelated graph operations.
+Process-tree controls are not containment of detached daemons
 or external jobs; never infer those stopped from a timeout. No automatic cleanup,
 retry or dependency installation results from a deadline.
 
@@ -441,7 +478,7 @@ after proving no remote effects, passing expected-ref/occupancy checks, and
 preserving dirty work and retained resources. Do not abandon the task or
 compensate remote effects automatically.
 
-If a process died while holding a lock, `plan unlock` requires a same-host owner
+If a process died while holding a graph lock, `plan unlock --graph <id>` requires a same-host owner
 whose PID is verifiably dead and rechecks that owner on apply. A live or
 unobservable owner is not automatically overridden. Different-host lock
 diagnosis requires environment-specific assistance.

@@ -430,22 +430,24 @@ export function applyHistoryTransferPlan(ctx, plan) {
     const nodes = [...new Set(graphs.flatMap((g) => g.nodes.map((n) => n.id)))].sort();
     const timelines = nodes.map((node) => portableTimeline(history(ctx, plan.graphId, node), graphs));
     requireValue(digest({ graphs, timelines }) === plan.sourceDigest, "Historical evidence changed; replan export.");
-    requireValue(digest(state.readJson(originFile(ctx), true)) === digest(plan.previousOrigin),
-      "History origin changed; replan export.");
     validateArchive(ctx, archive, plan.graphId);
-    requireValue(!fs.existsSync(plan.archivePath), "Archive output appeared; do not overwrite it.");
     requireValue(digest(loadPolicy(ctx, plan.graphId)) === plan.publicationPolicyDigest,
       "Publication policy changed; replan history export.");
     assertOutbound(ctx, effectivePolicy(ctx, plan.graphId), plan.outboundScope);
-    // Exclusive creation avoids replacing an existing archive even after approval.
-    const fd = fs.openSync(plan.archivePath, "wx", 0o600);
-    try {
-      fs.writeFileSync(fd, `${JSON.stringify(archive, null, 2)}\n`);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    if (!plan.previousOrigin) state.atomicJson(originFile(ctx), { id: archive.origin });
+    state.repositorySection(ctx, () => {
+      requireValue(digest(state.readJson(originFile(ctx), true)) === digest(plan.previousOrigin),
+        "History origin changed; replan export.");
+      requireValue(!fs.existsSync(plan.archivePath), "Archive output appeared; do not overwrite it.");
+      // Exclusive creation avoids replacing an existing archive even after approval.
+      const fd = fs.openSync(plan.archivePath, "wx", 0o600);
+      try {
+        fs.writeFileSync(fd, `${JSON.stringify(archive, null, 2)}\n`);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (!plan.previousOrigin) state.atomicJson(originFile(ctx), { id: archive.origin });
+    });
     requireValue(digest(state.readJson(plan.archivePath)) === digest(archive), "Export readback failed.");
     return { exported: archive.id, origin: archive.origin, archive: plan.archivePath,
       completeness: archive.completeness };

@@ -989,7 +989,7 @@ node "<helper>" plan sync --repo "<repo>" --graph feature --reuse-worktree "<sto
 Planning pins the source journal, exact path, Git administrative-directory
 identity, and HEAD. The source must have no pending change; its worktree must be
 registered, detached, unlocked, and clean including untracked files. Apply
-rechecks those leases under the repository mutation lock before transferring
+rechecks those leases under the graph mutation lock before transferring
 ownership in both journals. The path and ignored installed tooling are retained;
 no new worktree, automatic install, stash, or cleanup is performed.
 

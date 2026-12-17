@@ -7,13 +7,15 @@ const ID = "[a-z0-9][a-z0-9-]*";
 const UUID = "[0-9a-f-]{36}";
 const envelopeRecord = new RegExp(`^(graphs/${ID}|operations/${HEX}|history/${ID}/${HEX})\\.json$`);
 const plainRecord = new RegExp(`^(publication-policies/${ID}|history-archives/${ID}/${HEX}|` +
-  `executions/(operations|plans)/${HEX}|executions/${UUID}/(intent|started|outcome|supervisor-failure)|history-origin)\\.json$|^mutation\\.lock$`);
+  `executions/(operations|plans)/${HEX}|executions/${UUID}/(intent|started|outcome|supervisor-failure)|history-origin|locks/repairs/${HEX}/[1-9][0-9]*)\\.json$|` +
+  `^(mutation|locks/(coordinator|graphs/${ID}))\\.lock$`);
 const payloadName = new RegExp(`^payloads/(${HEX})$`);
 const addressName = new RegExp(`^${HEX}$`);
 const treeRoot = new RegExp(`^trees/${HEX}$`);
 const treeName = new RegExp(`^trees/(${HEX})(?:/|$)`);
 const recordDirectory = new RegExp(`^(history|history-archives)/${ID}$`);
 const executionDirectory = new RegExp(`^executions/(operations|plans|${UUID})$`);
+const repairDirectory = new RegExp(`^locks/repairs/${HEX}$`);
 const executionOutput = new RegExp(`^executions/${UUID}/(stdin|stdout|stderr|supervisor\\.stdout|supervisor\\.stderr|cancel)$`);
 const temporaryName = /^(.*)\.\d+\.[0-9a-f]{16}\.tmp$/;
 const categories = ["graphs", "journals", "history", "payloads", "executions", "worktrees",
@@ -35,7 +37,8 @@ function category(name) {
 }
 
 function knownDirectory(name) {
-  return /^(graphs|operations|history|payloads|executions|trees|history-archives|publication-policies)$/.test(name) ||
+  return /^(graphs|operations|history|payloads|executions|trees|history-archives|publication-policies|locks|locks\/graphs)$/.test(name) ||
+    name === "locks/repairs" || repairDirectory.test(name) ||
     recordDirectory.test(name) || executionDirectory.test(name) || treeName.test(name);
 }
 

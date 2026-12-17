@@ -519,5 +519,5 @@ test("completed validation readback shares its freshness and pending-operation j
   const replay = applyPlan(f.ctx, plan, plan.approval, true);
   assert.equal(replay.alreadyDone, true);
   assert.deepEqual(replay.validation, result.validation);
-  assert.equal(scans, 1);
+  assert.equal(scans, 2, "one ownership audit plus one shared freshness/pending-operation observation boundary");
 });

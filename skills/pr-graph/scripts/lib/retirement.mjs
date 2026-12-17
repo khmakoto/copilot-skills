@@ -3,8 +3,8 @@ import * as state from "./state.mjs";
 import { digest, requireValue, validateGraph } from "./graph.mjs";
 import { providerFor } from "./providers/index.mjs";
 
-function noPending(ctx, operation) {
-  const pending = state.journals(ctx, ({ id, status }) => ({ id, status }))
+function noPending(ctx, graph, operation) {
+  const pending = state.graphJournals(ctx, graph, ({ id, status }) => ({ id, status }))
     .find((j) => j.status === "running" && j.id !== operation);
   requireValue(!pending, `Interrupted operation ${pending?.id} must be recovered first.`);
 }
@@ -32,7 +32,7 @@ function observations(ctx, graph, node, detachHosted = false) {
 }
 
 export function createRetiredRemovalPlan(ctx, options) {
-  noPending(ctx);
+  noPending(ctx, options.graph);
   const previous = state.load(ctx, options.graph);
   const node = previous.nodes.find((n) => n.id === options.node);
   const detachHosted = options.detachHosted === true;
@@ -69,7 +69,7 @@ export function createRetiredRemovalPlan(ctx, options) {
 }
 
 export function applyRetiredRemovalPlan(ctx, plan) {
-  noPending(ctx, plan.approval);
+  noPending(ctx, plan.graph.id, plan.approval);
   const file = state.journalFile(ctx, plan.approval);
   let journal = state.readJson(file, true);
   const current = state.load(ctx, plan.graph.id);

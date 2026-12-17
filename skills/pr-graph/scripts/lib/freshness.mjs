@@ -175,7 +175,8 @@ function currentBasis(ctx, operation, graphId) {
     "Freshness extension requires a current interrupted operation with retained ownership.");
   requireValue(graphId === undefined || graphId === journal.plan.graph.id, "Freshness extension graph mismatch.");
   const journals = state.journals(ctx);
-  requireValue(!journals.some((entry) => entry.status === "running" && entry.id !== operation),
+  requireValue(!journals.some((entry) => entry.status === "running" && entry.id !== operation &&
+    (!state.graphIdentity(entry.plan) || state.graphIdentity(entry.plan) === journal.plan.graph.id)),
     "Another interrupted operation must be recovered first.");
   const graph = state.load(ctx, journal.plan.graph.id, true);
   requireValue((graph ? digest(graph) : null) === journal.plan.previousDigest,

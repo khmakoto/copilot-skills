@@ -5,7 +5,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fixture, git } from "./fixtures.mjs";
 import { applyChange, normalizeChange } from "../lib/changes.mjs";
-import { checkoutClean, out, tree, withObjectView } from "../lib/git.mjs";
+import { checkoutClean, git as runGit, out, tree, withObjectView } from "../lib/git.mjs";
 
 // Research-only: candidate trees are not commits, receipts, or recovery evidence.
 function candidates(f, base, changes, inspect = () => {}) {
@@ -55,7 +55,9 @@ function replay(f, base, changes, prepare = () => {}) {
   git(f.root, "worktree", "add", "--detach", cwd, base);
   prepare(cwd);
   // Refresh checkout stat data without staging content or bypassing dirty checks.
-  git(cwd, "update-index", "--refresh");
+  const refresh = runGit(cwd, ["update-index", "--refresh"], undefined, true);
+  assert.equal(refresh.status, 0,
+    `git update-index failed (${refresh.status}):\nstdout: ${refresh.stdout}\nstderr: ${refresh.stderr}`);
   const trees = [];
   let snapshotBytes = 0;
   for (const [i, change] of changes.entries()) {

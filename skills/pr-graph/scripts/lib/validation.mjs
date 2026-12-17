@@ -18,9 +18,10 @@ const retainedWorktrees = (journal) => journal.validationWorkers ?
   journal.validationWorkers.map((worker, index) => ({ worker: index, worktree: worker.path })) :
   journal.validationResults.filter((result) => result.worktree);
 
-function noPending(ctx, operation, journals = state.journals(ctx)) {
+function noPending(ctx, graph, operation, journals = state.journals(ctx)) {
   const pending = journals
-    .find((j) => j.status === "running" && j.id !== operation);
+    .find((j) => j.status === "running" && j.id !== operation &&
+      (!state.graphIdentity(j.plan) || state.graphIdentity(j.plan) === graph));
   requireValue(!pending, `Interrupted operation ${pending?.id} must be continued or explicitly aborted first.`);
 }
 
@@ -124,7 +125,7 @@ export function createValidationPlan(ctx, options, io) {
   requireValue(options.selector !== undefined && options.spec === undefined && options.node === undefined,
     "Validation requires --select and existing configured checks; configure checks separately.");
   requireValue(options.fetchObservation === undefined, "Validation never refreshes integration observations.");
-  noPending(ctx);
+  noPending(ctx, options.graph);
   const graph = state.load(ctx, options.graph);
   requireValue(!options.awaitFreshnessExtension || (graph.repository.remote &&
     ["main", "master"].includes(graph.target) && graph.integration),
@@ -351,7 +352,7 @@ export function applyValidationPlan(ctx, plan, io, journals) {
   requireValue(plan.previousDigest === digest(plan.graph) &&
     digest(selectNodes(plan.graph, plan.validationSelection?.selector, plan.facts)) === digest(plan.validationSelection),
   "Invalid pinned validation selection; create a fresh plan.");
-  noPending(ctx, plan.approval, journals);
+  noPending(ctx, plan.graph.id, plan.approval, journals);
   let journal = state.readJson(state.journalFile(ctx, plan.approval), true);
   requireValue(!journal || (journal.id === plan.approval && digest(journal.plan) === digest(plan)),
     "Validation operation journal identity mismatch.");

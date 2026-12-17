@@ -6,6 +6,25 @@
 The [skill instructions](../../skills/pr-graph/SKILL.md) and their references define
 the workflow and recovery requirements.
 
+## Graph locks and concurrent operations
+
+Independent graphs can plan, apply and validate concurrently in the same clone
+or linked worktrees. Each graph has its own mutation lock, operation journals
+and recovery records. Graphs must use separate namespaces for product, helper
+and backup Git references. They must not checkpoint the same checkout
+concurrently. Merges to a shared integration target run serially. Freshness
+checks, leases, hooks and exact approvals still apply. Commands and hooks that
+write shared resources need their own protection or serial execution.
+
+An interrupted operation or unverified child termination blocks only its graph.
+After verifying that the owner has died on the same host and every recorded
+child has stopped, prepare `plan unlock --graph <id>`. Approve and apply that
+exact plan. Unlock does not abort an operation or remove its worktrees.
+A legacy `mutation.lock` still blocks every graph. Omit `--graph` only to unlock
+that legacy lock. If no legacy lock exists, this targets a retained repository
+coordinator lock instead. Do not run old and new helper versions concurrently.
+See [the full ownership contract](../../skills/pr-graph/references/safety-and-recovery.md#state-and-approvals).
+
 ## Freshness
 
 Per-node reports separate integration freshness, branch identity, and
@@ -45,7 +64,7 @@ identities. The receipt cannot be extended again. Auto or YOLO alone never
 selects this exception.
 
 Both forms require original verified fetch-start evidence, live forward ancestry
-and unchanged pinned inputs. Both preserve the original plan, journal and
+and unchanged recorded inputs. Both preserve the original plan, journal and
 fetch-start timestamp. Neither transfers to another operation, renews persisted
 graph freshness, grants validation or readiness, or permits merge grace. See the
 [complete extension contract](../../skills/pr-graph/references/recovery-commands.md#explicit-operation-only-freshness-extension).
@@ -67,7 +86,8 @@ It also refuses undo with incomplete evidence, append-only rewinds or changes
 to policy, pull requests or landing evidence. It never rewrites an occupied branch.
 Undo later operations first. You may also undo an undo.
 The helper removes node and helper branch references that the original operation
-created, with exact leases. It retains history, commits, pins and worktrees.
+created, with exact leases. It retains history, commits, retention references
+and worktrees.
 It never moves integration or backup branches.
 
 The plan records exact manifests, local references and retained commit and tree
@@ -180,16 +200,16 @@ Normal exact recovery approvals still apply. JSON is the default. See the
 If a commit hook creates a commit whose tree differs from the approved tree,
 use a separately approved `resolve` plan to record that commit. Recovery requires
 a clean worktree owned by the operation. The commit must have the exact pending
-parent and full message. The plan pins HEAD, the tree, and the complete patch
-from the parent to the resulting commit. The `apply` command rechecks those
-inputs without rewriting the commit or bypassing hooks.
+parent and full message. The plan records HEAD, the tree, and the complete
+parent-to-commit patch. The `apply` command rechecks those inputs without
+rewriting the commit or bypassing hooks.
 Continuation never accepts the change without approval. Recovery does not
 establish validation or readiness. Historical inspection includes the retained
 recovery evidence.
 
 For large ordinary resolutions, the exact plan still contains the complete
 patch. The effect summary references that field by hash and byte count instead
-of duplicating it. Recovery for append-only tree synchronization instead pins
+of duplicating it. Recovery for append-only tree synchronization instead records
 the exact independently composed tree and its original parent.
 
 If a conflict resolution fails the original-owner tree check during local-only
@@ -230,10 +250,11 @@ fetch start time.
 
 During reconstruction, the helper reuses the longest verified sequence of
 previously composed changes, called a composition prefix. It reuses complete
-prerequisite bases when their exact inputs match. A prefix records the pinned
+prerequisite bases when their exact inputs match. A prefix records the exact
 target, the order of owned changes, commit messages and trailers, and the known
-execution context. The helper must verify all supporting receipts, pins, and
-objects. If the context is unknown, it applies each change separately.
+execution context. The helper must verify all supporting receipts, retention
+references, and objects. If the context is unknown, it applies each change
+separately.
 
 The helper reports prefix reuse in its progress output. Inspection reports the
 work counts `visits`, `prefixHits`, `prefixMisses`, and `prefixAvoided`.
@@ -254,7 +275,7 @@ checkouts from interrupted older operations untouched.
 
 After an interruption during a full publish, sync or retarget, review any human
 edits or managed-diagram metadata updates. After you understand those changes, use
-`plan reconcile --accept-observed-metadata` to pin the complete observed pull
+`plan reconcile --accept-observed-metadata` to record the complete observed pull
 request metadata for separate approval. This does not change source identities
 or the original approval. Concurrent edits invalidate the recovery plan.
 Selective publication does not support this option. See the
@@ -272,7 +293,7 @@ Adoption does not reconstruct or publish them.
 `checkpoint` preserves already-staged work on a new local branch to release an
 occupied graph node. It uses normal hooks and signing. General `adopt` and
 `checkpoint` require human approval even in auto mode.
-If graph membership is stale, add `source: {branch, head}` to pin the exact
+If graph membership is stale, add `source: {branch, head}` to record the exact
 current symbolic branch and full `HEAD`. This preserves the staged source
 without changing graph metadata or establishing freshness.
 
@@ -285,7 +306,7 @@ journal retains the evidence needed for recovery.
 
 For explicitly requested landings when pull request content has not been
 rewritten, use `plan adopt --landings-only --spec <json>`. Include the graph
-identifier and pinned `targetSnapshot`. For each newly merged node, include its
+identifier and exact `targetSnapshot`. For each newly merged node, include its
 unchanged head, base, base branch, and provider landing commit hash. The helper
 rejects namespace changes, attempts to repair source references, unrelated pull
 request identity changes, and target rewinds. It retains owned changes and
@@ -331,7 +352,7 @@ write, use `continue` with the original digest.
 
 Use explicit `remove-retired --node <id> --detach-hosted` to detach metadata for
 a retired unlanded node without dependents. Its live pull request must be draft
-or closed. The separately approved plan pins the complete pull request metadata
+or closed. The separately approved plan records the complete pull request metadata
 and exact local and remote source identities. It preserves the pull request and
 every Git reference, commit, file and worktree. It never closes the pull request
 or deletes resources. Abort pending operations first. Replan validation

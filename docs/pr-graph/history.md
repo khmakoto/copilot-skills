@@ -14,9 +14,10 @@ operations that split or folded nodes. A node keeps its identity when its Git
 commit hashes change.
 
 Receipts record the before and after snapshots. The helper retains these
-receipts in the local clone and pins available commits. The command reports
-missing evidence, including gaps in legacy records. It reports where an import
-or restore interrupts the available history. It does not repair these gaps.
+receipts in the local clone and retains available commits through Git references.
+The command reports missing evidence, including gaps in legacy records. It
+reports where an import or restore interrupts the available history. It does not
+repair these gaps.
 
 The helper stores large plans, patches, snapshots and execution evidence in
 shared payloads addressed by digest. It verifies and expands each payload before
@@ -100,7 +101,7 @@ It does not authenticate that evidence. Imported evidence does not authorize
 recovery or establish current validation.
 
 This diagnostic may run before the usual freshness preflight. Do not fetch or
-move branches to make inspection possible. The command never fetches or pins
+move branches to make inspection possible. The command never fetches or retains
 objects. It leaves Git references, indexes, worktrees, graph state and operation
 journals unchanged. It does not run checks, publish, or renew freshness,
 validation or readiness. Missing objects remain unavailable, including promisor

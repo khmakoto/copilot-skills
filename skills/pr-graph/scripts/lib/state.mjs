@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { digest, requireValue, validateGraph } from "./graph.mjs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { digest, helperBranch, requireValue, validateGraph } from "./graph.mjs";
 import * as git from "./git.mjs";
 import { retainPolicy } from "./publication.mjs";
 import { assertFreezes } from "./freezes.mjs";
@@ -11,6 +12,116 @@ import { assertExecutionActive, executionStopped, withExecutionOwner } from "./e
 export { readJson, atomicJson, storedJson };
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
+
+export function mutationLockFile(ctx, graph) {
+  if (graph === undefined) return path.join(ctx.dir, "mutation.lock");
+  graphFile(ctx, graph);
+  return path.join(ctx.dir, "locks", "graphs", `${graph}.lock`);
+}
+
+export const coordinatorLockFile = (ctx) => path.join(ctx.dir, "locks", "coordinator.lock");
+
+function publishLock(file, owner) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
+  const fd = fs.openSync(temp, "wx", 0o600);
+  try {
+    fs.writeFileSync(fd, JSON.stringify(owner));
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    fs.linkSync(temp, file);
+  } finally {
+    fs.unlinkSync(temp);
+  }
+}
+
+function locked(file) {
+  return new Error(`Repository locked: ${JSON.stringify(readJson(file))}. Inspect ${file}; explicit repair is required even for a stale lock.`);
+}
+
+export function repositorySection(ctx, fn) {
+  const file = coordinatorLockFile(ctx);
+  const owner = { token: randomUUID(), pid: process.pid, host: os.hostname() };
+  const until = performance.now() + 30_000;
+  for (;;) {
+    try {
+      publishLock(file, owner);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      let current;
+      try { current = JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) {
+        if (error.code === "ENOENT") continue;
+        throw error;
+      }
+      requireValue(current.pid !== process.pid || current.host !== os.hostname(),
+        "Repository coordination sections cannot be nested.");
+      let alive = false;
+      if (current.host === os.hostname() && Number.isInteger(current.pid) && current.pid > 0) {
+        try { process.kill(current.pid, 0); alive = true; } catch {}
+      }
+      if (!alive || performance.now() >= until) throw locked(file);
+      Atomics.wait(pause, 0, 0, 10);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    requireValue(readJson(file).token === owner.token, "Repository coordination ownership changed; inspect explicitly.");
+    fs.unlinkSync(file);
+  }
+}
+
+export function graphIdentity(plan) {
+  return plan?.graph?.id ?? plan?.graphId;
+}
+
+export function graphJournals(ctx, graph, project = (journal) => journal, cache = new Map()) {
+  const excluded = Symbol();
+  return journals(ctx, (journal) => !graphIdentity(journal.plan) || graphIdentity(journal.plan) === graph
+    ? project(journal) : excluded, cache).filter((journal) => journal !== excluded);
+}
+
+function resources(...plans) {
+  const graphs = plans.flatMap((plan) => [plan?.graph, plan?.previous]).filter(Boolean);
+  const checkpoints = plans.filter((plan) => plan?.action === "checkpoint");
+  return {
+    owned: [...new Set(graphs.flatMap((graph) => [
+      ...graph.nodes.flatMap((node) => [node.branch, helperBranch(graph, node.id)]),
+      graph.backup?.branch,
+    ]).concat(checkpoints.map((plan) => plan.branch)).filter(Boolean))],
+    targets: [...new Set(graphs.map((graph) => graph.target))],
+    integrationWrites: [...new Set(plans.filter((plan) => plan?.action === "merge").map((plan) => plan.graph.target))],
+    checkouts: [...new Set(checkpoints.map((plan) => plan.repository))],
+  };
+}
+
+const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+
+function assertResources(ctx, graph, claims, owners) {
+  const others = owners.filter((owner) => owner.graph !== graph)
+    .map((owner) => ({ id: owner.graph, claims: owner.resources }));
+  const dir = path.join(ctx.dir, "graphs");
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith(".json")) : []) {
+    const id = name.slice(0, -5);
+    if (id !== graph) others.push({ id, claims: resources({ graph: load(ctx, id) }) });
+  }
+  others.push(...journals(ctx, (journal) => {
+    const id = graphIdentity(journal.plan);
+    return journal.status === "running" && id !== graph ? { id, claims: resources(journal.plan) } : null;
+  }).filter(Boolean));
+  for (const other of others) {
+    requireValue(other.claims &&
+      !claims.owned.some((branch) => [...other.claims.owned, ...other.claims.targets].some((ref) => overlaps(branch, ref))) &&
+      !claims.targets.some((branch) => other.claims.owned.some((ref) => overlaps(branch, ref))) &&
+      !claims.integrationWrites.some((branch) => (other.claims.integrationWrites ?? []).includes(branch)) &&
+      !claims.checkouts.some((checkout) => other.claims.checkouts.includes(checkout)),
+    `Graph resources overlap with ${other.id ?? "an unknown owner"}; use distinct product/helper/backup refs and checkpoint checkouts, and serialize merges to a shared integration target.`);
+  }
+}
 
 export const graphFile = (ctx, id) => {
   requireValue(/^[a-z0-9][a-z0-9-]*$/.test(id), "Invalid graph ID.");
@@ -68,11 +179,10 @@ export function save(ctx, graph, plan) {
   storedJson(ctx, graphFile(ctx, graph.id), graph);
 }
 
-export function lock(ctx, fn) {
+export function lock(ctx, fn, graph, plan, source) {
   fs.mkdirSync(ctx.dir, { recursive: true });
-  const file = path.join(ctx.dir, "mutation.lock");
-  const token = digest({ pid: process.pid, host: os.hostname(), started: Date.now() });
-  let fd;
+  const file = mutationLockFile(ctx, graph);
+  const token = randomUUID();
   const executions = new Map();
   const timeouts = [];
   const recordExecution = (record, failed = false) => {
@@ -84,7 +194,9 @@ export function lock(ctx, fn) {
     else journal.pendingExecution = record;
     saveJournal(ctx, journal);
   };
-  const owner = { token, pid: process.pid, host: os.hostname() };
+  const owner = { token, pid: process.pid, host: os.hostname(),
+    ...(graph === undefined ? {} : { graph,
+      resources: resources(plan, source, { graph: load(ctx, graph, true) }) }) };
   const verifyOwner = () => requireValue(readJson(file).token === token,
     "Mutation lock ownership changed; preserve it and inspect explicitly.");
   const replaceOwner = (source, target) => {
@@ -107,23 +219,30 @@ export function lock(ctx, fn) {
   const updateOwner = () => {
     verifyOwner();
     const active = [...executions.values()];
-    // Older helpers must fail closed on an aggregate's non-command directory.
+    // Single-command readers must fail closed on an aggregate's non-command directory.
     atomicJson(file, { ...owner, ...(active.length ? { execution: active.length === 1 ? active[0] :
       { host: owner.host, directory: path.join(ctx.dir, "executions"), executions: active } } : {}) }, replaceOwner);
   };
+  repositorySection(ctx, () => {
+    const legacy = mutationLockFile(ctx);
+    if (fs.existsSync(legacy)) throw locked(legacy);
+    const dir = path.join(ctx.dir, "locks", "graphs");
+    const owners = (fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith(".lock")) : [])
+      .map((name) => {
+        let owner;
+        try { owner = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")); } catch (error) {
+          if (error.code === "ENOENT") return null;
+          throw error;
+        }
+        requireValue(owner.graph === name.slice(0, -5), "Graph lock identity mismatch; preserve and inspect explicitly.");
+        return owner;
+      }).filter(Boolean);
+    if (graph === undefined && owners.length) throw new Error("Repository locked by graph mutation owners; inspect their graph locks.");
+    if (fs.existsSync(file)) throw locked(file);
+    if (graph !== undefined) assertResources(ctx, graph, owner.resources, owners);
+    publishLock(file, owner);
+  });
   try {
-    fd = fs.openSync(file, "wx", 0o600);
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    const existing = readJson(file);
-    throw new Error(`Repository locked: ${JSON.stringify(existing)}. Inspect the owner; explicit repair is required even for a stale lock.`);
-  }
-  try {
-    fs.writeFileSync(fd, JSON.stringify(owner));
-    fs.fsyncSync(fd);
-    // The file and token retain ownership; Windows owner updates need the descriptor closed.
-    fs.closeSync(fd);
-    fd = undefined;
     return withExecutionOwner({
       start(record) { executions.set(record.directory, record); updateOwner(); recordExecution(record); },
       finish(record, error) {
@@ -141,7 +260,6 @@ export function lock(ctx, fn) {
       return result;
     });
   } finally {
-    if (fd !== undefined) fs.closeSync(fd);
     for (const timeout of timeouts) {
       const journal = timeout.operation && readJson(journalFile(ctx, timeout.operation), true);
       if (journal) {
@@ -149,7 +267,9 @@ export function lock(ctx, fn) {
         saveJournal(ctx, journal);
       }
     }
-    if (readJson(file).token === token && [...executions.values()].every(executionStopped)) fs.unlinkSync(file);
+    if ([...executions.values()].every(executionStopped)) repositorySection(ctx, () => {
+      if (readJson(file).token === token) fs.unlinkSync(file);
+    });
   }
 }
 

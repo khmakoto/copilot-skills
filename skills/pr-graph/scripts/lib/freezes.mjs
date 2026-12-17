@@ -164,13 +164,13 @@ export function checkFreezePlan(previous, plan) {
   return reports;
 }
 
-function noPending(ctx) {
-  requireValue(!state.journals(ctx, (j) => j.status).includes("running"),
+function noPending(ctx, graph) {
+  requireValue(!state.graphJournals(ctx, graph, (j) => j.status).includes("running"),
     "Recover interrupted operations before changing review freezes.");
 }
 
 export function createFreezePlan(ctx, options, io) {
-  noPending(ctx);
+  noPending(ctx, options.graph);
   const graph = state.load(ctx, options.graph);
   const spec = options.spec;
   requireValue(keys(spec, ["freeze", "unfreeze", "reason"]) &&
@@ -204,7 +204,7 @@ export function createFreezePlan(ctx, options, io) {
 export function applyFreezePlan(ctx, plan, io) {
   const graph = state.load(ctx, plan.graph.id);
   if (graph.lastOperation === plan.approval) return { graph, operation: plan.approval, alreadyDone: true };
-  noPending(ctx);
+  noPending(ctx, plan.graph.id);
   requireValue(digest(graph) === plan.previousDigest, "Graph or review freeze policy changed; replan.");
   requireValue(digest(io.observe(graph)) === digest(plan.facts), "Review freeze observations changed; replan.");
   const policy = structuredClone(graph.reviewFreezes ?? empty());
