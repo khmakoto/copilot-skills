@@ -91,9 +91,9 @@ The skill checks GitHub or Azure DevOps pull request feedback against the curren
 code. It classifies each concern and presents one review thread at a time for
 triage.
 
-The skill implements approved fixes and runs focused validation. Replies,
-thread resolution, commits, pushes, and other remote changes require separate
-explicit approval.
+The skill implements approved fixes and runs focused validation. The user must
+separately approve replies, thread resolution, commits, pushes, and other remote
+changes.
 
 ```text
 /pr-feedback <pull-request-url> [scope or constraints]
@@ -137,6 +137,11 @@ It splits files with substantial behavior into separate review stops.
 
 The skill splits existing branches and manages changes as a multi-parent
 dependency graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
+For fork contributions, the graph pins upstream and fork remotes separately.
+Pull requests target upstream. The helper pushes source branches and approved
+backups to the fork. Blocked fork nodes remain local until prerequisites land.
+Each pull request shows only its node's own changes without requiring upstream
+push access. See [fork constraints](../skills/pr-graph/references/providers.md#fork-pull-requests).
 
 For large changes, the agent may assign independent questions to read-only
 analysts when its permissions allow. Each task has a defined scope and resource
@@ -295,9 +300,9 @@ without changing graph validation receipts, readiness or historical outcomes.
 They do not establish full validation. Failed checks do not authorize fixes or
 setup. See [standalone validation](pr-graph/validation.md#standalone-validation).
 
-When you request a formatter or fixer proposal across nodes, approve a separate
+To preview formatter or fixer edits across nodes, approve a separate
 `plan transform --graph <id> --spec <json>`. The helper previews each node's edits
-in a worktree that it owns. It transforms the combined snapshot separately to
+in a worktree that it owns. It separately transforms the combined snapshot to
 produce the aggregate preview.
 
 Output reuse requires verified deterministic behavior and complete file-local
@@ -403,8 +408,8 @@ Actions approved in YOLO mode include irreversible resource deletion,
 setup-script execution and disclosure of unpublished or discarded source and
 metadata.
 
-The agent uses the task and verified repository evidence to establish the exact
-source and destination. It records access permissions and limits on retained
+The agent identifies the exact source and destination from the task and verified
+repository evidence. It records access permissions and limits on retained
 data. The agent stops the operation if intent or destinations are missing or
 ambiguous. It also stops if remote effects remain unresolved.
 The helper still requires exact plans, approval digests, freshness, validation,

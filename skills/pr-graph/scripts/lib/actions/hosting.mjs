@@ -10,6 +10,12 @@ export function createHostingActions(io) {
     const { saveJournal } = io;
     if (!entries.length) return;
     requireValue(graph.repository.remote, "Publishing requires a remote.");
+    git.verifyGraphRemotes(ctx.root, graph);
+    const remoteName = git.graphRemote(graph, entries[0][0]);
+    requireValue(entries.every(([branch]) => git.graphRemote(graph, branch) === remoteName),
+      "A push cannot span upstream and fork repositories.");
+    requireValue(!graph.repository.headRemote || remoteName === graph.repository.headRemote,
+      "Fork graphs never push upstream refs.");
     const pending = entries.filter(([branch, sha]) => (journal.remote[branch] ?? plan.facts.remote[branch] ?? null) !== sha);
     if (!pending.length) return;
     for (const [branch, sha] of pending) {
@@ -25,13 +31,13 @@ export function createHostingActions(io) {
       const refs = pending.map(([b, sha]) => `${sha}:refs/heads/${b}`);
       journal.remoteStarted = true;
       saveJournal(ctx, journal);
-      const result = git.git(ctx.root, ["push", "--atomic", ...leases, "--", graph.repository.remote, ...refs], undefined, true);
+      const result = git.git(ctx.root, ["push", "--atomic", ...leases, "--", remoteName, ...refs], undefined, true);
       if (result.status !== 0) {
         requireValue(/does not support.*atomic|does not support --atomic/i.test(result.stderr) && plan.allowNonAtomic,
           `Push failed; no success is assumed: ${result.stderr}`);
         for (let i = 0; i < pending.length; i++) {
           checkOutbound(ctx, plan, graph);
-          git.out(ctx.root, ["push", leases[i], "--", graph.repository.remote, refs[i]]);
+          git.out(ctx.root, ["push", leases[i], "--", remoteName, refs[i]]);
           journal.remote[pending[i][0]] = pending[i][1];
           saveJournal(ctx, journal);
         }
@@ -39,7 +45,7 @@ export function createHostingActions(io) {
         for (const [branch, sha] of pending) journal.remote[branch] = sha;
         saveJournal(ctx, journal);
       }
-      const actual = git.remoteRefs(ctx.root, graph.repository.remote);
+      const actual = git.graphRemoteRefs(ctx.root, graph);
       requireValue(entries.every(([b, sha]) => actual[`refs/heads/${b}`] === sha), "Push readback mismatch.");
     }, nodes.length ? nodes.map((n) => nodeDetails(graph, n)) : {});
   }
@@ -85,7 +91,10 @@ export function createHostingActions(io) {
     const { saveJournal, verifyIntegration, verifyFacts } = io;
     checkOutbound(ctx, plan, graph);
     const active = topological(graph).filter((n) => !n.landing && !n.retired &&
-      (plan.action === "publish" || n.pr) && (!plan.publishNodes || plan.publishNodes.includes(n.id)));
+      (plan.action === "publish" || n.pr) && (!plan.publishNodes || plan.publishNodes.includes(n.id)) &&
+      (!graph.repository.headRemote || eligible(graph, n) || n.pr));
+    requireValue(!graph.repository.headRemote || active.every((n) => eligible(graph, n) && n.baseBranch === graph.target),
+      "Fork PRs require all prerequisites to land upstream; sync before publishing. Helper-base PRs are unsupported.");
     for (const node of active) {
       if (node.pr && node.requiresDraft && !node.pr.draft) {
         step("Returning blocked PR to draft", () => {

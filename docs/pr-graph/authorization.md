@@ -24,8 +24,9 @@ reconciliation of verified effects that the user originally approved. The agent
 may abort locally to replan when there are no remote effects.
 The agent may apply requested absorb plans when ownership is
 unambiguous. It may remove requested metadata for retired, unpublished nodes.
-Routine backup uploads require prior user approval. The destination, access, and
-content scope must remain unchanged, including unpublished committed history.
+Routine backup uploads require prior user approval for the destination, access,
+and content scope, including unpublished committed history. These must remain
+unchanged.
 An enabled backup in the manifest is not enough. Requested, verified backup
 downloads may write only private local Git references. They must not restore
 branches or execute commands.
@@ -63,7 +64,7 @@ invocation. The helper still requires plan digests, freshness checks, leases,
 and validation. It has no `--auto` flag.
 
 An unambiguous instruction such as "Split this branch using auto mode" enables
-the same behavior for the current task. This also applies when the agent selects
+auto mode for the current task. This also applies when the agent selects
 `pr-graph` without an explicit invocation. Mentioning or asking about auto mode
 does not enable it.
 
@@ -80,7 +81,7 @@ suppresses progress, not errors or results.
 
 ## YOLO mode
 
-Use explicit `--yolo` to let the agent approve pr-graph actions that would
+Use `--yolo` to let the agent approve `pr-graph` actions that would
 otherwise require human approval. Permission applies only to the requested task
 and current invocation. A direct instruction such as "Use pr-graph YOLO mode to
 merge this node into trunk with squash" is equivalent if the instruction is
@@ -111,8 +112,8 @@ The record must identify the destination path, clone, hosting repository,
 Git reference or pull request. The agent records all data to retain and its
 storage cost.
 
-The user's task and verified context must establish these details without
-ambiguity. The agent then approves the exact payload without another prompt.
+The agent must identify these details without ambiguity from the user's task
+and verified context. It then approves the exact payload without another prompt.
 This approval covers the history-transfer opt-in or any necessary exclusion
 release.
 An explicit "keep local" constraint still forbids release. The agent asks the

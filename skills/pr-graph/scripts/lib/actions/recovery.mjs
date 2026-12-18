@@ -54,8 +54,9 @@ export function createRecoveryActions(io) {
     requireValue(digest(current.local) === digest(journal.plan.facts.local),
       "Publication changed local refs; retained-ref abort cannot restore them implicitly.");
     const allowed = new Map(candidate.nodes.filter((n) =>
-      !journal.plan.selection || journal.plan.publishNodes.includes(n.id)).flatMap((n) => [
-      [n.branch, n.head], ...(n.baseBranch !== candidate.target ? [[n.baseBranch, n.base]] : []),
+      (!journal.plan.selection || journal.plan.publishNodes.includes(n.id)) &&
+      (!candidate.repository.headRemote || eligible(candidate, n))).flatMap((n) => [
+      [n.branch, n.head], ...(!candidate.repository.headRemote && n.baseBranch !== candidate.target ? [[n.baseBranch, n.base]] : []),
     ]));
     for (const [branch, actual] of Object.entries(current.remote)) {
       requireValue(actual === journal.plan.facts.remote[branch] ||
@@ -249,7 +250,7 @@ export function createRecoveryActions(io) {
     if (journal.remoteStarted) {
       requireValue(!journal.providerStarted, "Provider effects may exist. Inspect and use a compensating plan; automatic abort is unsafe.");
       const candidate = journal.candidate ?? journal.plan.graph;
-      const remote = git.remoteRefs(ctx.root, candidate.repository.remote);
+      const remote = git.graphRemoteRefs(ctx.root, candidate);
       remoteOriginal = Object.fromEntries(graphRefs(candidate).map((b) => [b, remote[`refs/heads/${b}`] ?? null]));
       requireValue(digest(remoteOriginal) === digest(journal.plan.facts.remote),
         "Remote refs changed. Reconcile or compensate; automatic rollback is unsafe.");
@@ -262,6 +263,10 @@ export function createRecoveryActions(io) {
 
   function planCleanup(ctx, action, options, journal, graph, cwd) {
     const { getProvider, requireWorktreeOwner, seal } = io;
+    if (journal.plan.graph?.repository.headRemote) {
+      requireValue(digest(graph?.repository) === digest(journal.plan.graph.repository),
+        "Fork cleanup repository destinations changed.");
+    }
     requireValue(["done", "aborted"].includes(journal.status), "Cannot clean an unfinished operation.");
     requireValue(options.spec && Array.isArray(options.spec.branches), "Cleanup requires spec.branches (possibly empty) and spec.worktree.");
     if (options.spec.worktree) requireWorktreeOwner(ctx, journal);
@@ -286,7 +291,7 @@ export function createRecoveryActions(io) {
       requireValue(retired || obsolete, `Not an obsolete tool-owned graph branch: ${branch}`);
       requireValue(!git.occupied(ctx.root, branch), `Branch is occupied: ${branch}`);
     }
-    const remote = git.remoteRefs(ctx.root, graph?.repository.remote);
+    const remote = graph ? git.graphRemoteRefs(ctx.root, graph) : {};
     const provider = graph ? getProvider(ctx, graph) : null;
     const prs = {};
     for (const id of closeRetired) {
@@ -303,7 +308,7 @@ export function createRecoveryActions(io) {
       worktree: options.spec.worktree === true && fs.existsSync(cwd),
       ...(nodeWorktrees.length ? { nodeWorktrees } : {}),
       effects: [...branches.map((b) => `Delete local obsolete branch ${b}; remote branches/PRs remain untouched.`),
-        ...remoteBranches.map((b) => `Delete remote obsolete branch ${graph.repository.remote}/${b}, guarded by its exact observed SHA.`),
+        ...remoteBranches.map((b) => `Delete remote obsolete branch ${git.graphRemote(graph, b)}/${b}, guarded by its exact observed SHA.`),
         ...Object.values(prs).map((p) => `Close/abandon superseded PR ${p.url}; do not merge it.`),
         ...(options.spec.worktree ? [`Remove clean tool-owned worktree ${cwd}; never force removal.`,
           ...nodeWorktrees.map((info) => `Remove clean node worktree ${info.node}: ${info.path}; never force removal.`)] : [])] });
@@ -371,6 +376,11 @@ export function createRecoveryActions(io) {
           } else journal.remote[branch] = actual;
           continue;
         }
+        if (side === "remote" && candidate.repository.headRemote) {
+          const owner = candidate.nodes.find((n) => n.branch === branch || helperBranch(candidate, n.id) === branch);
+          requireValue(!owner || (branch === owner.branch && eligible(candidate, owner)),
+            `Unexpected fork ref change: ${branch}; blocked/helper refs were not approved for publication.`);
+        }
         requireValue(actual === allowed.get(branch),
           `Unexpected ${side} ref change: ${branch}; cannot adopt content automatically.`);
         journal[side][branch] = actual;
@@ -396,6 +406,8 @@ export function createRecoveryActions(io) {
           `Description inputs changed for ${id}; abort and replan without discarding human edits.`);
       }
       if (baseline && digest(baseline) === digest(actual)) continue;
+      requireValue(!candidate.repository.headRemote || baseline || eligible(candidate, node),
+        `Blocked fork PR ${id} was not approved for publication.`);
       if (journal.plan.action === "merge" && id === journal.plan.node && actual.state === "merged" &&
         actual.landing === journal.mergeReceipt?.commit) {
         node.pr = actual;
@@ -522,7 +534,7 @@ export function createRecoveryActions(io) {
     }
     if (plan.remoteOriginal) {
       const candidate = journal.candidate ?? journal.plan.graph;
-      const remote = git.remoteRefs(ctx.root, candidate.repository.remote);
+      const remote = git.graphRemoteRefs(ctx.root, candidate);
       const actual = Object.fromEntries(graphRefs(candidate).map((b) => [b, remote[`refs/heads/${b}`] ?? null]));
       requireValue(digest(actual) === digest(plan.remoteOriginal), "Remote changed after abort approval.");
     }
@@ -538,6 +550,12 @@ export function createRecoveryActions(io) {
 
   function applyCleanup(ctx, plan, journal, cwd) {
     const { getProvider, requireWorktreeOwner } = io;
+    const graph = plan.graphId ? state.load(ctx, plan.graphId) : null;
+    if (journal.plan.graph?.repository.headRemote) {
+      requireValue(digest(graph?.repository) === digest(journal.plan.graph.repository),
+        "Fork cleanup repository destinations changed.");
+      git.verifyGraphRemotes(ctx.root, graph);
+    }
     if (plan.worktree) requireWorktreeOwner(ctx, journal);
     for (const info of plan.nodeWorktrees ?? []) {
       requireValue(info.path === nodeWorktreePath(ctx, journal, info.node) &&
@@ -553,7 +571,6 @@ export function createRecoveryActions(io) {
       if (expected) git.out(ctx.root, ["update-ref", "-d", `refs/heads/${branch}`, expected]);
     }
     if (Object.keys(plan.remoteBranches).length || Object.keys(plan.closeRetired).length) {
-      const graph = state.load(ctx, plan.graphId);
       const provider = getProvider(ctx, graph);
       for (const [id, expected] of Object.entries(plan.closeRetired)) {
         const node = graph.nodes.find((n) => n.id === id && n.retired);
@@ -562,13 +579,13 @@ export function createRecoveryActions(io) {
         node.pr = provider.update(expected.id, { state: "closed" });
         requireValue(node.pr.state === "closed", "PR was not closed.");
       }
-      const current = git.remoteRefs(ctx.root, graph.repository.remote);
+      const current = git.graphRemoteRefs(ctx.root, graph);
       for (const [branch, expected] of Object.entries(plan.remoteBranches)) {
         requireValue((current[`refs/heads/${branch}`] ?? null) === expected, "Remote cleanup ref changed.");
         if (expected) {
           git.out(ctx.root, ["push", `--force-with-lease=refs/heads/${branch}:${expected}`, "--",
-            graph.repository.remote, `:refs/heads/${branch}`]);
-          requireValue(!git.remoteRefs(ctx.root, graph.repository.remote)[`refs/heads/${branch}`], "Remote branch was not deleted.");
+            git.graphRemote(graph, branch), `:refs/heads/${branch}`]);
+          requireValue(!git.graphRemoteRefs(ctx.root, graph)[`refs/heads/${branch}`], "Remote branch was not deleted.");
         }
       }
       state.save(ctx, graph, plan);

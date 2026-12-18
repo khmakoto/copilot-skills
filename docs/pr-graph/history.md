@@ -13,8 +13,8 @@ operation status, recovery receipts and changes. It includes earlier
 operations that split or folded nodes. A node keeps its identity when its Git
 commit hashes change.
 
-Receipts record the before and after snapshots. The helper retains these
-receipts in the local clone and retains available commits through Git references.
+Receipts record the before and after snapshots. The helper keeps these receipts
+in the local clone and retains available commits through Git references.
 The command reports missing evidence, including gaps in legacy records. It
 reports where an import or restore interrupts the available history. It does not
 repair these gaps.
@@ -60,8 +60,8 @@ operation digest and one side explicitly. Output defaults to text. Use
 `--format json` for the complete recorded graph, snapshot identity and evidence
 report. Ordinary `view --graph <id>` continues to inspect live state.
 
-The historical view includes dependency topology, titles, recorded branches and
-pull request metadata, retired nodes, landings and split and fold lineage.
+The historical view shows dependencies, titles, recorded branches and pull request
+metadata. It includes retired nodes, landings and records of splits and folds.
 The report labels snapshots as persisted, unproven candidates or unavailable.
 It reports recorded operation status separately. A receipt alone does not prove
 persistence. Persistence does not prove operation completion.
@@ -183,9 +183,9 @@ moves product references, or changes user worktrees, indexes, or existing approv
 The helper stores evidence and object-retention references in separate archive
 namespaces.
 
-The helper transfers archives offline without the skill's normal live freshness
-preflight. `--auto` alone does not authorize these transfers. The user may
-authorize transfers in a separate approval for the current invocation. That
+The helper exports and imports archives offline without the skill's normal live
+freshness preflight. `--auto` alone does not authorize these transfers. The user
+may authorize transfers in a separate approval for the current invocation. That
 permission must cover the exact source, destination, and retained data, including
 discarded source, ancestry, metadata, and retention costs. The agent may approve
 reviewed plans only within those limits. If the limits change or are unclear, it

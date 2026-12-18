@@ -9,8 +9,62 @@ identity separately from local paths and preserve node IDs through rewrites.
 Supported transports include local paths/file remotes, GitHub SSH/HTTPS, explicit
 GitHub Enterprise hosts, and Azure DevOps SSH/HTTPS service remotes. Use
 `provider.kind: "local"` to opt out of hosting. Do not treat an unknown host as
-GitHub without confirmation. Fork PRs and cross-repository graphs are out of
-scope.
+GitHub without confirmation. An explicitly configured fork head is supported
+for one upstream repository; arbitrary cross-repository graphs are out of scope.
+
+## Fork pull requests
+
+Set `"remote": "upstream"` and `"headRemote": "fork"` in a new graph's complete
+spec. Both must be configured, distinct remotes to different repositories on
+the same host; ADO also requires the same organization. GHES needs the usual
+`"provider": { "kind": "github" }`. Omitting `headRemote` preserves same-repository
+behavior; the helper never infers a fork or changes an existing graph's fork.
+
+The manifest pins upstream `repository.remote`/`url`, fork `headRemote`/`headUrl`,
+and the upstream provider with its resolved `provider.head` identity. Approval
+digests cover both destinations. Integration freshness, ancestry, PR discovery,
+managed descriptions, policy checks and landing receipts use upstream. Node
+branches, leases, uncertain-push readback, obsolete-ref cleanup and enabled
+metadata backups use the fork. Upstream node-name collisions and the fork's
+integration branch are not substitutes for those observations. Both configured
+URLs are rechecked; the fork must have exactly one push URL matching its fetch
+URL. Changing either destination invalidates execution.
+
+**Blocked fork nodes remain local.** A PR base must belong to upstream, so a
+fork contributor cannot use fork helper branches as upstream PR bases. Rather
+than expose accumulated prerequisite diffs or require upstream push permission,
+`publish` creates/updates only eligible nodes. Explicit selections containing
+blocked nodes fail. After prerequisites land in the intended upstream target,
+approve `sync`, then `publish` newly eligible nodes. Local reconstruction and
+validation still cover the whole graph. No helper refs are uploaded. Reshaping
+an existing fork PR into a blocked node cannot be published; correct the graph
+locally first. This deliberately does not support blocked draft fork PRs.
+Publication requires the existing integration snapshot and recorded landings;
+it never silently expands the approved frontier by recognizing new landings
+during publication. Sync those observations separately first.
+
+GitHub/GHES capability checks require upstream read access and fork push access,
+not upstream push. They verify the fork network. Creation uses an owner-qualified
+head and explicit head repository; discovery and every PR read verify both
+repository identities. The actual upstream PR-create permission is enforced by
+the hosting write; unavailable/denied access stops without retries. ADO supports
+verified direct forks, including a different project in the same organization,
+using native `az rest` PR creation with `forkSource`. Repository access is checked
+through `az repos show`; PR creation and pushes enforce service permissions.
+Missing or mismatched fork-source evidence blocks reads and mutations. Nested
+ADO forks and cross-organization forks are not supported.
+
+Backups include the complete graph, including blocked nodes and retained code;
+sequential PR publication does not restrict that disclosure. Keep backup disabled
+unless its exact fork destination and whole-graph scope are approved. Download
+using `fetch-backup --remote fork`; restore selects the upstream with `--remote`
+and requires the saved fork remote name/URL to be configured locally. Neither
+restore nor import may silently substitute another fork.
+
+`forks.test.mjs` uses two local bare repositories, isolated SSH transport shims,
+and native-adapter provider fixtures. It covers sequential publication, upstream
+landing, fork leases and URL drift, wrong-source PRs, lost responses and unavailable
+readback. This is not live GitHub/GHES or ADO certification.
 
 Legacy ADO HTTPS URLs of the form
 `https://<organization>.visualstudio.com/DefaultCollection/<project>/_git/<repo>`

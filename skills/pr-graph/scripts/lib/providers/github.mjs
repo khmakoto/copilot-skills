@@ -5,8 +5,10 @@ import { withCommandKind } from "../execution.mjs";
 
 export function githubProvider(config, cwd, runner = run) {
   const repo = `${config.owner}/${config.repo}`;
+  const headRepo = config.head ? `${config.head.owner}/${config.head.repo}` : repo;
+  const headOwner = config.head?.owner ?? config.owner;
   const qualified = `${config.host}/${repo}`;
-  const strategy = observationStrategy(runner, JSON.stringify(["github", cwd, config.host, repo]));
+  const strategy = observationStrategy(runner, JSON.stringify(["github", cwd, config.host, repo, headRepo]));
   function api(endpoint, method = "GET", body, paginate = false, includeHeaders = false) {
     const args = ["api", "--hostname", config.host, endpoint, "--method", method];
     if (paginate) args.push("--paginate", "--slurp");
@@ -30,8 +32,14 @@ export function githubProvider(config, cwd, runner = run) {
     return paginate ? value.flat() : value;
   }
   function normalize(p) {
-    requireValue(!p.head.repo || !p.base.repo || p.head.repo.id === p.base.repo.id,
-      "Fork-based PRs are outside this version's scope.");
+    if (config.head) {
+      requireValue(p.head.repo?.full_name?.toLowerCase() === headRepo.toLowerCase() &&
+        p.base.repo?.full_name?.toLowerCase() === repo.toLowerCase() &&
+        p.head.repo.id !== p.base.repo.id, "PR fork/upstream repository identity mismatch.");
+    } else {
+      requireValue(!p.head.repo || !p.base.repo || p.head.repo.id === p.base.repo.id,
+        "Fork-based PRs require an explicitly configured headRemote.");
+    }
     return {
       id: p.number, url: p.html_url, title: p.title, body: p.body ?? "",
       draft: Boolean(p.draft), state: p.merged_at ? "merged" : p.state,
@@ -44,15 +52,16 @@ export function githubProvider(config, cwd, runner = run) {
     requireValue(p && ["open", "closed"].includes(p.state) && typeof p.head?.ref === "string" &&
       (p.head.repo === null || typeof p.head.repo?.full_name === "string"),
     "Invalid GitHub PR discovery evidence.");
-    return p.head.ref === branch && p.head.repo?.full_name === repo && p.state === "open";
+    return p.head.ref === branch && p.head.repo?.full_name?.toLowerCase() === headRepo.toLowerCase() && p.state === "open";
   }
   function find(branch) {
-    const prs = api(`repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${config.owner}:${branch}`)}&per_page=100`, "GET", undefined, true);
+    const prs = api(`repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${headOwner}:${branch}`)}&per_page=100`, "GET", undefined, true);
     const found = prs.filter((p) => matches(p, branch));
     requireValue(found.length <= 1, `Multiple PRs for ${branch}; reconcile explicitly.`);
     return found.length ? normalize(found[0]) : null;
   }
   function update(id, fields) {
+    if (config.head) get(id);
     if (fields.draft !== undefined) {
       const query = api(`repos/${repo}/pulls/${id}`);
       if (query.draft !== fields.draft) {
@@ -78,7 +87,16 @@ export function githubProvider(config, cwd, runner = run) {
     kind: "github",
     capabilities() {
       const info = api(`repos/${repo}`);
-      requireValue(info.permissions?.push, "GitHub repository write permission is required.");
+      if (config.head) {
+        const head = api(`repos/${headRepo}`);
+        requireValue(info.permissions?.pull && head.permissions?.push,
+          "GitHub upstream read/PR access and fork write permission are required.");
+        requireValue(Number.isSafeInteger(head.id) && Number.isSafeInteger(info.id) &&
+          head.id !== info.id && head.fork === true && (head.source?.id ?? head.parent?.id) ===
+          (info.source?.id ?? info.id), "Head repository is not in the upstream fork network.");
+      } else {
+        requireValue(info.permissions?.push, "GitHub repository write permission is required.");
+      }
       return {
         drafts: true, retarget: true,
         strategies: [
@@ -101,6 +119,7 @@ export function githubProvider(config, cwd, runner = run) {
             .every((value) => typeof value === "string") &&
           (p.head.repo === null || Number.isSafeInteger(p.head.repo?.id)) &&
           Number.isSafeInteger(p.base.repo?.id) &&
+          (!config.head || typeof p.base.repo?.full_name === "string" && typeof p.head.repo?.full_name === "string") &&
           typeof p.draft === "boolean" && ["open", "closed"].includes(p.state),
       }, strategy);
     },
@@ -115,15 +134,19 @@ export function githubProvider(config, cwd, runner = run) {
     find,
     create(node, body) {
       return normalize(api(`repos/${repo}/pulls`, "POST", {
-        title: node.title, body, head: node.branch, base: node.baseBranch, draft: true,
+        title: node.title, body, head: config.head ? `${headOwner}:${node.branch}` : node.branch,
+        ...(config.head ? { head_repo: config.head.repo } : {}),
+        base: node.baseBranch, draft: true,
       }));
     },
     update,
     diffPaths(id) {
+      if (config.head) get(id);
       return api(`repos/${repo}/pulls/${id}/files?per_page=100`, "GET", undefined, true)
         .flatMap((f) => f.previous_filename ? [f.previous_filename, f.filename] : [f.filename]).sort();
     },
     policies(id) {
+      if (config.head) get(id);
       const result = providerRequest(() => withCommandKind("read", () => runner("gh", ["pr", "view", String(id), "-R", qualified,
         "--json", "mergeStateStatus,reviewDecision,statusCheckRollup"], cwd), "github"));
       requireValue(result.status === 0, `Cannot inspect GitHub policies: ${result.stderr}`);
@@ -139,6 +162,7 @@ export function githubProvider(config, cwd, runner = run) {
       };
     },
     merge(id, expected, strategy) {
+      if (config.head) requireValue(get(id).head === expected, "GitHub fork PR head changed.");
       const response = api(`repos/${repo}/pulls/${id}/merge`, "PUT", { sha: expected, merge_method: strategy });
       requireValue(response.merged === true, `Merge not completed: ${response.message}`);
       return get(id);

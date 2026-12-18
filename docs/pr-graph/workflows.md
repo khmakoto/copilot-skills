@@ -57,11 +57,12 @@ commits use normal hooks and signing. The operation leaves source files, graph
 branches, validation, readiness and pull requests unchanged. Planning alone does
 not run the tool.
 
-Output reuse is off by default. To enable it, verify and declare that the tool is
-deterministic and that its output depends only on the complete listed inputs,
-not the worktree's location. The helper compares file bytes and mode, relative
-path, exact tool and arguments, declared context, external tool files, environment
-and configuration. It reuses outputs only within the current operation.
+Output reuse is off by default. To enable it, verify and declare that the tool
+produces the same output for the same listed inputs. The input list must be
+complete, and the output must not depend on the worktree's location.
+The helper compares file bytes and mode, relative path, exact tool and arguments,
+declared context, external tool files, environment and configuration.
+It reuses outputs only within the current operation.
 Identical Git blobs alone are insufficient. Unknown or nondeterministic inputs
 require independent runs. Worktrees are not sandboxes. Review tool and hook
 effects outside the worktree before approval.
@@ -277,16 +278,24 @@ authorization. See the
 
 ## Publication and local sync
 
+For fork graphs, set `remote` to upstream and `headRemote` to the contributor's
+fork in the graph specification. The helper pushes source Git references to the
+fork and creates pull requests against upstream only for eligible nodes.
+Blocked nodes and helper bases stay local. The helper rejects explicit
+blocked-node selections. Sync after prerequisites land, then separately publish
+newly eligible nodes. If backups are enabled, they still disclose the complete
+graph to the fork. See [fork constraints](../../skills/pr-graph/references/providers.md#fork-pull-requests).
+
 The helper command `plan publish --nodes <id,id>` publishes only selected nodes
-and their required helper bases. It leaves unselected and landed pull requests
-unchanged. The selection must include unpublished or out-of-date prerequisites.
+and, in same-repository graphs, their required helper bases. It leaves unselected
+and landed pull requests unchanged. Same-repository selections must include
+unpublished or out-of-date prerequisites.
 Selective publication preserves the existing integration snapshot. The helper
 refuses to reconstruct branches if reconstruction changes unselected nodes.
 Sync separately when needed.
 
 The read-only command `select --graph <id> --select <selector>` lists exact
-node identifiers in stable dependency order. It reports why it excluded each
-node.
+node identifiers in stable dependency order. It explains each exclusion.
 
 | Selector          | What it selects                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------- |
@@ -305,7 +314,7 @@ Quote expressions as one shell argument, for example:
 The helper accepts at most 4096 characters, 256 tokens and 32 nested parentheses.
 It rejects executable predicates and aliases.
 
-The helper excludes retired and landed nodes after evaluation.
+The helper excludes retired and landed nodes after evaluating the expression.
 It still traverses those nodes when computing closures. Composite expressions
 report other omitted active nodes as `outside selection`.
 Missing identifiers in any operand produce an error.
@@ -427,7 +436,7 @@ unexplained changes.
 The preflight does not push or repair branches in either case. Both cases require
 helper planning and authorization.
 
-Local-only sync performs no image uploads or description edits.
+Local-only sync does not upload images or edit descriptions.
 Selective publication refreshes only selected pull requests. Refreshes outside
 that scope need separate approval. They do not block local-only sync.
 

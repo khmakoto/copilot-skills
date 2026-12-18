@@ -28,8 +28,8 @@ See [the full ownership contract](../../skills/pr-graph/references/safety-and-re
 ## Freshness
 
 Per-node reports separate integration freshness, branch identity, and
-validation status. Integration branches named `main` or `master` allow a
-3-hour freshness grace for verified forward movement. The grace period avoids
+validation status. For integration branches named `main` or `master`, the helper
+allows a 3-hour freshness grace for verified forward movement. This avoids
 repeated source rewrites during review. It does not apply to merging.
 
 The grace period starts at the recorded start time of the latest successful
@@ -145,7 +145,7 @@ Inspect retained-state growth without fetching or changing anything:
 node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" storage --repo "<repo>" --format text
 ```
 
-The report covers the repository-wide state shared by linked worktrees. It
+The report covers the repository-wide state that linked worktrees share. It
 counts regular files and logical file bytes by category, including journals,
 history receipts, payloads, execution evidence and operation worktrees. Unique
 payload bytes are separate from overlapping per-record reference totals.
@@ -177,7 +177,7 @@ descendants. It reconstructs independent nodes, verifies their full-tree closure
 proofs and runs their configured validation.
 
 The report includes all pending conflicts and per-node progress. Resolve each
-in its named worktree through a separately approved
+conflict in its named worktree through a separately approved
 `plan resolve --operation <digest> --node <id>`.
 Plan each recovery after applying the previous one. Continue with the original
 operation digest to reconstruct descendants. New descendant or aggregate
@@ -230,7 +230,7 @@ establish validation or readiness. Historical inspection includes the retained
 recovery evidence.
 
 For large ordinary resolutions, the exact plan still contains the complete
-patch. The effect summary references that field by hash and byte count instead
+patch. The effect summary identifies that field by hash and byte count instead
 of duplicating it. Recovery for append-only tree synchronization instead records
 the exact independently composed tree and its original parent.
 
@@ -321,8 +321,8 @@ without changing graph metadata or establishing freshness.
 
 To release a clean occupied checkout, set `"mode": "release"` in the checkpoint
 specification. Include the graph `id` and a new local `branch`. Omit `message`.
-This mode requires separate approval. It creates and switches to the new branch
-at the same HEAD without a commit. The helper refuses dirty work and runs
+This mode requires separate approval. The helper creates the new branch at the
+same `HEAD` and switches to it without a commit. It refuses dirty work and runs
 checkout hooks. It preserves graph metadata and remote Git references. The
 journal retains the evidence needed for recovery.
 
@@ -372,7 +372,7 @@ unless auto mode covers their explicit request to remove that specific metadata.
 The agent does not remove metadata on its own. After an interrupted metadata
 write, use `continue` with the original digest.
 
-Use explicit `remove-retired --node <id> --detach-hosted` to detach metadata for
+Use `remove-retired --node <id> --detach-hosted` to detach metadata for
 a retired unlanded node without dependents. Its live pull request must be draft
 or closed. The separately approved plan records the complete pull request metadata
 and exact local and remote source identities. It preserves the pull request and

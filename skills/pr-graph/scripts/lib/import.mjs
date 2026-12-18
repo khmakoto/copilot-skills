@@ -25,6 +25,7 @@ function noPending(ctx, graph, operation) {
 }
 
 function repository(ctx, graph) {
+  git.verifyGraphRemotes(ctx.root, graph);
   const remote = git.remoteConfig(ctx.root, graph.repository.remote);
   requireValue(remote.url === graph.repository.url, "Graph remote URL changed.");
   const provider = resolveProvider(remote.url, graph.repository.provider);
@@ -45,7 +46,7 @@ function branches(graph) {
 function observe(ctx, graph, previous, p) {
   const names = [...new Set([...branches(graph), ...branches(previous)])].sort();
   for (const name of names) git.checkBranch(ctx.root, name);
-  const remote = git.remoteRefs(ctx.root, graph.repository.remote);
+  const remote = git.graphRemoteRefs(ctx.root, graph);
   return {
     local: git.localBranches(ctx.root, names),
     remote: Object.fromEntries(names.map((b) => [b, remote[`refs/heads/${b}`] ?? null])),
@@ -121,6 +122,8 @@ export function createImportPlan(ctx, options) {
   requireValue(previous.target === incoming.target, "Import cannot change the integration target.");
   requireValue(repository(ctx, previous) === repository(source, incoming),
     "Source and destination repository identities differ.");
+  requireValue(digest(previous.repository.provider.head ?? null) === digest(incoming.repository.provider.head ?? null),
+    "Source and destination fork repository identities differ.");
   for (const sha of snapshots(previous)) git.commitId(ctx.root, sha);
   const pins = [...new Set(snapshots(incoming))].sort();
   for (const sha of pins) {

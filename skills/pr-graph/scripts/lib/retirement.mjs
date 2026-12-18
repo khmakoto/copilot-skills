@@ -14,7 +14,7 @@ function observations(ctx, graph, node, detachHosted = false) {
   requireValue(remote.url === graph.repository.url, "Graph remote URL changed.");
   const facts = {
     local: git.refId(ctx.root, `refs/heads/${node.branch}`),
-    remote: git.remoteRefs(ctx.root, remote.name)[`refs/heads/${node.branch}`] ?? null,
+    remote: git.graphRemoteRefs(ctx.root, graph)[`refs/heads/${node.branch}`] ?? null,
   };
   if (detachHosted) {
     const provider = ctx.providerFactory?.(graph.repository.provider) ??

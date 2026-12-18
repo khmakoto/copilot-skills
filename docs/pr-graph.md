@@ -2,6 +2,11 @@
 
 Use `pr-graph` to split existing branches into a multi-parent dependency graph.
 Manage the graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
+For fork contributions, set `remote` to upstream and `headRemote` to the fork
+in the graph specification. The helper creates fork pull requests only for
+eligible nodes. Blocked nodes remain local until prerequisites land upstream.
+The helper pushes source branches and approved whole-graph backups to the fork.
+See [fork setup and limitations](../skills/pr-graph/references/providers.md#fork-pull-requests).
 The [skill instructions](../skills/pr-graph/SKILL.md) and their references define
 the workflow. See the [skill guide](skills.md) for the catalog.
 
@@ -42,8 +47,8 @@ failures. Error fields do not authorize retries or recovery. See the
 /pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
-The human approval requirements below apply to interactive mode and ordinary
-auto mode. [YOLO mode](pr-graph/authorization.md#yolo-mode) lets the agent approve
+The human approval requirements in this guide apply to interactive mode and
+ordinary auto mode. [YOLO mode](pr-graph/authorization.md#yolo-mode) lets the agent approve
 those actions for the requested task only. The agent must check correctness and
 preserve user work. It must pause when outcomes are uncertain.
 
@@ -185,7 +190,7 @@ From the repository root, run the helper's local Git and provider-fixture tests:
 node skills/pr-graph/scripts/test.mjs
 ```
 
-The runner forwards options to the Node.js test runner, for example
+The runner forwards options to the Node.js test runner. For example, use
 `node skills/pr-graph/scripts/test.mjs --test-shard=1/4` or
 `node skills/pr-graph/scripts/test.mjs --test-name-pattern='footer replacement'`.
 With no options it runs the complete suite.

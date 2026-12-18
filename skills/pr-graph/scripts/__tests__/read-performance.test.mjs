@@ -154,6 +154,10 @@ test("bounded rendering, selection and outbound scope each share a structural ch
     () => outboundScope({ action: "publish", graph })]) {
     assert.deepEqual(structuralWork(t, read).counts, { serializations: 1, nodeEntries: graph.nodes.length });
   }
+  graph.repository = { headRemote: "fork" };
+  const fork = structuralWork(t, () => outboundScope({ action: "publish", graph }));
+  assert.deepEqual(fork.counts, { serializations: 1, nodeEntries: graph.nodes.length });
+  assert.deepEqual(fork.value.map((scope) => scope.route), ["product:n000"]);
 });
 
 function historyWork(t, identities, action) {
