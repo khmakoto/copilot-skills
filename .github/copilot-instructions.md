@@ -259,7 +259,8 @@ Fixture coverage is not live provider certification.
   performs approved mutations. Retain plan/apply separation, full-payload digests,
   `--yes --approve <digest>`, pinned observations, and expected-old-ref checks.
   Store plans outside the managed product worktree, with a new file per revision.
-- `--auto` belongs to the skill, not the helper CLI, and is invocation-scoped.
+- `--auto` belongs to the skill, not the helper CLI, and is invocation-scoped
+  unless the user explicitly grants it for all operations in the session.
   It never bypasses digest checks. Its complete approval contract lives in
   `skills/pr-graph/references/auto-mode.md`. Follow its conditional allowances for
   dead-owner unlock, exact-effect reconciliation, no-remote-effect local abort
@@ -278,7 +279,10 @@ Fixture coverage is not live provider certification.
   checks and a fresh exact recovery plan. Unknown outcomes still pause after
   readback; auto mode never permits blind retries or new setup/fixes.
 - `--yolo` is a separate explicit, invocation-scoped skill authorization, never
-  a helper flag or persisted mode. It delegates all pr-graph human gates needed
+  a helper flag or persisted mode; only an explicit "all operations in this
+  session" grant extends either mode to later tasks in that session (see
+  `skills/pr-graph/SKILL.md#session-wide-mode-grants`). It delegates all
+  pr-graph human gates needed
   for the requested task, including merge, deletion/closure, recovery, new
   setup/fixes, exclusion release and history transfer. Follow the complete
   matrix in `skills/pr-graph/references/yolo-mode.md`: establish exact source,

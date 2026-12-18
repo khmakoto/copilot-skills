@@ -344,9 +344,12 @@ Use validation plans to pause before checks for prerequisite setup. That setup
 requires separate approval. Freshness extensions for interrupted operations
 require separate, digest-bound approvals. Bounded extensions add at most 24 hours
 in total to the original expiry. For no expiration, explicitly request and
-separately approve `--extend-by never` for that operation. The helper still checks
-live identities and ancestry. Ordinary auto mode requires human approval for
-extensions. Extensions never renew graph-wide freshness or permit merge grace.
+separately approve `--extend-by never` for that operation. A no-expiration
+request covering all further operations in the session applies to each later
+interrupted operation until the user revokes it. Each operation still needs its
+own approved plan and receipt. The helper still checks live identities and
+ancestry. Ordinary auto mode requires human approval for extensions. Extensions
+never renew graph-wide freshness or permit merge grace.
 See [freshness](pr-graph/recovery.md#freshness).
 
 Validation-first is the default. An explicit request to run validation last
@@ -421,7 +424,9 @@ setup and fixes, requested local undo, restore, graph import, checkpoint,
 exclusion release, explicit review freezing and unfreezing, and history transfer.
 Actions approved in YOLO mode include irreversible resource deletion,
 setup-script execution and disclosure of unpublished or discarded source and
-metadata.
+metadata. A session-wide grant extends auto or YOLO to later pr-graph tasks in
+the session. The user creates one by explicitly requesting the mode for all
+operations in this session. The grant lasts until the user revokes it.
 
 The agent identifies the exact source and destination from the task and verified
 repository evidence. It records access permissions and limits on retained
@@ -429,8 +434,8 @@ data. The agent stops the operation if intent or destinations are missing or
 ambiguous. It also stops if remote effects remain unresolved.
 The helper still requires exact plans, approval digests, freshness, validation,
 hooks and provider policies. `--yolo` is not a helper flag.
-Its permission ends with this task and invocation and does not apply to other
-skills. Ordinary `--auto` remains unchanged. See the
+Without a session-wide grant, its permission ends with this task and invocation.
+It never applies to other skills. Ordinary `--auto` remains unchanged. See the
 [complete matrix](../skills/pr-graph/references/yolo-mode.md) and
 [examples](pr-graph/authorization.md#yolo-mode).
 
