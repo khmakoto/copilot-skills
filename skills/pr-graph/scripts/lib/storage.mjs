@@ -3,6 +3,7 @@ import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { requireValue } from "./graph.mjs";
 import { DomainError, wrapError } from "./errors.mjs";
+import { flushShared } from "./shared-store.mjs";
 
 const FORMAT = "pr-graph-state";
 const LIMIT = 4096;
@@ -40,7 +41,7 @@ function makeDirectory(dir, event) {
   }
 }
 
-function atomicBytes(file, bytes, event, replace = fs.renameSync) {
+export function atomicBytes(file, bytes, event, replace = fs.renameSync) {
   makeDirectory(path.dirname(file), event);
   const temp = `${file}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
   const fd = fs.openSync(temp, "wx", 0o600);
@@ -182,6 +183,8 @@ export function inspectStoredJson(file, inspection) {
 }
 
 export function storedJson(ctx, file, value) {
+  requireValue(!ctx.shared || (ctx.shared.writing && !ctx.shared.dirty),
+    "Shared state writes require an approved, current store owner.");
   const root = storageRoot(path.resolve(file));
   requireValue(root === path.resolve(ctx.dir), "Retained record must belong to this state directory.");
   const verified = new Map();
@@ -270,4 +273,5 @@ export function storedJson(ctx, file, value) {
   report(event, "before-record", { file, value });
   atomicBytes(file, bytes, event);
   report(event, "after-record", { file, value });
+  flushShared(ctx);
 }

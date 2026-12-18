@@ -180,9 +180,9 @@ inconclusive, the report does not attribute failures to nodes. New candidates or
 commands need a new approved plan. The helper does not choose new tests during
 execution.
 
-The helper records diagnostic evidence for localization. It does not issue
-validation or readiness receipts for localization. Localization does not
-authorize setup, dependency installation, fixes, publication or merge.
+The helper records localization results as diagnostic evidence. It does not
+issue validation or readiness receipts. Localization does not authorize setup,
+dependency installation, fixes, publication or merge.
 The helper stops after uncertain execution or failed hooks.
 Inspect the evidence and approve an abort before replanning. The helper retains
 worktrees and output. Cleanup requires separate approval.

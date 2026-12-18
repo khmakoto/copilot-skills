@@ -14,9 +14,20 @@ locks/graphs/<graph-id>.lock
 locks/coordinator.lock
 locks/repairs/<owner-digest>/<sequence>.json
 mutation.lock (legacy repository-wide owner, if present)
+state-location.json (opt-in clone-local shared-store setting)
+shared-sync.json (verified replica/import boundary, when configured)
+shared-pending.json (unconfirmed state publication, if present)
 executions/<execution-id>/
 trees/<operation-id>/
 ```
+
+An explicitly approved shared-directory store can replicate portable state
+across clones while this directory remains the clone-local working replica.
+Locks, worktrees and execution files never move; shared CAS write intent prevents
+competing effects without trusting local locks across machines. Another clone's
+journals are evidence only. Location changes and incomplete publication
+reconciliation need separate exact approval; ordinary auto must ask. See
+[shared-directory boundaries](state-storage.md#opt-in-shared-directory-location).
 
 Graphs, journals, and history receipts may use versioned envelopes referring to
 shared immutable payloads. Keep `payloads/` with local state copies. Reads verify

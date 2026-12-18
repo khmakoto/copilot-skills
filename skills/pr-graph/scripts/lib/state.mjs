@@ -179,7 +179,7 @@ export function save(ctx, graph, plan) {
   storedJson(ctx, graphFile(ctx, graph.id), graph);
 }
 
-export function lock(ctx, fn, graph, plan, source) {
+export function lock(ctx, fn, graph, plan, source, boundary = (run) => run()) {
   fs.mkdirSync(ctx.dir, { recursive: true });
   const file = mutationLockFile(ctx, graph);
   const token = randomUUID();
@@ -242,32 +242,45 @@ export function lock(ctx, fn, graph, plan, source) {
     if (graph !== undefined) assertResources(ctx, graph, owner.resources, owners);
     publishLock(file, owner);
   });
+  const execute = () => {
+    try {
+      return withExecutionOwner({
+        start(record) { executions.set(record.directory, record); updateOwner(); recordExecution(record); },
+        finish(record, error) {
+          if (record.termination.confirmed) executions.delete(record.directory);
+          else executions.set(record.directory, record);
+          if (error?.execution && (record.timedOut || !record.termination.confirmed)) {
+            timeouts.push(record);
+            recordExecution(record, true);
+          } else recordExecution(record);
+          updateOwner();
+        },
+      }, () => {
+        const result = fn();
+        assertExecutionActive();
+        return result;
+      });
+    } finally {
+      for (const timeout of timeouts) {
+        const journal = timeout.operation && readJson(journalFile(ctx, timeout.operation), true);
+        if (journal) {
+          journal.executionTimeout = timeout;
+          saveJournal(ctx, journal);
+        }
+      }
+      if ([...executions.values()].every(executionStopped)) repositorySection(ctx, () => {
+        if (readJson(file).token === token) fs.unlinkSync(file);
+      });
+    }
+  };
+  let entered = false;
   try {
-    return withExecutionOwner({
-      start(record) { executions.set(record.directory, record); updateOwner(); recordExecution(record); },
-      finish(record, error) {
-        if (record.termination.confirmed) executions.delete(record.directory);
-        else executions.set(record.directory, record);
-        if (error?.execution && (record.timedOut || !record.termination.confirmed)) {
-          timeouts.push(record);
-          recordExecution(record, true);
-        } else recordExecution(record);
-        updateOwner();
-      },
-    }, () => {
-      const result = fn();
-      assertExecutionActive();
-      return result;
+    return boundary(() => {
+      entered = true;
+      return execute();
     });
   } finally {
-    for (const timeout of timeouts) {
-      const journal = timeout.operation && readJson(journalFile(ctx, timeout.operation), true);
-      if (journal) {
-        journal.executionTimeout = timeout;
-        saveJournal(ctx, journal);
-      }
-    }
-    if ([...executions.values()].every(executionStopped)) repositorySection(ctx, () => {
+    if (!entered) repositorySection(ctx, () => {
       if (readJson(file).token === token) fs.unlinkSync(file);
     });
   }

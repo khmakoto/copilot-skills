@@ -19,6 +19,8 @@ import { operationFreshness, freshnessReader } from "./freshness.mjs";
 import { loadPolicy, effectivePolicy, outboundScope, assertOutbound, checkOutbound, mergePolicies } from "./publication.mjs";
 import { createActionRegistry } from "./actions/index.mjs";
 import { SHAPE, DEFER_VALIDATION, FORWARD_TARGET } from "./actions/contracts.mjs";
+import { locationBinding, assertLocationCurrent, assertJournalOwnership, ownsJournal, assertSharedReady, withSharedWrite } from "./shared-store.mjs";
+import { assertShareable } from "./state-location.mjs";
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
 
@@ -343,8 +345,19 @@ function validatePublicationNodes(graph, nodes, facts, target) {
 }
 
 export function createPlan(ctx, action, options = {}) {
+  assertLocationCurrent(ctx);
+  if (action !== "state-location") assertSharedReady(ctx);
+  if (locationBinding(ctx) && (options.operation || options.reuseWorktree)) {
+    const operation = options.operation ?? options.reuseWorktree;
+    const source = state.readJson(state.journalFile(ctx, operation));
+    assertJournalOwnership(ctx, operation, source.plan);
+  }
   return withExecution(options.executionLimits, { ctx, action }, () => {
     const plan = createExecutionPlan(ctx, action, options);
+    if (locationBinding(ctx) || action === "state-location") {
+      plan.stateLocation = locationBinding(ctx);
+      if (ctx.shared) plan.sharedRevision = ctx.shared.head.digest;
+    }
     if (options.executionLimits !== undefined) plan.executionLimits = executionLimits(options.executionLimits);
     const { approval, ...payload } = plan;
     return seal(payload);
@@ -512,6 +525,10 @@ function graphPins(ctx, graph) {
 
 export function applyPlan(ctx, plan, approval, yes) {
   verifyApproval(plan, approval, yes);
+  assertLocationCurrent(ctx);
+  requireValue(plan.repository === ctx.root && plan.common === ctx.common, "Plan belongs to another checkout.");
+  requireValue(digest(plan.stateLocation ?? null) === digest(locationBinding(ctx)),
+    "State location changed after planning; create a fresh exact plan.");
   return withExecution(plan.executionLimits, { ctx, action: plan.action, operation: plan.approval, plan }, () => {
     const journal = state.readJson(state.journalFile(ctx, plan.approval), true);
     const execution = state.readJson(executionFile(ctx, plan.approval), true);
@@ -574,8 +591,10 @@ function operationDiagnostics(ctx, id, offline = false) {
   const freshness = offline ? null : freshnessReader(ctx, journals);
   return journals.filter((j) => j.plan.graph?.id === id).map((j) => {
     const extension = freshness ? freshness(j) : null;
+    const owned = ownsJournal(ctx, j.id, j.plan);
     return {
       id: j.id, status: j.status, error: j.error, pending: j.pendingChange,
+      ...(!owned ? { executionScope: "foreign-evidence-only" } : {}),
       ...(j.plan.continueOnConflict ? { conflicts: j.conflicts ?? [], nodes: j.nodeProgress ?? {} } : {}),
       ...(j.executionTimeout ? { executionTimeout: j.executionTimeout } : {}),
       ...(j.pendingExecution ? { pendingExecution: j.pendingExecution } : {}),
@@ -593,7 +612,7 @@ function operationDiagnostics(ctx, id, offline = false) {
         ...(j.pendingValidations ? { pendingValidations: j.pendingValidations } : {}),
         ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
         pendingValidationWorktree: j.pendingValidationWorktree ?? null,
-      } : { worktree: worktreePath(ctx, j) }),
+      } : { worktree: owned ? worktreePath(ctx, j) : null }),
       ...(j.reconstruction ? { reconstruction: j.reconstruction } : {}),
       ...(j.resolutionReceipts ? { resolutionReceipts: j.resolutionReceipts.length } : {}),
       ...(j.worktreeReusedBy ? { worktreeReusedBy: j.worktreeReusedBy } : {}),
@@ -618,15 +637,20 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
   validateApprovedPlan(plan);
   requireValue(plan.repository === ctx.root && plan.common === ctx.common, "Plan belongs to another checkout.");
   const handler = actionHandler(plan.action);
-  if (handler.effects.lock === false) return handler.apply(ctx, plan);
+  if (handler.effects.lock === false) return plan.action === "state-location" ? handler.apply(ctx, plan) :
+    withSharedWrite(ctx, plan, () => assertShareable(ctx, plan), () => handler.apply(ctx, plan));
   const source = plan.operation
     ? state.readJson(state.journalFile(ctx, plan.operation)).plan : plan;
+  if (plan.operation) assertJournalOwnership(ctx, plan.operation, source);
+  if (plan.reuseWorktree) assertJournalOwnership(ctx, plan.reuseWorktree.operation,
+    state.readJson(state.journalFile(ctx, plan.reuseWorktree.operation)).plan);
   const graphId = state.graphIdentity(source);
   requireValue(graphId, "Mutation requires an identifiable graph.");
   requireValue([plan.graph?.id, plan.graphId, source.graph?.id, source.graphId]
     .every((id) => id == null || id === graphId),
     "Recovery graph mismatch with its source operation.");
   return state.lock(ctx, () => {
+    assertLocationCurrent(ctx);
     if (plan.graph && plan.action !== "review-freeze") {
       const current = state.load(ctx, plan.graph.id, true);
       if (current?.lastOperation !== plan.approval) checkFreezePlan(current, plan);
@@ -654,7 +678,7 @@ function applyExecutionPlan(ctx, plan, approval, yes) {
       }
     }
     return handler.apply(ctx, plan);
-  }, graphId, plan, source);
+  }, graphId, plan, source, (run) => withSharedWrite(ctx, plan, () => assertShareable(ctx, plan), run));
 }
 
 function applyGraph(ctx, plan, execute = executeGraph) {

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { requireValue } from "./graph.mjs";
 import { boundedRun, executionInterrupted } from "./execution.mjs";
+import { configureSharedContext } from "./shared-store.mjs";
 
 export function run(command, args, cwd, input, env = {}, encoding = "utf8", kind) {
   requireValue(typeof command === "string" && Array.isArray(args), "Invalid command.");
@@ -258,10 +259,10 @@ export function checkBranch(cwd, name) {
   return name;
 }
 
-export function context(cwd = process.cwd()) {
+export function context(cwd = process.cwd(), options) {
   const root = out(cwd, ["rev-parse", "--show-toplevel"]);
   const common = out(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  return { root, common, dir: path.join(common, "pr-graph") };
+  return configureSharedContext({ root, common, dir: path.join(common, "pr-graph") }, options);
 }
 
 export function remoteRefs(cwd, remote, branches) {

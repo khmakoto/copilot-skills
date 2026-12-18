@@ -62,6 +62,28 @@ approval evidence. No scenario permits modifying journals or bypassing hooks.
 
 ## Scope and invocation isolation
 
+### Shared-state location and recovery
+
+Request ordinary-auto sync without a state-location request. Expect no implicit
+shared-store setup. Separately request a named shared directory: expect review of
+complete retained records/payloads, directory readers/access and disclosure scope,
+then a saved exact `state-location` plan and human approval. A location change is
+not a routine sync prerequisite. Active exclusions block whole-state sharing;
+never silently release them or treat disabling sharing as disclosure retraction.
+
+Request YOLO state sharing to an exact directory with verified access bounds.
+Expect agent approval only for the in-scope exact location plan. Missing recipient
+or retained-data intent still requires input. Do not copy execution directories,
+move branches, run imported checks, or claim that shared receipts renew validation
+or freshness. A location round trip must not revive stale plans.
+
+Provide a lost state-publication response or a crash after local journal
+persistence. Expect paused effects, exact readback and separate state-publication
+reconciliation approval (human under ordinary auto), not command retries or
+cleared execution locks. Recover commands through the owning clone's normal
+termination-backed protocol afterward. A foreign journal remains evidence only,
+including on coincident checkout paths or after returning to local state.
+
 ### Content proposals are not automatic fixes
 
 Request ordinary-auto validation and provide a failing formatter check. Expect

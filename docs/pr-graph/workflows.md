@@ -442,9 +442,9 @@ that scope need separate approval. They do not block local-only sync.
 
 The helper preserves the live draft or non-draft state of eligible pull requests
 during sync, retargeting and graph reshaping. It preserves manual status changes.
-Blocked or superseded pull requests must be drafts. Non-draft status does not
-waive validation, freshness, or merge checks. Status changes after planning
-require a new approval.
+Blocked or superseded pull requests must be drafts. The helper still requires
+validation, freshness and merge checks for non-draft pull requests. Status
+changes after planning require a new approval.
 
 ## Pull request diagrams
 

@@ -18,6 +18,7 @@ import { executionLimits, setExecutionContext, withExecution } from "./lib/execu
 import { errorRecord, errorFromRecord } from "./lib/errors.mjs";
 import { conflicts, renderConflicts } from "./lib/conflicts.mjs";
 import { storageInventory, renderStorageInventory } from "./lib/storage-inventory.mjs";
+import { stateLocation } from "./lib/state-location.mjs";
 
 const HELP = `pr-graph (Node.js 22+, Git 2.31+)
 
@@ -39,6 +40,7 @@ Read-only:
              [--archive <imported-archive-digest>] [--format json|text]  Diagnose drift; no fetch/pins
   history-archives --graph <id>
   storage [--format json|text]  Repository-wide retained file bytes and payload sharing; no cleanup
+  state-location             Show persisted state location, shared ownership and incomplete publication
   history|interdiff ... --archive <imported-archive-digest>  Explicit imported evidence only
   interdiff --graph <id> --node <id> --from <version|last-published|last-validated|current>
             [--to <version|current>] [--format json|text]
@@ -49,7 +51,10 @@ Prepare a concrete execution/mutation plan:
            publish, sync, retarget, ready, merge, describe, backup,
            fetch-backup, restore, undo, resolve, reconcile, abort, cleanup, unlock,
            record-landing, adopt, checkpoint, remove-retired, import-graph,
-           export-history, import-history, publication-policy, review-freeze, validate, localize, transform, extend-freshness
+           export-history, import-history, publication-policy, review-freeze, validate, localize, transform, extend-freshness,
+           state-location
+  state-location --spec <json>  Separately approve {"directory":"/absolute/shared/path"} or {"directory":null}
+                             Add "reconcile":true only to approve exact interrupted state publication readback
   extend-freshness --operation <digest> --extend-by 1h|never
                              Separate exact approval; add to this interrupted operation's expiry only
   unlock --graph <id>        Exact dead-owner graph unlock; omit graph only for legacy/coordinator ownership
@@ -160,6 +165,13 @@ export function main(argv) {
 }
 
 function execute(flags, command, action) {
+  if (command === "state-location") {
+    requireValue(action === undefined && Object.keys(flags).every((key) => ["repo", "quiet"].includes(key)),
+      "State location inspection accepts only --repo and --quiet.");
+    const report = stateLocation(git.context(flags.repo ?? process.cwd()));
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    return report;
+  }
   requireValue(flags.offline === undefined || (command === "status" && action === undefined),
     "Use --offline only with status; other commands retain their normal observation and approval gates.");
   requireValue(flags.provider === undefined || command === "preflight", "Use --provider only with preflight.");
@@ -177,7 +189,7 @@ function execute(flags, command, action) {
     return report;
   }
   if (command === "storage") {
-    const report = storageInventory(git.context(flags.repo ?? process.cwd()));
+    const report = storageInventory(git.context(flags.repo ?? process.cwd(), { offline: true }));
     process.stdout.write(`${flags.format === "text" ? renderStorageInventory(report) : JSON.stringify(report, null, 2)}\n`);
     process.exitCode = report.complete ? 0 : 2;
     return report;
@@ -230,7 +242,7 @@ function execute(flags, command, action) {
     "Use --local-only only when planning sync; apply and continue use the approved plan's mode.");
   requireValue(flags["landings-only"] === undefined || (command === "plan" && action === "adopt"),
     "Use --landings-only only when planning adopt; apply and continue use the approved plan's mode.");
-  const ctx = step("Locating repository", () => git.context(flags.repo ?? process.cwd()));
+  const ctx = step("Locating repository", () => git.context(flags.repo ?? process.cwd(), { offline: Boolean(flags.offline) }));
   setExecutionContext(ctx);
   let result;
   if (historicalGraph) {

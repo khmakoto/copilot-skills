@@ -76,6 +76,29 @@ and exit nonzero. Errors include the retained operation ID when applicable.
 `--format text`; their default is JSON. Historical
 `view --operation ... --side before|after` defaults to text and accepts `--format json`.
 
+### State location
+
+```sh
+node "<helper>" state-location --repo "<repo>"
+node "<helper>" plan state-location --repo "<repo>" --spec "<location.json>" --out "<new-plan.json>"
+node "<helper>" apply --repo "<repo>" --plan "<new-plan.json>" --yes --approve "<digest>"
+```
+
+Inspection accepts only `--repo` and `--quiet`. Planning accepts only `--spec`
+besides repository/output/presentation options; no graph or execution limits.
+The spec is `{"directory":"/absolute/private/shared-state"}` to opt into a shared
+directory, `{"directory":null}` to retain local state and stop sharing, or the
+same shared directory with `"reconcile":true` for separately approved incomplete
+state publication. Default local storage is unchanged.
+
+Plans expose complete retained records/payloads and pin both sides of the
+transition. Setting/reconciliation approval does not authorize graph execution
+or hosting writes. Active exclusions block whole-state sharing; local execution
+resources never move. Ordinary auto requires human approval. See
+[shared-state storage and recovery](state-storage.md#opt-in-shared-directory-location)
+for filesystem requirements, global writer serialization, provenance, readback,
+offline behavior and limits. No Git-ref backend or automatic takeover is provided.
+
 ### Retained storage inventory
 
 ```text
