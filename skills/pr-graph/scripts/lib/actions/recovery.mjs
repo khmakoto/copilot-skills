@@ -16,8 +16,9 @@ import { selectPending, conflictWorktree, nodeWorktreePath } from "../node-confl
 export function createRecoveryActions(io) {
   function existingResolutionCommit(cwd, journal) {
     const pending = journal.pendingChange;
-    requireValue(journal.error?.includes("Commit hooks changed the approved tree") &&
-      pending?.recipe && pending.conflictInputs === "",
+    const rejectedHookCommit = journal.error?.includes("Commit hooks changed the approved tree") ||
+      journal.error === "Commit hooks left worktree changes; inspect before continuing.";
+    requireValue(rejectedHookCommit && pending?.recipe && pending.conflictInputs === "",
     "No rejected hook-created commit to record.");
     requireValue(!git.out(cwd, ["status", "--porcelain", "--untracked-files=all"]),
       "Hook-created resolution worktree is not clean.");

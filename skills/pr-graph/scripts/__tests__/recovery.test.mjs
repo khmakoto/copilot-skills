@@ -560,6 +560,32 @@ test("a rejected hook-created commit needs an exact resolution plan before recor
   assert.equal(interdiff(f.ctx, "example", "a", "last-validated").comparison.status, "equal");
 });
 
+test("a cleanliness-rejected hook commit requires preserved output and exact resolution approval", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  f.spec.source = undefined;
+  const marker = path.join(f.dir, "generated-once");
+  fs.writeFileSync(path.join(f.root, ".git", "hooks", "pre-commit"),
+    `#!/bin/sh\nif ! test -f '${marker}'; then printf 'generated declaration\\n' > generated.d.ts; printf done > '${marker}'; fi\n`,
+    { mode: 0o755 });
+  const original = createPlan(f.ctx, "init", { spec: f.spec });
+  assert.throws(() => applyPlan(f.ctx, original, original.approval, true), /hooks left worktree changes/);
+  const pending = inspect(f.ctx, "example").operations[0];
+  const head = git(pending.worktree, "rev-parse", "HEAD");
+  assert.throws(() => createPlan(f.ctx, "resolve", { operation: original.approval }), /Untracked operation files require explicit handling/);
+  const preserved = path.join(f.dir, "preserved-generated.d.ts");
+  fs.renameSync(path.join(pending.worktree, "generated.d.ts"), preserved);
+  const resolution = createPlan(f.ctx, "resolve", { operation: original.approval });
+  assert.equal(resolution.existingCommit.head, head);
+  assert.equal(resolution.patch.includes("generated.d.ts"), false);
+  assert.throws(() => applyPlan(f.ctx, resolution, "unapproved", true), /approval/i);
+  applyPlan(f.ctx, resolution, resolution.approval, true);
+  const done = applyPlan(f.ctx, original, original.approval, true);
+  assert.equal(done.graph.nodes[0].head, head);
+  assert.equal(git(pending.worktree, "rev-parse", "HEAD"), head);
+  assert.equal(fs.readFileSync(preserved, "utf8"), "generated declaration\n");
+});
+
 test("hook-created resolution refuses an unrelated commit and changed approved HEAD", (t) => {
   const f = fixture({ names: ["a"] });
   t.after(() => f.dispose());

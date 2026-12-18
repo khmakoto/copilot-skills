@@ -257,8 +257,10 @@ Normal exact recovery approvals still apply. JSON is the default. See the
 
 ### Reconstruction and retained worktrees
 
-If a commit hook creates a commit whose tree differs from the approved tree,
-use a separately approved `resolve` plan to record that commit. Recovery requires
+Use a separately approved `resolve` plan to record a hook-created commit
+rejected by the approved-tree or worktree-cleanliness check.
+Preserve and explicitly handle any remaining worktree changes before preparing
+the plan. Recovery requires
 a clean worktree owned by the operation. The commit must have the exact pending
 parent and full message. The plan records HEAD, the tree, and the complete
 parent-to-commit patch. The `apply` command rechecks those inputs without
@@ -349,6 +351,15 @@ integration snapshot, helper namespace, and unselected unpublished work.
 Unselected hosted heads and targets must still match recorded identities. The
 helper clears validation and readiness for selected nodes and active descendants.
 Adoption does not reconstruct or publish them.
+
+Append-only graphs support only ancestry-verified metadata adoption of published
+fast-forwards or integration merges. Local source and helper Git references
+must already match the approved snapshots. The helper cannot move them or change
+graph shape, base branches, retirement or landing receipts.
+Source and base snapshots cannot rewind. During apply, the helper rechecks
+the live target's forward ancestry. New landings remain unsupported.
+The same separate approval and validation invalidation rules apply. See
+[append-only metadata adoption](../../skills/pr-graph/references/recovery-commands.md#append-only-metadata-adoption).
 
 `checkpoint` preserves already-staged work on a new local branch to release an
 occupied graph node. It uses normal hooks and signing. General `adopt` and

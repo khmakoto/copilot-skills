@@ -957,8 +957,11 @@ replacement. It preserves product and helper ancestry through hooked tree
 synchronization and identical-tree merge commits, persists the history policy
 for publication, and retains full-tree proof, freshness and validation gates.
 Read the [append-only contract](references/lifecycle-commands.md#append-only-source-repair-and-sync)
-before using it; unsupported reshape/adoption/restore/retarget operations
+before using it; unsupported reshape/restore/undo/retarget operations
 are refused, and uncertain history joins require explicit abort/replanning.
+Ancestry-verified metadata-only adoption may recover already-published
+fast-forwards without moving source/helper refs or changing landing receipts;
+it retains the normal separate approval gate and proves no composition.
 Verified local graph import is supported only under the separate
 [import contract](references/recovery-commands.md#importing-a-newer-dag-from-another-local-clone),
 including published ancestry and exact retention of replaced unpublished tips.
@@ -1126,8 +1129,9 @@ installation does not establish that the original plan is still current.
   still stop; the mode neither implies validation deferral nor permits setup or
   dirty-worktree cleanup. It cannot combine with `--reuse-worktree`, and its
   worktrees cannot be transferred to a later operation.
-- If a hook created a commit with a rejected tree change, inspect its exact
-  parent-to-result patch and obtain separate approval of a `resolve` plan
+- If a hook created a commit with a rejected tree change or left worktree
+  changes after committing, preserve and explicitly handle those files first.
+  Inspect its exact parent-to-result patch and obtain separate approval of a `resolve` plan
   recording that existing commit. Require the clean owned worktree and exact
   parent, HEAD, tree, and full message; never accept it through `continue` alone.
 - On an ambiguous remote failure, inspect server state and approve a
@@ -1142,6 +1146,8 @@ installation does not establish that the original plan is still current.
   retaining the graph's integration snapshot, helper namespace and unselected
   unpublished source. It invalidates selected nodes and active descendants;
   it never reconstructs or publishes them. See the recovery command reference.
+  Append-only adoption is limited to metadata-only recovery of descendant
+  source/base snapshots with unchanged refs, graph shape and landing receipts.
   Requested landings with unchanged source identities may instead use
   `adopt --landings-only` under the conditional auto policy; do not use general
   adoption to bypass that mode's stricter checks.

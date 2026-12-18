@@ -70,7 +70,7 @@ export function realize(cwd, graph, target, previous, onNode, apply = applyChang
         return;
       }
       if (graph.historyPolicy === "append-only" && old?.head) {
-        const oldBase = compose(cwd, previous.targetSha, prerequisites(previous, node.id), apply);
+        const oldBase = compose(cwd, old.integration?.sha ?? previous.targetSha, prerequisites(previous, node.id), apply);
         requireValue(git.tree(cwd, oldBase) === git.tree(cwd, old.base),
           `Original prerequisite tree differs from the recorded append-only source: ${node.id}`);
         const oldHead = apply(cwd, old.change, old.title);

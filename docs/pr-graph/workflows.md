@@ -194,8 +194,9 @@ or authorization. History archives retain evidence only. See the
 ## Simplify dependencies and review sequencing
 
 `dependencies --graph <id>` produces a read-only JSON report. It separates
-transitively redundant edges from unassessed sequencing candidates. For each
-redundant edge, it lists an alternate path between the prerequisite and consumer.
+transitively redundant edges from sequencing candidates that need assessment.
+For each redundant edge, it lists an alternate path between the prerequisite
+and consumer.
 For each hypothetical edge removal, it lists the exact affected nodes and their
 prerequisite closures before and after removal. A closure contains all direct
 and transitive prerequisites. The report shows dependency eligibility
@@ -283,7 +284,7 @@ fork in the graph specification. The helper pushes source Git references to the
 fork and creates pull requests against upstream only for eligible nodes.
 Blocked nodes and helper bases stay local. The helper rejects explicit
 blocked-node selections. Sync after prerequisites land, then separately publish
-newly eligible nodes. If backups are enabled, they still disclose the complete
+newly eligible nodes. If you enable backups, the helper still uploads the complete
 graph to the fork. See [fork constraints](../../skills/pr-graph/references/providers.md#fork-pull-requests).
 
 The helper command `plan publish --nodes <id,id>` publishes only selected nodes
@@ -308,7 +309,7 @@ node identifiers in stable dependency order. It explains each exclusion.
 Combine atoms with union `|`, intersection `&`, difference `~` and parentheses.
 Difference subtracts the right operand from the left.
 `&` and `~` share higher precedence than `|`. The helper evaluates operators of
-equal precedence in left-to-right order.
+equal precedence from left to right.
 Quote expressions as one shell argument, for example:
 `--select "dependents:api & unpublished ~ node:ui"`.
 The helper accepts at most 4096 characters, 256 tokens and 32 nested parentheses.
@@ -418,7 +419,11 @@ synchronization and identical-tree merge commits. Both use normal hooks.
 The policy remains in effect for publication. The helper does not remove the
 policy without authorization. Full-tree proof, freshness, validation, review
 freezes and checks of expected previous reference values remain mandatory.
-The helper rejects reshaping, adoption, restore and retargeting in this mode.
+The helper rejects reshaping, restore, undo and retargeting in this mode.
+An ancestry-verified metadata adoption plan requires separate approval.
+It may recover published fast-forwards without moving source or helper Git
+references, reshaping the graph or changing landing receipts.
+It does not establish composition, validation or freshness.
 Verified local graph import remains available under its separate recovery
 contract. For version-2 reconstruction receipts, the helper commits the exact
 independently composed tree without storing its binary patch. If a synchronization

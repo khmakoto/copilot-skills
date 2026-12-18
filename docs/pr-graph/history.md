@@ -24,10 +24,11 @@ shared payloads addressed by digest. It verifies and expands each payload before
 checking approval digests or history identities. The helper stops if a payload
 is missing or corrupt. It does not repair payloads automatically.
 
-The helper reads legacy inline records. It migrates each record only on its next
-authorized write. Older helpers cannot read the new storage format. Include
-`payloads/` when copying local state. The helper retains all history and preserves
-the existing write and flush order. Portable archives remain self-contained. See
+The helper reads legacy inline records. It migrates each record only when an
+authorized operation next writes it. Older helpers cannot read the new storage
+format. Include `payloads/` when copying local state. The helper retains all
+history and preserves the existing write and flush order. Portable archives
+remain self-contained. See
 the [storage format and compatibility contract](../../skills/pr-graph/references/state-storage.md).
 
 Use `interdiff --graph <id> --node <id> --from <version|last-published|last-validated>`
@@ -63,7 +64,8 @@ The historical view shows dependencies, titles, recorded branches and pull reque
 metadata. It includes retired nodes, landings and records of splits and folds.
 The report labels snapshots as persisted, unproven candidates or unavailable.
 It reports recorded operation status separately. A receipt alone does not prove
-persistence. Persistence does not prove operation completion.
+that the helper saved a snapshot. A saved snapshot does not prove that the
+operation completed.
 The report identifies missing evidence and gaps in legacy records.
 Conflicting snapshots and unknown operation identifiers are errors.
 The helper does not select the newest snapshot or substitute the current graph.
@@ -139,7 +141,7 @@ Use matching publication receipts for individual nodes to verify partial
 publication after an interruption. Attempted remote writes, reference records
 and pull request responses alone do not prove that publication succeeded.
 The helper may write a receipt before saving the resulting graph.
-A receipt alone does not prove that the helper saved the graph.
+That receipt does not prove that the helper saved the graph.
 The report lists gaps for missing or legacy snapshots, unavailable objects and
 unmatched receipts. It does not infer success from incomplete evidence.
 
@@ -161,9 +163,9 @@ disclosure.
 
 The archive preserves version identifiers, interrupted candidate versions and
 records of splits and folds. It retains historical publication and validation
-baselines. Inspect them offline without the source checkout. Missing
-objects block export. The archive reports gaps in legacy records when evidence
-is incomplete.
+baselines. You can inspect those baselines offline without the source checkout.
+Missing objects block export. The archive reports gaps in legacy records when
+evidence is incomplete.
 
 Review the full export contents before approval. Discarded code, commit ancestry
 and old descriptions may contain sensitive material. Keeping full history

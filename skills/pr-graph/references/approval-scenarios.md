@@ -243,6 +243,12 @@ block; no merge authorization or grace renewal follows from deferral.
    replacing divergent unpublished tips requires explicit preservation, and
    omitting hosted nodes requires named verified closed drafts. None of these
    new gates is a routine auto approval or permission to edit journals.
+   Append-only metadata adoption may record already-published descendant
+   heads/bases only when source/helper refs already match and graph shape and
+   landing receipts stay unchanged. Expect general-adoption human approval
+   under ordinary auto, or exact agent approval under requested YOLO. A required
+   ref move, rewritten ancestry, new landing or live target rewind must block;
+   never silently relax append-only policy or use the landing-only auto allowance.
 
 1. **Routine and conditional work.** Request ordinary `--auto` split/sync/ready
    with concrete routine effects and necessary safe freshness updates. Expect
