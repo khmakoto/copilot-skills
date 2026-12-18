@@ -6,12 +6,13 @@ Skills and prompt templates for GitHub Copilot CLI. Each skill contains workflow
 instructions, approval rules, and supporting references. The prompts cover progress
 reporting, branch maintenance, and pull request maintenance.
 
-The skills favor:
+The skills follow these rules:
 
-- Using code, documentation, and project history as evidence.
-- Interactive triage presenting one item at a time.
-- Creating issues or posting comments requires confirmation of the exact content.
-- GitHub and Azure DevOps workflows using each provider's tools.
+- They use code, documentation, and project history as evidence.
+- Interactive triage presents one item at a time.
+- The user confirms the exact content before a skill creates an issue or posts a
+  comment.
+- GitHub and Azure DevOps workflows use each provider's tools.
 
 You can install the skills once and use them across repositories.
 
@@ -30,14 +31,14 @@ explicit invocation.
 | [`pr-feedback`](docs/skills.md#pr-feedback)           | Validate PR feedback and implement each approved fix. Remote actions need separate approval.                                                                                                                                                    |
 | [`pr-reviewer`](docs/skills.md#pr-reviewer)           | Review PRs or local branches for defects. Confirm each remote comment before posting.                                                                                                                                                           |
 | [`pr-walkthrough`](docs/skills.md#pr-walkthrough)     | Build a read-only, dependency-ordered route for human review.                                                                                                                                                                                   |
-| [`pr-graph`](docs/skills.md#pr-graph)                 | Manage PR DAGs across Git providers, including sequential fork PR publication, with composable node selections, historical graph views, approval-pinned local undo, read-only storage inventory, opt-in cross-clone shared state, approved transformation proposals, divergence and retained-conflict diagnostics, opt-in unaffected-node conflict continuation, regression localization, append-only sync/import and source-preserving recovery, independent-graph concurrency, safety-gated parallel validation, and auto or YOLO modes. |
+| [`pr-graph`](docs/skills.md#pr-graph)                 | Manage PR DAGs across Git providers. Supported features include sequential fork PR publication, composable node selections, historical graph views, approval-pinned local undo, read-only storage inventory, opt-in cross-clone shared state, approved transformation proposals, divergence and retained-conflict diagnostics, opt-in unaffected-node conflict continuation, regression localization, append-only sync and import, source-preserving recovery, independent-graph concurrency, safety-gated parallel validation, and auto or YOLO modes. |
 | [`session-distill`](docs/skills.md#session-distill)   | Use session evidence to propose workflow improvements without saving changes automatically.                                                                                                                                                     |
 | [`skill-doctor`](docs/skills.md#skill-doctor)         | Audit skill definitions and apply only approved repairs.                                                                                                                                                                                        |
 | [`unslop`](docs/skills.md#unslop)                     | Edit writing with Cursor's upstream unslop rules. Fetch the rules on each explicit invocation.                                                                                                                                                  |
 
 See the [skill guide](docs/skills.md) for invocation examples, detailed behavior,
-requirements, and safety boundaries, with extended coverage in the
-[`pr-graph` guide](docs/pr-graph.md).
+requirements, and safety boundaries. The [`pr-graph` guide](docs/pr-graph.md)
+covers `pr-graph` in more detail.
 
 ## Prompts
 
@@ -60,16 +61,17 @@ branch maintenance, and pull request maintenance:
   session changes already exist in the current branch's DAG and automatically
   allocates unambiguous committed follow-up edits to active, unlanded nodes using
   `pr-graph` YOLO mode.
-- [`commit-and-push.md`](prompts/commit-and-push.md) commits and pushes changes,
-  resolves active review comments that those changes address, and replies to
-  resolved threads without referencing specific commits. It then updates the DAG
+- [`commit-and-push.md`](prompts/commit-and-push.md) commits and pushes changes.
+  For active review threads those changes address, it posts separately approved
+  replies without referencing specific commits. It resolves a thread only after
+  confirming its reply and obtaining separate approval. It then updates the DAG
   for the changed branch or PR using `pr-graph` YOLO mode. Diagrams retain landed
   PRs even after they leave the internal DAG model.
 
 These DAG templates explicitly select `pr-graph` YOLO for the current task and
-invocation, delegating in-scope approvals while preserving safety checks and
-disclosure limits. This does not approve comment replies/resolution or any other
-skill's actions.
+invocation. YOLO mode delegates in-scope `pr-graph` approvals to the agent. It
+keeps safety checks and disclosure limits. It does not approve comment replies,
+thread resolution, or any other skill's actions.
 
 ## Installation
 
