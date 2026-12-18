@@ -3,6 +3,7 @@ import { requireValue } from "../graph.mjs";
 export const SHAPE = new Set(["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb"]);
 export const DEFER_VALIDATION = new Set([...SHAPE, "sync", "publish"]);
 export const FORWARD_TARGET = new Set(["retarget", "describe"]);
+export const PENDING_CHANGE_REFUSAL = "Operation has a pending change in ";
 
 export const graphRecovery = Object.freeze({
   kind: "graph", actions: Object.freeze(["resolve", "abort", "cleanup", "reconcile"]),

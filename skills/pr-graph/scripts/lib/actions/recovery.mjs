@@ -10,14 +10,16 @@ import { step } from "../progress.mjs";
 import { validationRecoveryPlan, applyValidationRecovery } from "../validation.mjs";
 import { operationFreshness } from "../freshness.mjs";
 import { outboundScope, checkOutbound } from "../publication.mjs";
-import { defineAction, noRecovery } from "./contracts.mjs";
+import { defineAction, noRecovery, PENDING_CHANGE_REFUSAL } from "./contracts.mjs";
 import { selectPending, conflictWorktree, nodeWorktreePath } from "../node-conflicts.mjs";
 
 export function createRecoveryActions(io) {
   function existingResolutionCommit(cwd, journal) {
     const pending = journal.pendingChange;
+    // Journals from earlier helpers let a premature continue replace the hook error.
     const rejectedHookCommit = journal.error?.includes("Commit hooks changed the approved tree") ||
-      journal.error === "Commit hooks left worktree changes; inspect before continuing.";
+      journal.error === "Commit hooks left worktree changes; inspect before continuing." ||
+      journal.error?.startsWith(PENDING_CHANGE_REFUSAL);
     requireValue(rejectedHookCommit && pending?.recipe && pending.conflictInputs === "",
     "No rejected hook-created commit to record.");
     requireValue(!git.out(cwd, ["status", "--porcelain", "--untracked-files=all"]),

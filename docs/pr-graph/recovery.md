@@ -267,9 +267,10 @@ a clean worktree owned by the operation. The commit must have the exact pending
 parent and full message. The plan records HEAD, the tree, and the complete
 parent-to-commit patch. The `apply` command rechecks those inputs without
 rewriting the commit or bypassing hooks.
-Continuation never accepts the change without approval. Recovery does not
-establish validation or readiness. Historical inspection includes the retained
-recovery evidence.
+Continuation never accepts the change without approval. A refused continuation
+before resolution keeps the original rejection, so the commit stays recordable.
+Recovery does not establish validation or readiness. Historical inspection
+includes the retained recovery evidence.
 
 For large ordinary resolutions, the exact plan still contains the complete
 patch. The effect summary identifies that field by hash and byte count instead

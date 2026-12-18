@@ -18,7 +18,7 @@ import { checkFreezePlan, assertFreezes, assertFrozenObservations, freezeReport,
 import { operationFreshness, freshnessReader } from "./freshness.mjs";
 import { loadPolicy, effectivePolicy, outboundScope, assertOutbound, checkOutbound, mergePolicies } from "./publication.mjs";
 import { createActionRegistry } from "./actions/index.mjs";
-import { SHAPE, DEFER_VALIDATION, FORWARD_TARGET } from "./actions/contracts.mjs";
+import { SHAPE, DEFER_VALIDATION, FORWARD_TARGET, PENDING_CHANGE_REFUSAL } from "./actions/contracts.mjs";
 import { locationBinding, assertLocationCurrent, assertJournalOwnership, ownsJournal, assertSharedReady, withSharedWrite } from "./shared-store.mjs";
 import { assertShareable } from "./state-location.mjs";
 
@@ -717,7 +717,10 @@ function applyGraph(ctx, plan, execute = executeGraph) {
   try {
     return execute(ctx, plan, journal);
   } catch (error) {
-    journal.error = error.message;
+    // Keep the failure that created the pending change; resolve relies on it.
+    if (!(error.message.startsWith(PENDING_CHANGE_REFUSAL) && journal.pendingChange && journal.error)) {
+      journal.error = error.message;
+    }
     saveJournal(ctx, journal);
     throw wrapError(error, `${error.message}\nOperation: ${journal.id}. State retained; inspect status before resume/abort.`,
       { operation: journal.id, graph: plan.graph.id, evidencePath: file });
@@ -734,7 +737,7 @@ function executeGraph(ctx, plan, journal) {
   requireValue(!journal.pendingHistoryMerge,
     "A previous history merge has an uncertain outcome; inspect its worktree and explicitly abort/replan, never retry it.");
   requireValue(!journal.pendingChange || journal.commits[journal.pendingChange.key],
-    `Operation has a pending change in ${journal.pendingChange?.worktree}; inspect it and approve resolve, or abort.`);
+    `${PENDING_CHANGE_REFUSAL}${journal.pendingChange?.worktree}; inspect it and approve resolve, or abort.`);
   for (const sha of [...new Set([
     ...Object.values(plan.facts.local), ...graph.nodes.flatMap((n) => [n.change.base, n.change.head]),
     ...(plan.sourceRepairs ?? []).flatMap((repair) => [repair.change.base, repair.change.head]),
