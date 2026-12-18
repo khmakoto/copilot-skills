@@ -4,6 +4,7 @@ import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { digest, requireValue } from "./graph.mjs";
 import { pendingConflicts, conflictWorktree } from "./node-conflicts.mjs";
+import { assertJournalOwnership } from "./shared-store.mjs";
 
 export function parseIndexEvidence(raw, { unmerged = true } = {}) {
   requireValue(typeof raw === "string", "Index evidence is unavailable.");
@@ -48,6 +49,7 @@ function read(cwd, args) {
 }
 
 function ownedWorktree(ctx, journal, pending) {
+  assertJournalOwnership(ctx, journal.id, journal.plan);
   requireValue(!journal.worktreeReusedBy,
     `Operation worktree was transferred to ${journal.worktreeReusedBy}.`);
   const reuse = journal.plan.reuseWorktree;

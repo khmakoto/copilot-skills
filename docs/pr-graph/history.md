@@ -41,8 +41,7 @@ conflict-resolution changes. The `last-published` baseline requires the helper
 to read back and verify the published result. An attempted write is not enough.
 The `last-validated` baseline may include a recorded reason for running no
 automated checks. The report labels that reason instead of reporting passing
-tests. The helper reports an error if a baseline is missing. It does not infer a
-baseline.
+tests. The helper reports an error instead of inferring a missing baseline.
 
 Both commands default to JSON and accept `--format text`. They preserve user
 worktrees, Git references, and indexes. Neither command fetches objects or writes
@@ -67,7 +66,7 @@ It reports recorded operation status separately. A receipt alone does not prove
 persistence. Persistence does not prove operation completion.
 The report identifies missing evidence and gaps in legacy records.
 Conflicting snapshots and unknown operation identifiers are errors.
-The helper does not select the newest snapshot or substitute today's graph.
+The helper does not select the newest snapshot or substitute the current graph.
 
 Historical graph inspection requires no freshness preflight. The command
 requires no hosting authentication or local Git objects. It does not query the
@@ -133,7 +132,7 @@ The report separates authored patch changes from changes to realized bases and
 heads. It lists the nodes the operation added, removed or retired. It
 reports split and fold lineage, dependencies, metadata and changes that
 invalidate validation. It reports changes to readiness and landing records.
-It compares retained before and after snapshots. It does not use today's graph.
+It compares retained before and after snapshots. It does not use the current graph.
 It separates the planned graph and intended effects from execution records.
 
 Use matching publication receipts for individual nodes to verify partial

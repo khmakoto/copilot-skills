@@ -183,7 +183,8 @@ auto allowance only when allocation was requested and ownership is unambiguous.
 
 **Always ask for concrete approval** before merging, source removal (`remove`),
 branch/worktree deletion or cleanup, closing retired PRs, publication-policy
-changes (especially exclusion release/relaxation), explicit review freeze/unfreeze
+changes (especially exclusion release/relaxation), shared state-location changes
+or state-publication reconciliation (`state-location`), explicit review freeze/unfreeze
 (`review-freeze`), `undo`, restore, `adopt`, `import-graph`, or `checkpoint`, except for
 the narrow landing-only adoption allowance above. Ask before new conflict resolutions, installations, or fixes
 for failed checks/hooks, except for verified setup replay above and the

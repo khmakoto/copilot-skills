@@ -137,7 +137,7 @@ It splits files with substantial behavior into separate review stops.
 
 The skill splits existing branches and manages changes as a multi-parent
 dependency graph in local Git, GitHub, GitHub Enterprise Server, or Azure DevOps.
-For fork contributions, the graph pins upstream and fork remotes separately.
+For fork contributions, the graph records upstream and fork remotes separately.
 Pull requests target upstream. The helper pushes source branches and approved
 backups to the fork. Blocked fork nodes remain local until prerequisites land.
 Each pull request shows only its node's own changes without requiring upstream
@@ -242,6 +242,15 @@ disk space or ownership of Git objects. The command requires no freshness
 preflight and does not repair or delete anything. Its report does not authorize
 deleting unreferenced candidates. See
 [storage inventory](pr-graph/recovery.md#retained-storage-inventory).
+
+`state-location` reports the configured state location. A separately approved
+location plan can opt into a private shared directory across clones or return
+to local state. The helper publishes immutable revisions with compare-and-swap
+updates. It detects competing writers and verifies each write by reading it back.
+Incomplete publication requires separate approval for reconciliation. Execution
+resources stay local. Journals from another clone do not authorize execution
+recovery. Active publication exclusions block sharing the complete retained
+state. See [shared state](pr-graph/recovery.md#shared-state-location).
 
 The helper preserves exception messages in error reports. Quiet and progress
 modes return the same stable error codes. Both include bounded context with
@@ -420,7 +429,7 @@ skills. Ordinary `--auto` remains unchanged. See the
 [examples](pr-graph/authorization.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22+ and Git 2.31+. Hosted operations require

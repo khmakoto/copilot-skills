@@ -5,6 +5,127 @@ portable archive schemas. Approval hashes always cover the complete logical
 payload, never storage references. The helper expands and verifies local storage
 before using existing approval, history, validation, or recovery checks.
 
+## Opt-in shared-directory location
+
+The default remains `<git-common-dir>/pr-graph/`. The `state-location` command
+reports the persisted location, exact shared revision, current write owner and
+whether state publication requires reconciliation. It performs no Git fetches
+or provider calls. Configure a dedicated absolute directory with a separately
+approved plan:
+
+```sh
+node "<helper>" plan state-location --repo "<repo>" --spec "<location.json>" --out "<new-plan.json>"
+node "<helper>" apply --repo "<repo>" --plan "<new-plan.json>" --yes --approve "<digest>"
+```
+
+`location.json` contains `{"directory":"/absolute/private/shared-state"}`.
+Use the platform's absolute-path syntax, including escaped backslashes in
+Windows JSON. The directory must be outside product checkouts and Git/local
+state directories, not an ancestor of them. Only the shared-directory backend
+is implemented; no remote Git-ref backend, credentials, dependency installation
+or filesystem ACL management is implied. The filesystem must support atomic
+exclusive hard links, durable file writes, and consistent directory listings;
+cloud-sync folders and object-store mounts are not certified shared filesystems.
+
+The setting is clone-local in `state-location.json`, shared by linked worktrees.
+Clone identity/provenance survives returning to local state; each location
+transition gets a new generation so even a round trip invalidates old plans.
+Configure each clone separately. A new store receives the exact approved
+retained snapshot. Joining an existing store requires matching Git object format
+and root-commit history, no in-flight writer, and local retained files that are
+an exact subset of the destination. Divergent states are refused, not merged or
+overwritten; use existing explicitly approved graph/history recovery instead.
+Identity is an accidental-misconfiguration guard, not authentication.
+
+Location plans include expanded records and complete payload bytes (base64),
+not merely storage references. Plans can therefore contain substantial
+historical code, commands, paths and metadata: save each revision outside the
+product checkout and review the exact destination, its readers and complete
+data scope. Approving storage does not approve executing imported validation
+commands, graph changes, hosting writes, deletion or cleanup. Ordinary auto mode
+always asks for location changes/reconciliation. YOLO still needs exact task
+intent, destination/access and retained-data bounds.
+
+Portable namespaces are `graphs/`, `operations/`, `history/`, `payloads/`,
+`publication-policies/`, `history-archives/`, and `history-origin.json`.
+The shared store contains immutable SHA-256-addressed raw-file objects and an
+append-only `revisions/<sequence>.json` chain mapping portable paths to objects.
+These outer object hashes complement, not replace, the kind-aware payload
+hashes and full envelope-reference verification. A fresh verification checks
+every referenced object and envelope closure before import or publication;
+a local cached copy never silently repairs missing/corrupt shared evidence.
+
+Before effects, an approved operation compares its pinned revision and publishes
+a durable write-intent revision using exclusive no-overwrite publication of the
+next sequence file. Exactly one contender can win. The intent records the clone,
+operation and same-host process owner; there is no expiring lease or automatic
+takeover by another clone. Each durable journal/graph/receipt save publishes a
+new complete revision before subsequent effects. Readback verifies the exact
+revision. Shared mode conservatively serializes the whole store, including
+independent graphs; default local per-graph concurrency is unchanged.
+
+An in-flight, interrupted or termination-uncertain operation retains shared
+ownership, in addition to its normal clone-local locks/journals. Other clones
+may read evidence but must recover the operation in its owning clone/host before
+writing. Shared journal provenance pins its originating clone independently of
+checkout paths, so coincident paths on different machines do not confer recovery
+authority. No shared lock files, worktrees, `executions/`, Git object databases,
+history pins or execution output files are transferred. Journal fields may
+describe those local resources; they are not portable authority. Execution-result
+text already embedded in journals is part of the explicitly
+approved retained-data scope, unlike raw `executions/` and generated output files.
+Normal local object availability, leases, hooks, execution recovery, freshness, validation,
+freezes and provider policies remain mandatory.
+
+Online repository discovery synchronizes a verified working replica under the
+usual local state directory. Imports first verify all bytes/reference closures
+and record resumable import intent, then replace only portable retained files;
+dirty product files, indexes, branches and execution resources are untouched.
+Unexpected local retained-state changes stop synchronization rather than being
+discarded. `status --offline` and `storage` inspect only the local replica, even
+when the shared directory is inaccessible. They do not prove shared currency.
+The inventory reports foreign worktree references as out of scope, not as owned
+local resources; such an incomplete accounting retains its normal exit code 2.
+
+For incomplete publication, first inspect `state-location`. Restore store
+access before planning recovery. A new location spec with the same directory
+and `"reconcile":true` separately approves exact retained-state readback. A
+confirmed intended revision is acknowledged; a still-unpublished exact snapshot
+can be published only against its pinned previous revision and matching owner.
+A pre-publication local crash is handled from the matching durable write intent.
+A losing claim with no local data changes may adopt the verified winning state.
+Divergent concurrent writes are refused; neither side is silently overwritten.
+Reconciliation does not rerun commands or establish remote-effect outcomes or
+child termination. Preserve local locks and use the normal separately approved
+unlock/execution recovery afterward. If the owner clone is lost, preserve both
+stores and recover explicitly; automatic ownership transfer is unsupported.
+
+The first activation persists clone identity locally before publishing any
+shared bytes. If its readback fails before the setting is selected, keep that
+local marker and review a new location plan against the observed destination;
+do not blindly reapply the stale activation plan. This preserves provenance
+without claiming the shared write failed or deleting any uploaded evidence.
+
+Whole-state sharing includes retained history and otherwise unreferenced
+payloads, so it cannot redact publication-excluded content. Active exclusions
+block enabling/sharing; adding an exclusion while shared is refused before
+effects. Switch local first, or separately approve a release where appropriate.
+Switch local with a separately approved `{"directory":null}` plan. This retains
+the current verified local replica and all local resources and leaves every
+previously shared object/revision untouched. It does not retract disclosure.
+Changing stores likewise needs a fresh exact plan and no in-flight operation.
+Plans pin the location, clone and shared revision; switching invalidates prior
+plans rather than redirecting their writes.
+
+This backend prioritizes conservative correctness, not low-cost replication:
+it scans/verifies complete retained snapshots at write boundaries and retains
+all immutable revisions and uploaded objects, including interrupted uploads.
+There is no compaction, garbage collection, cross-clone execution handoff,
+automatic branch/object fetch, or performance claim. The two-clone fixtures in
+`scripts/__tests__/state-location.test.mjs` cover CAS races, journal provenance,
+local resource isolation, interrupted/lost publication, approved reconciliation,
+missing/corrupt objects and envelope closures, exclusions and offline reports.
+
 ## Read-only inventory
 
 Use `storage --repo "<repo>" [--format json|text]` to explain retained growth

@@ -7,7 +7,7 @@ const ID = "[a-z0-9][a-z0-9-]*";
 const UUID = "[0-9a-f-]{36}";
 const envelopeRecord = new RegExp(`^(graphs/${ID}|operations/${HEX}|history/${ID}/${HEX})\\.json$`);
 const plainRecord = new RegExp(`^(publication-policies/${ID}|history-archives/${ID}/${HEX}|` +
-  `executions/(operations|plans)/${HEX}|executions/${UUID}/(intent|started|outcome|supervisor-failure)|history-origin|locks/repairs/${HEX}/[1-9][0-9]*)\\.json$|` +
+  `executions/(operations|plans)/${HEX}|executions/${UUID}/(intent|started|outcome|supervisor-failure)|history-origin|state-location|shared-sync|shared-pending|locks/repairs/${HEX}/[1-9][0-9]*)\\.json$|` +
   `^(mutation|locks/(coordinator|graphs/${ID}))\\.lock$`);
 const payloadName = new RegExp(`^payloads/(${HEX})$`);
 const addressName = new RegExp(`^${HEX}$`);

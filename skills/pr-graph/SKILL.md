@@ -2,7 +2,7 @@
 name: pr-graph
 description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, propose approved content transformations, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, propose transformations across graph nodes, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | undo | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | undo | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -62,6 +62,27 @@ never call candidate blocks, temporary files or worktrees safe to delete.
 It performs no cleanup, repair or success verification. See
 [storage inventory](references/commands.md#retained-storage-inventory).
 
+For cross-clone state, inspect `state-location --repo "<repo>"`. Default state
+remains local. Enabling, changing, disabling or reconciling a shared-directory
+store needs its own `plan state-location --spec "<json>"` and exact approval;
+ordinary auto mode must ask. Establish the exact directory, reader/access bounds
+and complete retained-data scope before approval. The plan exposes expanded
+retained records, including historical code, commands and journals; sharing is
+publication, not just a local path preference. A whole-state store refuses active
+publication exclusions; switch local before adding exclusions, and never
+silently release them. Existing shared data is not retracted.
+
+Online commands synchronize a verified clone-local replica; `status --offline`
+and `storage` use only local evidence. Shared mode serializes store writers with
+a durable CAS write intent, not shared filesystem locks. Worktrees, execution
+files and locks remain clone-local. Another clone's journals are evidence only:
+do not continue, clean up, undo or reuse their execution resources. Fetch missing
+Git evidence only through normal approved preflight. Unknown state publication
+pauses effects; separately approve exact state readback/reconciliation, then
+follow normal execution recovery in the owning clone. Never treat state
+reconciliation as subprocess termination, validation, freshness or provider
+success. See [shared state](references/state-storage.md#opt-in-shared-directory-location).
+
 ## Responsibilities and boundaries
 
 You decide semantic boundaries, dependencies, change ownership, validation
@@ -75,7 +96,7 @@ updating local branches and attaching rendered diagrams outside the helper.
 - Read-only graph inspection needs no mutation approval, but its prerequisite
   fetches and fast-forwards do. Complete the freshness preflight first.
   Environment-only `preflight` needs no freshness fetches or graph state;
-  `status --offline` and `storage` read retained diagnostics without freshness fetches.
+  `status --offline`, `storage` and `state-location` need no freshness fetches.
 - By default, every helper mutation requires human approval of its exact
   helper-generated plan.
   The invocation-scoped authorization modes below delegate specified approvals
@@ -297,6 +318,11 @@ renews freshness or substitutes for this gate on subsequent graph operations.
 Repository-wide `storage` is exempt: do not fetch or update branches before this
 read-only file/reference inventory. It neither verifies graph facts nor grants
 cleanup, repair, recovery or deletion authority, even when its scan is complete.
+
+`state-location` inspection and separately approved location/state-publication
+plans are also exempt: they transfer retained metadata, not current graph
+execution authority. They neither renew freshness nor exempt subsequent graph
+operations from their normal preflight and approval gates.
 
 `status --offline` is also exempt, but only for retained local diagnostics. Do
 not fetch or move refs before this report. It neither verifies current facts nor

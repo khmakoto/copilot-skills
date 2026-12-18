@@ -13,9 +13,20 @@ import { createFreshnessPlan, applyFreshnessPlan, operationFreshness } from "../
 import { createPolicyPlan, applyPolicyPlan } from "../publication.mjs";
 import { step } from "../progress.mjs";
 import { defineAction, graphRecovery, validationRecovery, noRecovery } from "./contracts.mjs";
+import { createStateLocationPlan, applyStateLocationPlan } from "../state-location.mjs";
 
 export function createSpecializedActions(io) {
   const actions = [
+    defineAction("state-location", {
+      planSchema: {
+        kind: "state-location", stage: "policy",
+        required: ["spec", "beforeLocation", "beforeFiles", "retainedState", "incomingState", "publicationIntent",
+          "syncBoundary", "targetRevision", "identity", "store", "clone", "generation"],
+      },
+      effects: { lock: false }, auto: "human", recovery: noRecovery,
+      plan: (ctx, _action, options) => createStateLocationPlan(ctx, options),
+      apply: applyStateLocationPlan,
+    }),
     defineAction("extend-freshness", {
       planSchema: { kind: "freshness", stage: "freshness", required: ["operation", "basis"] },
       effects: { freshnessReceipt: true }, auto: "human", recovery: noRecovery,

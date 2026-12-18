@@ -44,7 +44,7 @@ failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | storage | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements in this guide apply to interactive mode and
@@ -76,6 +76,11 @@ retained diagnostics without the freshness preflight.
 Use [`storage`](pr-graph/recovery.md#retained-storage-inventory) to report retained
 file bytes and payload sharing. It does not fetch or repair state. Its report
 does not authorize cleanup.
+Use [`state-location`](pr-graph/recovery.md#shared-state-location) to inspect the
+configured state location. Sharing retained state through a directory across
+clones requires a separately approved location plan. The default state location
+and execution resources remain local. Journals from another clone do not authorize
+execution recovery. Publication exclusions still apply.
 A request to inspect does not authorize repair or publication.
 Without `--auto` or `--yolo`, the agent presents exact mutation plans for human
 approval. See [auto mode](pr-graph/authorization.md#auto-mode-and-progress) and

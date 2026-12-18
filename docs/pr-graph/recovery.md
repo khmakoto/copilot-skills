@@ -167,10 +167,48 @@ It rejects graph filters and execution limits. It does not write or repair
 state, migrate records, run garbage collection or change retention rules. See the
 [full accounting contract](../../skills/pr-graph/references/commands.md#retained-storage-inventory).
 
+### Shared state location
+
+State defaults to `<git-common-dir>/pr-graph/`. Inspect the configured location
+with `state-location --repo "<repo>"`. To share retained state, prepare a
+`plan state-location --spec "<json>"` with
+`{"directory":"/absolute/private/shared-state"}` as the specification.
+Approve the exact plan and configure each clone explicitly. Clones that join an
+existing store must have matching repository history and nondivergent retained
+state. Review the complete retained state, including source and history, before
+sharing. Check the directory's access permissions. Ordinary auto mode requires
+human approval.
+
+The shared-directory backend publishes immutable objects and revisions. It uses
+compare-and-swap updates and verifies writes by reading them back.
+Before an operation has effects, the helper records durable write intent and
+permits only one writer for the store. A competing clone stops instead of
+overwriting state or taking over an interrupted operation.
+Worktrees, locks and execution files stay clone-local. Shared journals are
+evidence. They do not authorize another clone to continue, undo or clean up an
+execution. The helper still requires Git evidence, validation, freshness,
+provider checks and approvals. Active publication exclusions block sharing the
+complete retained state. Switch to local state before adding exclusions.
+
+Online commands refresh the local retained-state replica. `status --offline`
+and `storage` read only that replica, even when the shared directory is unavailable.
+To reconcile incomplete publication, prepare a new exact location plan with the
+same directory and `"reconcile":true`. Approve that plan separately.
+Reconciliation reads back or publishes state. It does not rerun commands, resolve
+uncertain execution outcomes or clear execution locks. Recover execution in the
+owning clone afterward.
+
+An approved `{"directory":null}` switch keeps local state and leaves all shared
+data intact. It cannot retract disclosure. The shared filesystem must provide
+consistent directory listings and atomic hard links. This backend has no
+automatic ownership takeover or garbage collection. It does not store shared
+state in Git references or transfer execution between clones. See
+[the complete storage contract](../../skills/pr-graph/references/state-storage.md#opt-in-shared-directory-location).
+
 ### Retained conflict evidence
 
 Request conflict continuation to let the helper finish independent nodes during
-sync or reshape. The exact helper plan pins `--continue-on-conflict`.
+sync or reshape. The exact helper plan records `--continue-on-conflict`.
 Without it, the helper stops at the first conflict.
 The helper retains each conflicted node in a separate worktree and blocks its
 descendants. It reconstructs independent nodes, verifies their full-tree closure
