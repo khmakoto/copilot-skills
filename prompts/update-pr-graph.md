@@ -26,27 +26,27 @@ It does not approve other skills' actions or override tool or environment
 permissions.
 
 For fork graphs, preserve the distinct upstream and fork destinations. Keep
-blocked nodes local; sync and publish them only after prerequisites land upstream.
-Whole-graph fork backups remain a separate disclosure scope.
+blocked nodes local. Sync and publish them only after their prerequisites land
+upstream. Whole-graph fork backups remain a separate disclosure scope.
 
 If retained, local or hosted node heads disagree, use the read-only `divergence`
 diagnostic with an explicit retained baseline before choosing recovery.
-Preserve competing versions; diagnosis does not authorize adoption, undo or
+Preserve competing versions. Diagnosis does not authorize adoption, undo or
 overwriting refs.
 
 This prompt requests independent progress during reconstruction conflicts.
-Pin `--continue-on-conflict` in supported allocation/reshape, sync or retarget
-plans. Retain all conflicts, block descendants, and let independent nodes
+Pin `--continue-on-conflict` in supported allocation, reshape, sync or retarget
+plans. Retain all conflicts and block descendants. Let independent nodes
 reconstruct, prove and validate. Inspect `conflicts` and, when needed,
 `status --offline`. Resolve each conflict in its named owned worktree with a
 fresh exact `plan resolve --operation <digest> --node <id>` after applying any
 previous recovery. Aggregate conflicts have no node and use ordinary `resolve`.
 Resume the original approved operation only under its normal recovery gates.
 New fixes remain subject to the skill's YOLO scope and correctness checks.
-Do not write product/helper refs or publish until all conflicts and final
-whole-graph gates pass. Other failures and uncertain execution still stop.
-Do not combine this mode with `--reuse-worktree` or transfer its worktrees;
-cleanup remains separate and clean-only.
+Do not write product or helper refs or publish until all conflicts and final
+whole-graph gates pass. Stop on other failures and uncertain execution.
+Do not combine this mode with `--reuse-worktree` or transfer its worktrees.
+Cleanup remains separate and clean-only.
 
 Preserve publication exclusions across lineage and retained history. A blocked
 outbound scope is not permission to release an exclusion, disable backup, or
@@ -56,50 +56,51 @@ that no keep-local constraint forbids it. Never bypass the helper's exclusion
 checks.
 
 Preserve explicit review freezes. Authored-content freezes permit reconstruction
-without changing owned deltas/identity; exact snapshots can block descendant
-sync. Under YOLO, review and approve a separate exact unfreeze only when necessary
+without changing owned deltas or node identities. Exact snapshots can block
+descendant sync. Under YOLO, review and approve a separate exact unfreeze only when necessary
 for this task and not contrary to a preserve-review instruction, then replan.
 Never silently relax a freeze or bypass freshness to complete the update.
 
 Preserve any append-only history policy. Use approved local-only source repairs
 only for requested corrections to exact recorded owners, with complete-tree
 proof. Do not fall back to rewriting history for an unsupported operation.
-Freshness extensions require a specifically requested, separate exact plan;
-never infer one merely from YOLO or an expiring operation. They do not relax
+Freshness extensions require a specifically requested, separate exact plan.
+Never infer one from YOLO alone or from an expiring operation. They do not relax
 review freezes or permit merge grace.
 
 For checks that do not require reconstruction, use a separately approved
 `plan validate --select <selector>`. Preview the intended active nodes with
-`select --select "<expression>"`; unions of `dependents:<id>` can cover changed
+`select --select "<expression>"`. Unions of `dependents:<id>` can cover changed
 owners and their shared descendants once. When graph publication is needed for
 this task, use a fresh exact `plan publish --select "<expression>"` to avoid
-unrelated PR/ref updates. Account for required prerequisites explicitly; do not
+unrelated PR and ref updates. Account for required prerequisites explicitly. Do not
 expand publication automatically. `unpublished` does not select already-published
-stale nodes. Selectors apply only to standalone validate/publish plans, not sync,
-absorb or recovery, and never reduce whole-graph reconstruction/proof/validation
+stale nodes. Selectors apply only to standalone validate and publish plans, not sync,
+absorb or recovery, and never reduce whole-graph reconstruction, proof or validation
 requirements. Review any enabled whole-graph backup separately from the selected
-PR/ref scope.
+PR and ref scope.
 
-Proactively prefer warm workers whenever safe, supported reuse is possible.
-This prompt requests warm worker and artifact
-reuse for necessary validation within this task. Review and approve the exact
-`--validation-environment <json>` policy under the skill's YOLO contract.
-Verify cache semantics and complete input identity, set worker and cache-byte
-limits, and select compatible healthy workers from their latest owners.
-Use fresh workers when reuse cannot be verified or when clean execution is
-requested. Preserve rejected workers and their output; do not bypass pending
-recovery or retry uncertain commands. Always rerun checks. Do not add checks or
-extra validation runs just to warm a cache. Cache presence does not authorize
-setup replay, installation, fixes or cleanup. This worker policy does not apply
-to reconstruction validation.
+Prefer warm workers when safe, supported reuse is possible. This prompt
+requests warm worker and artifact reuse for necessary validation within this
+task. Review and approve the exact `--validation-environment <json>` policy
+under the skill's YOLO contract. Verify cache semantics and complete input
+identity, set worker and cache-byte limits, and select compatible healthy
+workers from their latest owners. Use fresh workers when reuse cannot be
+verified or when the user requests clean execution. Preserve rejected workers
+and their output. Do not bypass pending recovery or retry uncertain commands.
+Always rerun checks. Do not add checks or extra validation runs just to warm a
+cache. Cache presence does not authorize setup replay, installation, fixes or
+cleanup. This worker policy does not apply to reconstruction validation.
+
 Prefer bounded parallel standalone checks when multiple nodes have checks and
-command/hook/shared-resource safety is verified under the YOLO contract; no separate
-parallel request is needed. Normally use a limit of 2 within node/resource budgets.
-Fall back to serial for unknown safety, insufficient resources, one executable node
-or a serial request. The helper remains serial without a policy. An exact
-`--validation-concurrency <json>` plan must pin the limit and command/hook/shared-resource
-assumptions; warm reuse alone does not authorize concurrent effects. Preserve each
-in-flight command's evidence and never retry uncertain execution.
+command, hook and shared-resource safety is verified under the YOLO contract.
+This needs no separate parallel request. Normally use a limit of 2 within node
+and resource budgets. Fall back to serial execution for unknown safety,
+insufficient resources, one executable node or a serial request. The helper
+remains serial without a policy. An exact `--validation-concurrency <json>`
+plan must pin the limit and the command, hook and shared-resource assumptions.
+Warm reuse alone does not authorize concurrent effects. Preserve each in-flight
+command's evidence and never retry uncertain execution.
 
 To explain changes across a sync or reshape operation, use the read-only
 `operation-diff` command with the exact retained operation digest. Distinguish

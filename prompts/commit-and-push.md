@@ -1,6 +1,21 @@
-Commit and push these changes. Resolve any active comments that these changes
-address. Reply to each comment you resolve. Write replies in natural language
-and do not mention specific commits.
+Commit and push these changes. After the push succeeds, identify active review
+threads that the pushed changes address. Handle each thread as follows:
+
+1. Re-read the thread and check for intervening replies.
+2. Draft a reply explaining how the changes address it. Write it in natural
+   language and do not mention specific commits.
+3. Show the exact reply and destination thread, and obtain explicit approval to
+   post that text. Post it without rewriting it.
+4. Read back the thread to confirm that the reply was posted there.
+5. Explain the resolution effect and request separate approval. Resolve the
+   thread only after its reply is confirmed, then read back its status.
+
+Approval to commit or push does not authorize replies or resolution. If reply
+approval is declined, posting fails or the reply cannot be confirmed, leave the
+thread unresolved. If a reply or resolution write fails or its outcome is
+uncertain, re-read the exact thread before any retry. Do not repeat confirmed
+effects. Pause if the outcome cannot be established. Any changed text, thread or
+effect requires new approval.
 
 Then update the DAG to reflect the branch or PR changes. Keep landed PRs in the
 diagrams even if they are no longer in the internal DAG model.
@@ -26,27 +41,27 @@ It does not approve other skills' actions, including review-thread replies or
 resolution, or override tool or environment permissions.
 
 For fork graphs, preserve the distinct upstream and fork destinations. Keep
-blocked nodes local; sync and publish them only after prerequisites land upstream.
-Whole-graph fork backups remain a separate disclosure scope.
+blocked nodes local. Sync and publish them only after their prerequisites land
+upstream. Whole-graph fork backups remain a separate disclosure scope.
 
 If retained, local or hosted node heads disagree, use the read-only `divergence`
 diagnostic with an explicit retained baseline before choosing recovery.
-Preserve competing versions; diagnosis does not authorize adoption, undo or
+Preserve competing versions. Diagnosis does not authorize adoption, undo or
 overwriting refs.
 
 This prompt requests independent progress during reconstruction conflicts.
-Pin `--continue-on-conflict` in supported allocation/reshape, sync or retarget
-plans. Retain all conflicts, block descendants, and let independent nodes
+Pin `--continue-on-conflict` in supported allocation, reshape, sync or retarget
+plans. Retain all conflicts and block descendants. Let independent nodes
 reconstruct, prove and validate. Inspect `conflicts` and, when needed,
 `status --offline`. Resolve each conflict in its named owned worktree with a
 fresh exact `plan resolve --operation <digest> --node <id>` after applying any
 previous recovery. Aggregate conflicts have no node and use ordinary `resolve`.
 Resume the original approved operation only under its normal recovery gates.
 New fixes remain subject to the skill's YOLO scope and correctness checks.
-Do not write product/helper refs or publish until all conflicts and final
-whole-graph gates pass. Other failures and uncertain execution still stop.
-Do not combine this mode with `--reuse-worktree` or transfer its worktrees;
-cleanup remains separate and clean-only.
+Do not write product or helper refs or publish until all conflicts and final
+whole-graph gates pass. Stop on other failures and uncertain execution.
+Do not combine this mode with `--reuse-worktree` or transfer its worktrees.
+Cleanup remains separate and clean-only.
 
 Preserve explicit review freezes during allocation and dependent reconstruction.
 If one blocks this task, use the skill's separate exact unfreeze contract under
@@ -67,39 +82,40 @@ without another approval prompt.
 
 For checks that do not require reconstruction, use a separately approved
 `plan validate --select <selector>`. Preview the intended active nodes with
-`select --select "<expression>"`; unions of `dependents:<id>` can cover changed
+`select --select "<expression>"`. Unions of `dependents:<id>` can cover changed
 owners and their shared descendants once. For graph publication required by
 this task, use a fresh exact `plan publish --select "<expression>"` to avoid
-unrelated PR/ref updates. Account for required prerequisites explicitly; do not
+unrelated PR and ref updates. Account for required prerequisites explicitly. Do not
 expand publication automatically. `unpublished` does not select already-published
-stale nodes. Selectors apply only to standalone validate/publish plans, not sync,
-absorb or recovery, and never reduce whole-graph reconstruction/proof/validation
+stale nodes. Selectors apply only to standalone validate and publish plans, not sync,
+absorb or recovery, and never reduce whole-graph reconstruction, proof or validation
 requirements. Review any enabled whole-graph backup separately from the selected
-PR/ref scope.
+PR and ref scope.
 
-Proactively prefer warm workers whenever safe, supported reuse is possible.
-This prompt requests warm worker and artifact
-reuse for necessary validation within this task. Review and approve the exact
-`--validation-environment <json>` policy under the skill's YOLO contract.
-Verify cache semantics and complete input identity, set worker and cache-byte
-limits, and select compatible healthy workers from their latest owners.
-Use fresh workers when reuse cannot be verified or when clean execution is
-requested. Preserve rejected workers and their output; do not bypass pending
-recovery or retry uncertain commands. Always rerun checks. Do not add checks or
-extra validation runs just to warm a cache. Cache presence does not authorize
-setup replay, installation, fixes or cleanup. This worker policy does not apply
-to reconstruction validation.
+Prefer warm workers when safe, supported reuse is possible. This prompt
+requests warm worker and artifact reuse for necessary validation within this
+task. Review and approve the exact `--validation-environment <json>` policy
+under the skill's YOLO contract. Verify cache semantics and complete input
+identity, set worker and cache-byte limits, and select compatible healthy
+workers from their latest owners. Use fresh workers when reuse cannot be
+verified or when the user requests clean execution. Preserve rejected workers
+and their output. Do not bypass pending recovery or retry uncertain commands.
+Always rerun checks. Do not add checks or extra validation runs just to warm a
+cache. Cache presence does not authorize setup replay, installation, fixes or
+cleanup. This worker policy does not apply to reconstruction validation.
+
 Prefer bounded parallel standalone checks when multiple nodes have checks and
-command/hook/shared-resource safety is verified under the YOLO contract; no separate
-parallel request is needed. Normally use a limit of 2 within node/resource budgets.
-Fall back to serial for unknown safety, insufficient resources, one executable node
-or a serial request. The helper remains serial without a policy. An exact
-`--validation-concurrency <json>` plan must pin the limit and command/hook/shared-resource
-assumptions; warm reuse alone does not authorize concurrent effects. Preserve each
-in-flight command's evidence and never retry uncertain execution.
+command, hook and shared-resource safety is verified under the YOLO contract.
+This needs no separate parallel request. Normally use a limit of 2 within node
+and resource budgets. Fall back to serial execution for unknown safety,
+insufficient resources, one executable node or a serial request. The helper
+remains serial without a policy. An exact `--validation-concurrency <json>`
+plan must pin the limit and the command, hook and shared-resource assumptions.
+Warm reuse alone does not authorize concurrent effects. Preserve each in-flight
+command's evidence and never retry uncertain execution.
 
 Use read-only `operation-diff` with each relevant exact retained operation digest
 to explain the DAG update. Distinguish authored edits, reconstruction, validation,
 readiness and verified publication from interrupted candidates or remote attempts.
-Report missing evidence; inspection does not renew freshness or authorize undo
+Report missing evidence. Inspection does not renew freshness or authorize undo
 or remote compensation.
