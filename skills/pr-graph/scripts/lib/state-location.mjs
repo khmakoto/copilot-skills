@@ -50,11 +50,11 @@ function canonicalDirectory(ctx, input) {
     requireValue(parent !== directory, "Shared state directory has no existing ancestor.");
     directory = parent;
   }
-  directory = path.join(fs.realpathSync(directory), ...missing);
+  directory = path.join(fs.realpathSync.native(directory), ...missing);
   for (const local of [ctx.root, ctx.common, ctx.dir]) {
-    const resolved = fs.realpathSync(local === ctx.dir && !fs.existsSync(local) ? ctx.common : local);
-    requireValue(directory !== resolved && !directory.startsWith(`${resolved}${path.sep}`) &&
-      !resolved.startsWith(`${directory}${path.sep}`),
+    const resolved = fs.realpathSync.native(local === ctx.dir && !fs.existsSync(local) ? ctx.common : local);
+    requireValue([path.relative(resolved, directory), path.relative(directory, resolved)]
+      .every((relative) => relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)),
     "Shared state directory must be outside the product checkout, Git directory and local state, not their ancestor.");
   }
   return directory;

@@ -61,7 +61,7 @@ test("shared directory retains graphs/history/journals/payloads across clones bu
   select(second, directory);
   assert.deepEqual(state.load(second, "example"), state.load(f.ctx, "example"));
   const journal = state.journals(second)[0];
-  assert.equal(journal.plan.repository, f.root);
+  assert.equal(journal.plan.repository, f.ctx.root);
   assert.throws(() => createPlan(second, "cleanup", {
     operation: journal.id, spec: { branches: [], worktree: true },
   }), /evidence only/);
@@ -311,8 +311,22 @@ test("state-location preserves exclusions, rejects divergent stores and invalid 
   assert.throws(() => select(f.ctx, directory), /Publication excluded/);
   assert.equal(fs.existsSync(directory), false);
   f.apply("publication-policy", { graph: "example", spec: { exclude: [], release: ["a"], reason: "Approve disclosure" } });
-  for (const directory of [".", f.root, path.join(f.ctx.common, "shared"), f.dir]) {
+  for (const directory of [".", f.dir]) {
     assert.throws(() => createPlan(f.ctx, "state-location", { spec: { directory } }), /absolute path|outside/);
+  }
+  for (const root of [f.root, f.ctx.common, f.ctx.dir]) {
+    fs.mkdirSync(path.join(root, "empty-state"));
+    const canonical = fs.realpathSync.native(root);
+    const aliases = new Set([root, canonical]);
+    if (process.platform === "win32") {
+      aliases.add(canonical.toUpperCase());
+      aliases.add(path.toNamespacedPath(canonical));
+    }
+    for (const alias of aliases) {
+      for (const directory of [alias, path.join(alias, "empty-state"), path.join(alias, "missing-state", "nested")]) {
+        assert.throws(() => createPlan(f.ctx, "state-location", { spec: { directory } }), /outside/);
+      }
+    }
   }
   select(f.ctx, directory);
   assert.throws(() => applyPlan(staleContext, old, old.approval, true), /location changed/);
