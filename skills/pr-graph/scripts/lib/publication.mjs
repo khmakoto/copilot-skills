@@ -221,11 +221,11 @@ function outboundQueryScope(plan, graph, queries) {
   const publication = ["publish", "sync", "retarget"].includes(plan.action);
   const nodes = graph.nodes.filter((n) => !plan.publishNodes || plan.publishNodes.includes(n.id));
   if (publication) for (const n of nodes.filter((n) => !n.retired && !n.landing &&
-    (plan.action === "publish" || n.pr))) {
+    (plan.action === "publish" || n.pr) && (!graph.repository?.headRemote || queries.eligible(n) || n.pr))) {
     scopes.push({ route: `product:${n.id}`, nodes: [n.id, ...queries.prerequisites(n.id).map((p) => p.id)],
       roots: [n.head ?? n.change.head, n.base ?? n.change.base].filter(Boolean),
       metadata: [n.title, updateFooter(n.pr?.body ?? n.description, queries.footer(n))] });
-    if (n.dependencies.length) scopes.push({ route: `helper:${n.id}`, nodes: queries.prerequisites(n.id).map((p) => p.id),
+    if (n.dependencies.length && !graph.repository?.headRemote) scopes.push({ route: `helper:${n.id}`, nodes: queries.prerequisites(n.id).map((p) => p.id),
       roots: [n.base].filter(Boolean), metadata: [helperBranch(graph, n.id)] });
   }
   if (["ready", "merge", "describe"].includes(plan.action)) {

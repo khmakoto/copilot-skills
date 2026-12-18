@@ -23,7 +23,7 @@ function observations(ctx, graph, previous = graph) {
   const branches = [...new Set([graph.target, ...[graph, previous].flatMap((g) =>
     g.nodes.flatMap((n) => [n.branch, n.baseBranch, helperBranch(g, n.id)]))
   ].filter(Boolean))].sort();
-  const remote = git.remoteRefs(ctx.root, configured.name, branches);
+  const remote = git.graphRemoteRefs(ctx.root, graph, branches);
   return {
     local: git.localBranches(ctx.root, branches),
     remote: Object.fromEntries(branches.map((b) => [b, remote[`refs/heads/${b}`] ?? null])),

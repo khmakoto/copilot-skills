@@ -6,7 +6,7 @@ import { withCommandKind } from "../execution.mjs";
 export function adoProvider(config, cwd, runner = run) {
   const org = `https://${config.host}/${config.organization}`;
   const strategy = observationStrategy(runner,
-    JSON.stringify(["ado", cwd, config.host, config.organization, config.project, config.repo]));
+    JSON.stringify(["ado", cwd, config.host, config.organization, config.project, config.repo, config.head]));
   const resource = "499b84ac-1321-427f-aa17-267ca6975798";
   function az(args) {
     const method = args.indexOf("--method");
@@ -23,8 +23,21 @@ export function adoProvider(config, cwd, runner = run) {
   }
   const root = `${org}/${encodeURIComponent(config.project)}/_apis/git/repositories/${encodeURIComponent(config.repo)}`;
   const uri = (id) => `${root}/pullrequests/${id}?api-version=7.1`;
+  function repositoryInfo(repository) {
+    return az(["repos", "show", "--org", org, "--project", repository.project,
+      "--repository", repository.repo, "--detect", "false"]);
+  }
+  function forkMatches(p) {
+    if (!config.head) return !p.forkSource;
+    const head = repositoryInfo(config.head), base = repositoryInfo(config);
+    requireValue(typeof head?.id === "string" && typeof base?.id === "string" && head.id !== base.id,
+      "ADO fork/upstream repository identities are unavailable.");
+    return p.repository?.id === base.id && p.forkSource?.repository?.id === head.id &&
+      p.forkSource?.name === p.sourceRefName;
+  }
   function normalize(p) {
-    requireValue(!p.forkSource, "Fork-based PRs are outside this version's scope.");
+    requireValue(forkMatches(p), config.head ? "ADO PR fork/upstream repository identity mismatch." :
+      "Fork-based PRs require an explicitly configured headRemote.");
     return {
       id: p.pullRequestId,
       url: `${org}/${encodeURIComponent(config.project)}/_git/${encodeURIComponent(config.repo)}/pullrequest/${p.pullRequestId}`,
@@ -38,13 +51,31 @@ export function adoProvider(config, cwd, runner = run) {
       updated: p.closedDate ?? p.creationDate,
     };
   }
-  const get = (id) => normalize(az(["repos", "pr", "show", "--id", String(id), "--org", org, "--detect", "false"]));
+  const read = (id) => az(["repos", "pr", "show", "--id", String(id), "--org", org, "--detect", "false"]);
+  const get = (id) => normalize(read(id));
+  function matches(p, branch) {
+    requireValue(["active", "completed", "abandoned"].includes(p.status) && typeof p.sourceRefName === "string",
+      "Invalid ADO PR discovery evidence.");
+    if (p.status !== "active" || p.sourceRefName !== `refs/heads/${branch}`) return false;
+    if (config.head && (typeof p.repository?.id !== "string" ||
+      typeof p.forkSource?.repository?.id !== "string" || typeof p.forkSource?.name !== "string")) {
+      const full = read(p.pullRequestId);
+      requireValue(full?.pullRequestId === p.pullRequestId && typeof full.repository?.id === "string" &&
+        ["active", "completed", "abandoned"].includes(full.status) && typeof full.sourceRefName === "string" &&
+        (!full.forkSource || typeof full.forkSource.repository?.id === "string" && typeof full.forkSource.name === "string"),
+      "ADO fork discovery identity is unavailable.");
+      p = full;
+    }
+    return p.status === "active" && p.sourceRefName === `refs/heads/${branch}` && forkMatches(p);
+  }
   // The list endpoint truncates descriptions at 400 characters.
   const usable = (p) => (p.description === null || typeof p.description === "string" && p.description.length < 400) &&
     [p.title, p.creationDate, p.sourceRefName, p.targetRefName,
       p.lastMergeSourceCommit?.commitId, p.lastMergeTargetCommit?.commitId]
       .every((value) => typeof value === "string") &&
     typeof p.isDraft === "boolean" && ["active", "completed", "abandoned"].includes(p.status) &&
+    (!config.head || typeof p.repository?.id === "string" &&
+      typeof p.forkSource?.repository?.id === "string" && typeof p.forkSource?.name === "string") &&
     (p.status !== "completed" || Object.hasOwn(p, "lastMergeCommit"));
   function find(branch) {
     const all = [];
@@ -53,7 +84,7 @@ export function adoProvider(config, cwd, runner = run) {
         "--repository", config.repo, "--source-branch", branch, "--status", "active",
         "--skip", String(skip), "--top", "100", "--detect", "false"]);
       requireValue(Array.isArray(page), "Invalid ADO PR list.");
-      all.push(...page);
+      all.push(...page.filter((p) => matches(p, branch)));
       if (page.length < 100) break;
     }
     requireValue(all.length <= 1, `Multiple ADO PRs for ${branch}.`);
@@ -65,7 +96,13 @@ export function adoProvider(config, cwd, runner = run) {
   return {
     kind: "ado",
     capabilities() {
-      az(["repos", "show", "--org", org, "--project", config.project, "--repository", config.repo]);
+      const base = repositoryInfo(config);
+      if (config.head) {
+        const head = repositoryInfo(config.head);
+        requireValue(head?.isFork === true && typeof base?.id === "string" &&
+          head.parentRepository?.id === base.id,
+        "ADO head must be a verified direct fork of the upstream repository.");
+      }
       return { drafts: true, retarget: "conditional; verified after write", atomicPush: false,
         strategies: ["merge", "squash", "rebase"] };
     },
@@ -79,11 +116,7 @@ export function adoProvider(config, cwd, runner = run) {
           return { values, more: Array.isArray(values) && values.length === 100 };
         },
         id: (p) => p?.pullRequestId,
-        matches: (p, branch) => {
-          requireValue(["active", "completed", "abandoned"].includes(p.status) && typeof p.sourceRefName === "string",
-            "Invalid ADO PR discovery evidence.");
-          return p.status === "active" && p.sourceRefName === `refs/heads/${branch}`;
-        },
+        matches,
         normalize, get, find, usable,
       }, strategy);
     },
@@ -98,11 +131,21 @@ export function adoProvider(config, cwd, runner = run) {
     find,
     create(node, body) {
       requireValue(body.length <= 4000, "ADO description exceeds 4000 characters; shorten explicitly.");
+      if (config.head) {
+        const head = repositoryInfo(config.head);
+        requireValue(typeof head?.id === "string", "ADO fork repository identity is unavailable.");
+        return normalize(rest(`${root}/pullrequests?api-version=7.1`, "POST", {
+          sourceRefName: `refs/heads/${node.branch}`, targetRefName: `refs/heads/${node.baseBranch}`,
+          title: node.title, description: body, isDraft: true,
+          forkSource: { repository: { id: head.id }, name: `refs/heads/${node.branch}` },
+        }));
+      }
       return normalize(az(["repos", "pr", "create", "--org", org, "--project", config.project,
         "--repository", config.repo, "--source-branch", node.branch, "--target-branch", node.baseBranch,
         "--title", node.title, "--description", body, "--draft", "true", "--detect", "false"]));
     },
     update(id, fields) {
+      if (config.head) get(id);
       requireValue(fields.body === undefined || fields.body.length <= 4000, "ADO description exceeds 4000 characters.");
       const body = {};
       const before = fields.baseBranch === undefined ? null : get(id);
@@ -140,6 +183,7 @@ export function adoProvider(config, cwd, runner = run) {
       return [...new Set(paths)].sort();
     },
     policies(id) {
+      if (config.head) get(id);
       const all = [];
       for (let skip = 0; ; skip += 100) {
         const page = az(["repos", "pr", "policy", "list", "--id", String(id), "--org", org,
@@ -156,6 +200,7 @@ export function adoProvider(config, cwd, runner = run) {
       return { ok, facts: { policies: all, mergeStatus: raw.mergeStatus, reviewers: raw.reviewers } };
     },
     merge(id, expected, strategy) {
+      if (config.head) requireValue(get(id).head === expected, "ADO fork PR head changed.");
       rest(uri(id), "PATCH", {
         status: "completed", lastMergeSourceCommit: { commitId: expected },
         completionOptions: {

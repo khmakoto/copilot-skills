@@ -24,6 +24,10 @@ effects remain unresolved. Authorization ends with this task and invocation.
 It does not approve other skills' actions or override tool or environment
 permissions.
 
+For fork graphs, preserve the distinct upstream and fork destinations. Keep
+blocked nodes local; sync and publish them only after prerequisites land upstream.
+Whole-graph fork backups remain a separate disclosure scope.
+
 If retained, local or hosted node heads disagree, use the read-only `divergence`
 diagnostic with an explicit retained baseline before choosing recovery.
 Preserve competing versions; diagnosis does not authorize adoption, undo or

@@ -28,7 +28,7 @@ does not make a node review-ready. After mutation, approve a separate
 Changed inputs require a new plan. The helper collects check failures when the
 worktree stays clean. The helper stops if identities change or worktree safety
 checks fail.
-The helper clears pending markers for passing nodes. It labels unsuccessful
+The helper clears pending markers for passing nodes. It marks unsuccessful
 nodes as failed and leaves them unvalidated. Validation alone never grants
 readiness, merge permission or a freshness extension.
 See the [full deferral contract](../../skills/pr-graph/references/validation.md#explicit-publish-first-validate-last-plans)
@@ -72,7 +72,7 @@ to use concurrently. No separate parallel request is required. The skill uses
 serial execution when safety or resources are insufficient, only one node has
 checks, or the user requests it. Direct helper calls remain serial without an
 approved concurrency policy. Each node uses a separate worktree owned by the
-helper unless approved warm reuse applies.
+helper unless an approved environment policy permits reusing a prepared worker.
 An approved `--validation-environment <json>` policy lets the helper manage one
 to four owned validation workers. The policy identifies ignored cache directories
 and records exact environment, toolchain and configuration inputs. It sets a
@@ -100,8 +100,8 @@ writable workers or caches. Managed concurrency cannot exceed `maxWorkers`.
 Checks during reconstruction, publication and merging remain serial.
 Never add concurrency to an already approved plan.
 
-One coordinator records each command before it starts. When an execution outcome is
-uncertain, the helper cancels other active checks and retains all output. It
+One coordinator records each command before execution. When an execution outcome
+is uncertain, the helper cancels other active checks and retains all output. It
 blocks continuation without recovery. Abort and cleanup require separate exact
 approval and verified termination of every child process.
 See [the concurrency contract](../../skills/pr-graph/references/validation.md#opt-in-bounded-parallel-standalone-validation)
@@ -163,8 +163,7 @@ array, the candidate combinations and the trial limit. Each candidate must
 include every active prerequisite of its nodes. Review these details before
 approving the exact digest.
 
-The helper tests the baseline without active node changes. It then tests each
-candidate.
+The helper tests the baseline without active node changes, then each candidate.
 It runs trials serially in new worktrees that it owns. It applies the exact
 node patches with normal hooks and signing, without changing product branches.
 Choose one to three repetitions to check for differing outcomes.

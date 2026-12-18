@@ -70,10 +70,12 @@ export function divergence(ctx, graphId, nodeId, { from, archive } = {}) {
       return head ? { head } : null;
     });
     if (graph.repository.remote) observe("remote-ref", ref, () => {
-      const url = git.out(ctx.root, ["remote", "get-url", graph.repository.remote]);
-      requireValue(url === graph.repository.url, "Configured remote URL changed; no remote query was made.");
-      const head = git.remoteRefs(ctx.root, graph.repository.remote, [node.branch])[ref];
-      return head ? { head, remote: graph.repository.remote } : null;
+      const remote = git.graphRemote(graph, node.branch);
+      const url = git.out(ctx.root, ["remote", "get-url", remote]);
+      requireValue(url === (graph.repository.headUrl ?? graph.repository.url),
+        "Configured remote URL changed; no remote query was made.");
+      const head = git.graphRemoteRefs(ctx.root, graph, [node.branch])[ref];
+      return head ? { head, remote } : null;
     });
     if (graph.repository.provider.kind !== "local") observe("hosted-pr", node.pr?.id ?? node.branch, () => {
       const provider = ctx.providerFactory?.(graph.repository.provider) ?? providerFor(graph.repository.provider, ctx.root);

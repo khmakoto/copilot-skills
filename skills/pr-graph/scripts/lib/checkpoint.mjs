@@ -33,7 +33,7 @@ export function createCheckpointPlan(ctx, options) {
     !graph.nodes.some((n) => n.branch === branch || helperBranch(graph, n.id) === branch),
     "Checkpoint cannot reuse a graph-owned branch.");
   requireValue(!git.refId(ctx.root, `refs/heads/${branch}`), "Checkpoint branch already exists.");
-  requireValue(!git.remoteRefs(ctx.root, graph.repository.remote)[`refs/heads/${branch}`],
+  requireValue(!git.graphRemoteRefs(ctx.root, graph)[`refs/heads/${branch}`],
     "Checkpoint branch already exists remotely.");
   const originalBranch = git.out(ctx.root, ["symbolic-ref", "--short", "HEAD"]);
   const head = git.commitId(ctx.root, "HEAD");
@@ -100,7 +100,7 @@ export function applyCheckpointPlan(ctx, plan) {
   if (plan.mode === "release") {
     requireValue(!git.out(ctx.root, ["status", "--porcelain", "--untracked-files=all"]),
       "Clean release requires a clean index and worktree.");
-    requireValue(!git.remoteRefs(ctx.root, plan.graph.repository.remote, [plan.branch])[
+    requireValue(!git.graphRemoteRefs(ctx.root, plan.graph, [plan.branch])[
       `refs/heads/${plan.branch}`], "Checkpoint branch appeared remotely.");
   }
   if (branch === plan.originalBranch) {

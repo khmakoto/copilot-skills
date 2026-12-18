@@ -17,9 +17,17 @@ export function createSnapshotActions(io) {
     validateGraph(graph);
     const remote = git.remoteConfig(ctx.root, options.remote);
     const provider = resolveProvider(remote.url, graph.repository.provider);
+    if (graph.repository.headRemote) {
+      provider.head = resolveProvider(graph.repository.headUrl, { kind: provider.kind });
+      requireValue(identity(graph.repository.headUrl, provider.head, ctx.root) ===
+        identity(graph.repository.headUrl, graph.repository.provider.head, ctx.root),
+      "Backup fork repository identity mismatch.");
+    }
     requireValue(identity(remote.url, provider, ctx.root) === graph.repository.identity, "Backup repository identity mismatch.");
     requireValue(!options.graph || options.graph === graph.id, "Backup graph ID mismatch.");
     graph.repository = { ...graph.repository, remote: remote.name, url: remote.url, provider };
+    validateGraph(graph);
+    git.verifyGraphRemotes(ctx.root, graph);
     if (graph.integration) delete graph.integration.verifiedAt;
     for (const n of graph.nodes) {
       if (n.integration) delete n.integration.verifiedAt;
@@ -63,6 +71,7 @@ export function createSnapshotActions(io) {
     const { freshnessReport, getProvider, observe, saveJournal, ownedApply, graphPins } = io;
     requireValue(!state.load(ctx, plan.graph.id, true), "Graph already exists.");
     const graph = structuredClone(plan.graph);
+    git.verifyGraphRemotes(ctx.root, graph);
     const cwd = git.createWorktree(ctx, journal.id, graph.targetSha);
     const apply = ownedApply(ctx, journal);
     for (const node of graph.nodes) {

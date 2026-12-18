@@ -64,6 +64,16 @@ export function validateGraph(graph) {
   requireValue(typeof graph.id === "string" && /^[a-z0-9][a-z0-9-]*$/.test(graph.id), "Invalid graph ID.");
   requireValue(Array.isArray(graph.nodes) && graph.nodes.length > 0, "Graph needs nodes.");
   requireValue(typeof graph.target === "string" && graph.target.length > 0, "Missing target.");
+  if (graph.repository?.headRemote !== undefined || graph.repository?.headUrl !== undefined ||
+    graph.repository?.provider?.head !== undefined) {
+    const { remote, headRemote, headUrl, provider } = graph.repository;
+    requireValue(typeof headRemote === "string" && headRemote && headRemote !== remote &&
+      typeof headUrl === "string" && headUrl && remote &&
+      ["github", "ado"].includes(provider?.kind) && provider.head?.kind === provider.kind &&
+      provider.head.host === provider.host &&
+      (provider.kind !== "ado" || provider.head.organization?.toLowerCase() === provider.organization?.toLowerCase()),
+    "Invalid fork repository configuration.");
+  }
   requireValue(graph.helperBranchPrefix === undefined ||
     (typeof graph.helperBranchPrefix === "string" && graph.helperBranchPrefix.trim() &&
       !graph.helperBranchPrefix.endsWith("/")), "Invalid helper branch prefix.");

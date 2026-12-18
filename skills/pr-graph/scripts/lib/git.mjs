@@ -277,6 +277,34 @@ export function remoteRefs(cwd, remote, branches) {
   }));
 }
 
+export function graphRemote(graph, branch) {
+  return branch === graph.target ? graph.repository.remote :
+    graph.repository.headRemote ?? graph.repository.remote;
+}
+
+export function verifyGraphRemotes(cwd, graph) {
+  const { remote, url, headRemote, headUrl } = graph.repository;
+  if (!headRemote) return;
+  for (const [name, expected] of [[remote, url], [headRemote, headUrl]]) {
+    requireValue(out(cwd, ["remote", "get-url", name]) === expected, "Graph remote URL changed.");
+  }
+  const pushes = out(cwd, ["remote", "get-url", "--push", "--all", headRemote]).split("\n");
+  requireValue(pushes.length === 1 && pushes[0] === headUrl,
+    "Fork push URL must match its pinned fetch URL.");
+}
+
+export function graphRemoteRefs(cwd, graph, branches) {
+  if (!graph.repository.headRemote) return remoteRefs(cwd, graph.repository.remote, branches);
+  verifyGraphRemotes(cwd, graph);
+  const heads = remoteRefs(cwd, graph.repository.headRemote,
+    branches?.filter((branch) => branch !== graph.target));
+  delete heads[`refs/heads/${graph.target}`];
+  if (branches === undefined || branches.includes(graph.target)) {
+    Object.assign(heads, remoteRefs(cwd, graph.repository.remote, [graph.target]));
+  }
+  return heads;
+}
+
 export function remoteConfig(cwd, name) {
   if (name === null) return { name: null, url: null, target: null };
   const remotes = out(cwd, ["remote"]).split("\n").filter(Boolean);

@@ -22,6 +22,21 @@ export function createGraphActions(io) {
     requireValue(!previous || spec.id === previous.id, "A shape operation cannot change graph identity.");
     const remote = git.remoteConfig(ctx.root, previous ? previous.repository.remote : spec.remote);
     const config = resolveProvider(remote.url, previous?.repository.provider ?? spec.provider);
+    const headName = previous?.repository.headRemote ?? spec.headRemote;
+    requireValue(!previous || spec.headRemote === undefined ||
+      spec.headRemote === previous.repository.headRemote, "Changing the fork remote requires a new graph.");
+    let head;
+    if (headName !== undefined) {
+      requireValue(typeof headName === "string" && headName && remote.name && headName !== remote.name,
+        "headRemote must name a distinct fork remote.");
+      head = git.remoteConfig(ctx.root, headName);
+      config.head = resolveProvider(head.url, { kind: config.kind });
+      requireValue(config.kind !== "local" && config.head.kind === config.kind &&
+        config.head.host === config.host &&
+        identity(head.url, config.head, ctx.root).toLowerCase() !== identity(remote.url, config, ctx.root).toLowerCase() &&
+        (config.kind !== "ado" || config.head.organization.toLowerCase() === config.organization.toLowerCase()),
+      "Fork remotes must be distinct hosted repositories on the same host (and ADO organization).");
+    }
     const target = spec.target ?? previous?.target ?? remote.target;
     requireValue(target, "Cannot determine target branch; specify target explicitly.");
     git.checkBranch(ctx.root, target);
@@ -31,12 +46,15 @@ export function createGraphActions(io) {
       ...(previous?.historyPolicy ? { historyPolicy: previous.historyPolicy } : {}),
       ...(previous?.publicationPolicy ? { publicationPolicy: structuredClone(previous.publicationPolicy) } : {}),
       ...(previous?.reviewFreezes ? { reviewFreezes: structuredClone(previous.reviewFreezes) } : {}),
-      repository: { identity: identity(remote.url, config, ctx.root), remote: remote.name, url: remote.url, provider: config },
+      repository: { identity: identity(remote.url, config, ctx.root), remote: remote.name, url: remote.url, provider: config,
+        ...(head ? { headRemote: head.name, headUrl: head.url } : {}) },
       target, nodes: [], ...(previous?.integration ? { integration: previous.integration } : {}),
       helperBranchPrefix: spec.helperBranchPrefix ?? previous?.helperBranchPrefix ?? `pr-graph/${spec.id}/bases`,
       backup: spec.backup ?? previous?.backup ?? { enabled: false, branch: `pr-graph/${spec.id}/metadata` },
     };
     requireValue(!previous || graph.repository.identity === previous.repository.identity, "Repository identity changed.");
+    requireValue(!previous || graph.repository.headUrl === previous.repository.headUrl, "Fork repository identity changed.");
+    git.verifyGraphRemotes(ctx.root, graph);
     requireValue(!previous || graph.target === previous.target, "Changing integration targets requires a separate retarget plan.");
     requireValue(typeof graph.backup.enabled === "boolean", "backup.enabled must be boolean.");
     graph.backup.branch ??= `pr-graph/${graph.id}/metadata`;
@@ -285,6 +303,21 @@ export function createGraphActions(io) {
     const strategy = options.strategy ?? "merge";
     requireValue(["merge", "squash", "rebase"].includes(strategy), "Invalid merge strategy.");
     const remoteAction = !localOnly && ["publish", "sync", "retarget", "ready", "merge", "describe"].includes(action);
+    if (graph.repository.headRemote && action === "publish") {
+      requireValue(graph.targetSha === target,
+        "Fork publication requires the existing integration snapshot; sync before publishing.");
+      for (const node of graph.nodes.filter((n) => !n.retired && !n.landing)) {
+        requireValue(facts.prs[node.id]?.state !== "merged" &&
+          (node.pr || !node.head || !git.ancestor(ctx.root, node.head, target)),
+        `Sync to record upstream landing ${node.id} before publishing fork nodes.`);
+      }
+    }
+    if (graph.repository.headRemote && remoteAction) {
+      for (const node of graph.nodes.filter((n) => !n.retired && !n.landing)) {
+        requireValue((!node.pr && !options.publishNodes?.includes(node.id)) || eligible(graph, node),
+          `Fork PR ${node.id} is blocked; land its prerequisites upstream and sync before publication.`);
+      }
+    }
     const capabilities = remoteAction || provider.kind === "local" ? provider.capabilities() : null;
     if (action === "merge") requireValue(capabilities.strategies.includes(strategy), "Merge strategy is unsupported.");
     if (action === "backup") requireValue(graph.backup.enabled && graph.repository.remote, "Enable remote backup explicitly in a graph spec first.");
@@ -328,6 +361,10 @@ export function createGraphActions(io) {
       ].filter((r) => typeof r === "string" && !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(r))
         .map((r) => [r, git.commitId(ctx.root, r)])),
       effects: [
+        ...(graph.repository.headRemote ? [
+          `Read integration, PRs and policies from upstream ${graph.repository.remote}; push node and backup refs only to fork ${graph.repository.headRemote}. Verify both pinned remote URLs.`,
+          "Publish only eligible nodes whose prerequisites have landed upstream. Keep blocked nodes and helper bases local; cross-repository helper-base PRs are unsupported.",
+        ] : []),
         ...(options.continueOnConflict === true ? [
           "Retain each conflicting node in its own operation-owned worktree; block it and its descendants while reconstructing and validating independent nodes. Each resolution needs separate exact approval.",
           "Do not update any product/helper refs, publish, ready, merge or finalize until every conflict is resolved and whole-graph composition, freshness and all normal gates succeed. Non-conflict failures and aggregate composition conflicts still stop the operation.",
@@ -395,10 +432,16 @@ export function createGraphActions(io) {
           "Do not push refs, create or update PRs, refresh hosted footers, promote drafts, merge, or upload backups. Backup configuration remains unchanged; publication is deferred.",
         ] : []),
         ...(!localOnly && ["publish", "sync", "retarget"].includes(action) ? [
-          action === "publish" ? options.publishNodes
-            ? `Push only selected nodes ${[...options.publishNodes].sort().join(", ")} and their required helper bases; create missing PRs as drafts. Preserve all unselected source refs, PR bodies, targets, and states.`
-            : "Push all active nodes; create missing PRs as drafts." : "Push already-published nodes; never promote drafts.",
-          "Push tool-owned integration bases; preserve human PR bodies except the managed graph footer.",
+          graph.repository.headRemote
+            ? action === "publish"
+              ? `Push only ${options.publishNodes ? `selected nodes ${[...options.publishNodes].sort().join(", ")}` : "eligible active nodes"} to the fork; create missing upstream PRs as drafts. Preserve unselected and blocked source refs and PRs.`
+              : "Push only already-published eligible nodes to the fork; never promote drafts."
+            : action === "publish" ? options.publishNodes
+              ? `Push only selected nodes ${[...options.publishNodes].sort().join(", ")} and their required helper bases; create missing PRs as drafts. Preserve all unselected source refs, PR bodies, targets, and states.`
+              : "Push all active nodes; create missing PRs as drafts." : "Push already-published nodes; never promote drafts.",
+          graph.repository.headRemote
+            ? "Keep helper bases local; upstream remains the PR target. Preserve human PR bodies except the managed graph footer."
+            : "Push tool-owned integration bases; preserve human PR bodies except the managed graph footer.",
           "Preserve observed draft/non-draft state for eligible existing PRs, including manual changes; blocked PRs must remain draft. Readiness does not waive freshness, validation, or merge checks.",
         ] : []),
         ...(action === "ready" ? [`Promote only ${options.node}, after dependency, target, diff, and validation checks.`] : []),

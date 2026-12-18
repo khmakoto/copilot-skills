@@ -67,6 +67,11 @@ helper refs; it does not rename or delete them.
 When no remote exists, omit it and supply a target. Multiple remotes need an
 explicit selection. The target need not be `main`.
 
+For fork contributions, also set `"headRemote": "fork"` while `remote` selects
+upstream. Both remotes and repository identities are pinned; changing the fork
+requires a new graph. Only eligible nodes are published upstream; blocked nodes
+remain local until prerequisites land. See [fork limits](providers.md#fork-pull-requests).
+
 For local-only behavior with a hosted remote:
 
 ```json

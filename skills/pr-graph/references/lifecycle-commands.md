@@ -24,13 +24,20 @@ Apply each separately approved plan; the skill's
 within its routine and conditional allowances. Explicit
 [YOLO authorization](yolo-mode.md) also delegates in-scope merge and other human
 gates, but retains all checks and verified provider outcomes.
-`publish` creates all missing drafts;
+`publish` creates all missing drafts in same-repository graphs;
 `sync` only publishes already-published nodes. In local-provider mode, publish
 pushes branches but creates no pretend PRs. Sync never promotes a draft.
+For [fork graphs](providers.md#fork-pull-requests), `publish` only publishes
+eligible nodes to upstream, pushing their source branches to `headRemote`.
+Blocked nodes and helper bases stay local; explicitly selecting a blocked node
+fails. After prerequisites land upstream, sync and separately publish the newly
+eligible nodes. Backups, if enabled and approved, upload the whole graph to the
+fork, not merely the published subset.
 `publish --nodes <id,id>` limits local and remote ref updates, PR creation/updates,
 and footer refreshes to that exact selection and its required helper bases.
-Unselected and landed PRs remain unchanged. Every unlanded prerequisite must
-either be selected or already published at its exact realized head and target.
+Unselected and landed PRs remain unchanged. In same-repository graphs, every
+unlanded prerequisite must either be selected or already published at its exact
+realized head and target.
 Selective publication retains the existing integration snapshot; sync separately
 if freshness or source reconstruction would change unselected nodes. The selection
 is pinned in the approval and retained for continuation; it never implies readiness.

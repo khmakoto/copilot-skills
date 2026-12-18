@@ -503,6 +503,11 @@ operation for this graph before starting another mutation on it.
 For a new graph, inspect Git remotes and the intended integration branch.
 Unknown enterprise hosts and multiple remotes require explicit selection.
 Use `provider.kind: "local"` to opt out of hosting even when a remote exists.
+For fork contributions, explicitly select upstream as spec `remote` and the
+contributor's fork as `headRemote`. Pin and verify both destinations; never infer
+upstream write access. Follow [fork constraints](references/providers.md#fork-pull-requests):
+blocked nodes stay local until prerequisites land upstream. Enabled backups
+upload the whole graph to the fork and need their own complete-scope approval.
 
 ### Explain node evolution and review changes
 
@@ -855,11 +860,14 @@ unbuildable evidence instead of installing or silently replaying setup.
 ## 4. Publish and manage review
 
 Publish is separate from local splitting. An approved `publish` plan pushes
-active nodes and creates **all** missing PRs as drafts.
+active nodes and creates **all** missing PRs as drafts in same-repository graphs.
+Fork graphs publish only eligible nodes; keep blocked nodes and helper bases
+local, then sync and publish after prerequisites land upstream. Reject an
+explicit blocked-node selection rather than publishing accumulated diffs.
 To publish only specific nodes, use `plan publish --nodes <id,id>`. Review the
 exact selected refs and prerequisite closure; unselected and landed PRs are not
-updated. Unpublished prerequisites must also be selected. A separate sync is
-required if the existing integration snapshot cannot be retained or unselected
+updated. In same-repository graphs, unpublished prerequisites must also be
+selected. A separate sync is required if the existing integration snapshot cannot be retained or unselected
 nodes would need reconstruction. This does not mark any node ready.
 
 Once each node's PR exists, generate a Mermaid diagram from the current full
@@ -894,8 +902,8 @@ diagrams as historical rather than attempting a refresh.
 Replace only the managed diagram block and keep it
 at the end, preserving human text and the helper footer.
 
-Blocked drafts target tool-owned helper bases containing exactly their
-prerequisite closure. Their diffs show only their own changes. Never merge a
+In same-repository graphs, blocked drafts target tool-owned helper bases
+containing exactly their prerequisite closure. Their diffs show only their own changes. Never merge a
 product PR into a helper base or create a product PR for a helper branch.
 
 Use explicit `sync` when target freshness requires it or nodes land. It reconstructs

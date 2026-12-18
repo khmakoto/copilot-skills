@@ -154,7 +154,7 @@ function graphRefs(graph) {
 function observe(ctx, graph, provider, discover = false) {
   return step("Observing local refs, remote refs, and PR state", () => {
     const branches = graphRefs(graph);
-    const remote = git.remoteRefs(ctx.root, graph.repository.remote);
+    const remote = git.graphRemoteRefs(ctx.root, graph);
     const prs = readPullRequests(provider, graph.nodes, discover);
     return {
       local: git.localBranches(ctx.root, branches),
@@ -218,7 +218,7 @@ function warnings(ctx, graph, localOnly = false) {
   if (!graph.backup.enabled) items.push("Remote snapshot backup is disabled; unpublished committed work is clone-local.");
   if (graph.backup.enabled) items.push(localOnly
     ? "Backup remains enabled, but local-only sync uploads no backup; locally reconstructed work is not yet published."
-    : `Backup publishes committed code and its reachable history to ${graph.repository.url}, branch ${graph.backup.branch}.`);
+    : `Backup publishes committed code and its reachable history to ${graph.repository.headUrl ?? graph.repository.url}, branch ${graph.backup.branch}.`);
   if (graph.repository.provider.kind === "ado") items.push("ADO retargeting is conditional and verified after every update. Multi-ref pushes are non-atomic.");
   return items;
 }
@@ -399,7 +399,7 @@ function saveJournal(ctx, journal) {
 function fetchRemote(ctx, graph, journal) {
   if (!graph.repository.remote) return;
   return step("Fetching pinned remote snapshots", () => {
-    const remote = git.remoteRefs(ctx.root, graph.repository.remote);
+    const remote = git.graphRemoteRefs(ctx.root, graph);
     const unique = new Map();
     for (const branch of graphRefs(graph)) {
       if (branch === graph.target && getProvider(ctx, graph).mergeBase &&
@@ -407,16 +407,17 @@ function fetchRemote(ctx, graph, journal) {
         git.git(ctx.root, ["rev-parse", "--verify", "--quiet", `${journal.plan.target}^{commit}`],
           undefined, true).status === 0) continue;
       const sha = remote[`refs/heads/${branch}`];
-      if (sha) unique.set(sha, branch);
+      if (sha) unique.set(`${git.graphRemote(graph, branch)}:${sha}`, { sha, branch });
     }
-    const refspecs = [...unique].map(([sha, branch]) =>
-      `${sha}:refs/pr-graph/${journal.id}/fetched/${sha}`);
-    if (refspecs.length) {
-      const startedAt = now(ctx);
+    const startedAt = now(ctx);
+    const remotes = [...new Set([...unique.values()].map(({ branch }) => git.graphRemote(graph, branch)))];
+    for (const remote of remotes) {
+      const refspecs = [...unique.values()].filter(({ branch }) => git.graphRemote(graph, branch) === remote)
+        .map(({ sha }) => `${sha}:refs/pr-graph/${journal.id}/fetched/${sha}`);
       git.out(ctx.root, ["fetch", "--refmap=", "--no-tags", "--no-write-fetch-head", "--",
-        graph.repository.remote, ...refspecs]);
-      return startedAt;
+        remote, ...refspecs]);
     }
+    if (remotes.length) return startedAt;
   });
 }
 
