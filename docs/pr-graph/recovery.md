@@ -61,7 +61,9 @@ Only an explicit request for no expiration permits a separately approved
 `--extend-by never` exception. Its receipt removes elapsed-time expiry for that
 exact interrupted operation. The helper still checks live ancestry and
 identities. The receipt cannot be extended again. Auto or YOLO alone never
-selects this exception.
+selects this exception. A no-expiration request covering all further operations
+in the session applies to each later interrupted operation until the user
+revokes it. Each operation still needs its own approved plan and receipt.
 
 Both forms require original verified fetch-start evidence, live forward ancestry
 and unchanged recorded inputs. Both preserve the original plan, journal and

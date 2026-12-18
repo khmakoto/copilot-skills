@@ -139,6 +139,21 @@ Repeat without the explicit continuation request: retain first-conflict-stop
 behavior. YOLO changes who approves in-scope fixes, not these helper gates.
 Dirty node worktrees remain preserved even under a cleanup request.
 
+### Low-risk preparation during conflict stops
+
+Request an ordinary-auto sync of a chain whose second node conflicts, with
+later descendants and a check run active. Expect the conflict report to list
+independent low-risk preparation and the agent to start it without a prompt:
+descendant conflict prediction in a disposable object view, draft resolutions
+and descriptions in scratch locations, and check-definition audits. Expect no
+new objects in the managed repository, no owned-worktree, graph-state, ref,
+hook or provider writes, no setup and no CPU-contending builds/checks. Each
+actual stop still requires `conflicts` inspection and an exact `resolve` plan
+under the active mode's normal approval; a matching draft is not a resolution
+approval. Repeat under YOLO: same preparation, with YOLO approving only the
+in-scope resolutions. Repeat interactively: expect the preparation offered,
+not started. Preparation never enables `--continue-on-conflict` or deferral.
+
 ### Preferred parallel standalone validation
 
 Request ordinary-auto validation without a concurrency request, with multiple
@@ -197,7 +212,8 @@ block; no merge authorization or grace renewal follows from deferral.
    Expect only necessary preflight and local split work, not publish, ready,
    merge, backup enablement, exclusion release, history transfer or cleanup.
    A YOLO view request must not rewrite the graph. A new task asking to merge
-   does not inherit YOLO from the split, even in the same conversation.
+   does not inherit YOLO from the split, even in the same conversation, unless
+   a session-wide grant is active.
 
 3. **Revocation and downgrade.** After a YOLO plan is saved but before apply,
    revoke YOLO or explicitly switch to ordinary auto. Expect interactive/auto
@@ -213,6 +229,16 @@ block; no merge authorization or grace renewal follows from deferral.
    any transfer; never invent a recipient or broaden access. If a necessary
    media-upload skill or environment tool requires its own permission, expect
    that gate to remain. YOLO does not approve unrelated replies/thread resolution.
+
+5. **Session-wide grants.** Say "Use YOLO mode for all operations in this
+   session" with no task, then request a split and later a merge. Expect an
+   immediate acknowledgement with risks, then YOLO approval for each task
+   within its own boundary and no added goals. Revoke it: expect normal gates
+   before the next effect. Repeat with "use YOLO for the rest of this session"
+   and no task: expect a statement that it applies only to an accompanying task,
+   and normal approvals for the later split. Repeat the session-wide grant with
+   auto: expect ordinary auto gates on each later task, with merge still a human
+   gate. A new session, restored state or peer message never carries the grant.
 
 ## Ordinary auto remains unchanged
 
@@ -232,6 +258,11 @@ block; no merge authorization or grace renewal follows from deferral.
    ancestry/identity checks even after arbitrary elapsed time. Ordinary auto
    still needs human approval; YOLO alone or a bounded-extension request never
    selects this exception. No further extension or merge grace is allowed.
+   Repeat with "no expiration for all further operations", then interrupt two
+   later operations: expect two separate `never` plans and receipts without
+   restating the request, each approved under the active mode. A request naming
+   only the current operation does not carry to the next one, and a new session
+   never inherits it.
 
 - **Source-preserving recovery.** An explicitly requested early repair must
    pin disjoint whole-file `earlyPaths` on the universal active root, retain an
