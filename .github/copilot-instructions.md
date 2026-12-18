@@ -2,6 +2,26 @@
 
 ## Commands
 
+Collection-wide skill integrity checks need only Node.js 22+. The `skills`
+workflow runs them for changes to skills, docs, prompts, the README and these
+instructions:
+
+```sh
+# Validate skill metadata, invocation policy, catalog entries and local links
+node .github/scripts/validate-skills.mjs
+
+# Validator fixture tests
+node --test .github/scripts/__tests__/validate-skills.test.mjs
+```
+
+The validator is read-only: it never runs skill workflows or fetches URLs. It
+checks `SKILL.md` frontmatter (`name` matching its directory, `description`,
+unique names), the explicit-invocation policy below, README/`docs/skills.md`
+catalog entries, local Markdown links and heading anchors, and backtick
+`references/`, `scripts/` or `assets/` paths resolved from the skill directory.
+Links inside `skills/<name>/` must stay inside that skill. Diagnostics report
+`file:line`. When adding a skill, add it to `INVOCATION_POLICY` in the validator.
+
 The `pr-graph` helper requires Node.js 22+ and Git 2.31+. It uses only Node.js
 built-ins and needs no dependency installation or build step. Run from the
 repository root:
@@ -216,10 +236,10 @@ Fixture coverage is not live provider certification.
 ### Skill and prompt contracts
 
 - Preserve explicit invocation boundaries: `ci-triage`, `design-interview`,
-  `pr-description`, `pr-feedback`, `pr-reviewer`, `session-distill`, and
-  `skill-doctor` set `disable-model-invocation: true`;
+  `pr-description`, `pr-feedback`, `pr-reviewer`, `session-distill`,
+  `skill-doctor`, and `unslop` set `disable-model-invocation: true`;
   `brainstorm`, `pr-walkthrough`, and `pr-graph` also support description-based
-  selection.
+  selection. `.github/scripts/validate-skills.mjs` enforces this policy.
 - Interactive triage presents one item at a time using structured user input.
   Keeping a finding or approving a local fix does not authorize publishing,
   replying, resolving threads, committing, or pushing. Preserve exact-payload
