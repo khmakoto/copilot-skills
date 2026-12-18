@@ -11,7 +11,7 @@ skills require explicit invocation.
 
 ## `brainstorm`
 
-The skill analyzes a local or remote repository and ranks possible improvements.
+The skill analyzes a local or remote repository and ranks improvements.
 It covers product behavior, engineering practices, reliability, security,
 accessibility, delivery, and design.
 
@@ -51,8 +51,9 @@ implementation and supplied materials, then asks one structured question at a
 time about goals, tradeoffs, and constraints. It covers visual interfaces,
 terminal output, application programming interfaces and agent workflows.
 
-The design records decisions, proposed defaults, and assumptions separately.
-It defines scope, non-goals, observable acceptance criteria, and validation plans.
+The skill records decisions, proposed defaults, and assumptions separately.
+It defines the scope, non-goals, observable acceptance criteria, and validation
+plans.
 The user must resolve choices that affect the design before approving it.
 
 The workflow is read-only. The user must approve the final design. That approval
@@ -146,8 +147,9 @@ push access. See [fork constraints](../skills/pr-graph/references/providers.md#f
 For large changes, the agent may assign independent questions to read-only
 analysts when its permissions allow. Each task has a defined scope and resource
 limit. One agent handles small or tightly coupled changes.
-Each task records exact source commits and graph identities. One coordinator
-resolves ownership and dependencies across tasks before preparing a helper plan.
+Each task records exact source commits and graph identities.
+One coordinator resolves ownership and dependencies across tasks before
+preparing a helper plan.
 Analysts cannot execute repository code or checks, change files or other state,
 or approve plans. The workflow requires no particular runtime or model.
 The evaluation does not establish a speedup. See
@@ -182,8 +184,8 @@ and the exact node and helper branch references. Undo later operations first.
 The helper records undo as a new operation that you may also undo. It retains
 all history, retention references and worktrees.
 The helper refuses undo after remote writes or write attempts. It also refuses
-when evidence is missing, append-only policy applies, or it would rewrite an
-occupied branch. Changes to policy, pull requests or landing evidence block undo.
+undo when evidence is missing, append-only policy applies, or undo would rewrite
+an occupied branch. Changes to policy, pull requests or landing evidence block undo.
 Undo makes no network calls, runs no stored checks and does not renew freshness.
 Ordinary auto mode requires human approval for undo and for aborting an
 interrupted undo. Explicit YOLO mode lets the agent approve an exact plan for
@@ -233,8 +235,8 @@ read state written in the new format. Keep `payloads/` with local state backups.
 Portable history archives remain self-contained. They do not authorize execution.
 See [storage compatibility](../skills/pr-graph/references/state-storage.md).
 
-Use read-only `storage --repo "<repo>" [--format text]` to inventory retained
-file counts and logical bytes across the repository. The command follows
+Use the read-only `storage --repo "<repo>" [--format text]` command to count
+retained files and logical bytes across the repository. The command follows
 shared-payload references and counts execution evidence and operation worktrees.
 It reports incomplete scans, unknown namespaces, corrupt or missing evidence,
 and changes detected during the scan. Logical bytes do not measure allocated
@@ -253,7 +255,7 @@ recovery. Active publication exclusions block sharing the complete retained
 state. See [shared state](pr-graph/recovery.md#shared-state-location).
 
 The helper preserves exception messages in error reports. Quiet and progress
-modes return the same stable error codes. Both include bounded context with
+modes return the same stable error codes. Both include limited context with
 identifiers and evidence paths. `PR_GRAPH_UNKNOWN` identifies unclassified
 failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
@@ -281,9 +283,10 @@ The [bounded grammar](../skills/pr-graph/references/commands.md#graph-relative-n
 preserves inactive-node exclusions and exact-plan approval.
 Only publication and standalone validation plans accept selections.
 
-Approve a separate `plan validate --select <selector>` plan to rerun configured
-checks at the exact recorded heads. The helper does not reconstruct or
-publish nodes. By default, it runs checks in a separate worktree for each node.
+Prepare `plan validate --select <selector>` and approve its exact digest to
+rerun configured checks at the exact recorded heads. The helper does not
+reconstruct or publish nodes. By default, it runs checks in a separate worktree
+for each node.
 An approved environment policy lets the helper reuse validation workers and build
 artifacts. The policy limits worker counts and cache bytes. Clean mode starts
 each node in a fresh worker. Neither mode reuses test results or replays setup.
@@ -396,16 +399,19 @@ complete corrected combined tree. A separately approved
 `sync --history-policy append-only` preserves product and helper ancestry.
 The helper synchronizes exact trees and retains full-tree proofs. It runs
 explicit early source repairs through normal hooks. The policy remains in effect
-for publication. The helper rejects reshaping, adoption, restore, undo and
-retargeting under this policy.
+for publication. Ancestry-verified metadata-only adoption can recover published
+fast-forwards without moving source or helper Git references or changing landing
+receipts. Adoption requires separate approval and invalidates validation.
+The helper rejects reshaping, restore, undo and retargeting under this policy.
 Review freezes and other safety requirements still apply. See
 [local-only sync](pr-graph/workflows.md#local-only-sync).
 
 Separate recovery approvals let the helper reopen a rejected original-owner
-resolution or checkpoint a checkout whose graph membership is stale. An exact
-plan must record the checkpoint's exact current branch and head. The helper also
-imports verified append-only graphs. Replacing divergent unpublished destination
-tips requires approval to retain them first. See the
+resolution or checkpoint a checkout whose graph membership is stale.
+The checkpoint plan must record the checkout's exact current branch and head.
+The helper also imports verified append-only graphs.
+Replacing divergent unpublished destination tips requires approval to retain
+them first. See the
 [recovery contracts](pr-graph/recovery.md#reconstruction-and-recovery).
 
 Explicit `--yolo` lets the agent approve pr-graph actions that would otherwise
@@ -444,9 +450,9 @@ objects or change state. It does not require branch freshness checks, renew
 freshness or authorize mutations. See the
 [interface and exit codes](../skills/pr-graph/references/commands.md#environment-preflight).
 
-When hosting is unavailable, use helper `status --graph <id> --offline` to inspect
-retained recovery diagnostics. It needs no freshness fetches or hosting calls
-and changes no state. Graph and journal fields contain retained evidence, not
+When hosting is unavailable, use the helper's `status --graph <id> --offline`
+to inspect retained recovery diagnostics. It needs no freshness fetches or
+hosting calls and changes no state. Graph and journal fields contain retained evidence, not
 verified remote facts, freshness, validation or readiness. The report does not
 authorize recovery. Online checks and later approvals remain unchanged. See
 [offline diagnostics](pr-graph/recovery.md#offline-recovery-diagnostics).

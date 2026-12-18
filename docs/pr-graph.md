@@ -38,7 +38,7 @@ child-process termination, it keeps the mutation lock. See the
 [deadline and recovery limitations](../skills/pr-graph/references/commands.md#execution-deadlines).
 
 The helper preserves exception messages in error reports. Quiet and progress
-modes return the same stable error codes. Both include bounded context with
+modes return the same stable error codes. Both include limited context with
 identifiers and evidence paths. `PR_GRAPH_UNKNOWN` identifies unclassified
 failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
@@ -60,7 +60,7 @@ preserve user work. It must pause when outcomes are uncertain.
 | [Validation](pr-graph/validation.md) | Standalone checks, bounded parallel execution, publish-first ordering and regression localization. |
 | [History](pr-graph/history.md) | Node history, interdiff, divergent versions, operation-wide diffs and portable evidence. |
 | [Authorization](pr-graph/authorization.md) | Interactive, auto and YOLO approval boundaries, plus progress reporting. |
-| [Recovery](pr-graph/recovery.md) | Freshness, undo for completed local operations, offline diagnostics, read-only storage inventory, opt-in conflict continuation, retained worktrees, adoption and graph import. |
+| [Recovery](pr-graph/recovery.md) | Freshness, undo for completed local operations, offline diagnostics, read-only storage inventory, opt-in conflict continuation, retained worktrees, ordinary and append-only metadata adoption, and graph import. |
 
 ## Example requests
 
@@ -77,8 +77,8 @@ Use [`storage`](pr-graph/recovery.md#retained-storage-inventory) to report retai
 file bytes and payload sharing. It does not fetch or repair state. Its report
 does not authorize cleanup.
 Use [`state-location`](pr-graph/recovery.md#shared-state-location) to inspect the
-configured state location. Sharing retained state through a directory across
-clones requires a separately approved location plan. The default state location
+configured state location. Approve a separate location plan before sharing
+retained state across clones through a directory. The default state location
 and execution resources remain local. Journals from another clone do not authorize
 execution recovery. Publication exclusions still apply.
 A request to inspect does not authorize repair or publication.

@@ -97,6 +97,28 @@ test("offline diagnostics retain standalone validation output and worker paths",
   assert.equal(operation.pendingValidation, null);
 });
 
+test("diagnostics preserve legacy keyed and missing validation results", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const graph = f.apply("split", { spec: f.spec }).graph;
+  const result = f.apply("validate", { graph: "example", selector: "node:a" });
+  const journal = state.readJson(state.journalFile(f.ctx, result.operation));
+  delete journal.validationWorkers;
+  for (const legacy of [undefined, {
+    a: { head: graph.nodes[0].head, status: "passed", checks: [] },
+  }]) {
+    journal.validationResults = legacy;
+    state.saveJournal(f.ctx, journal);
+    const retained = files(f.ctx.dir);
+    for (const offline of [true, false]) {
+      const operation = inspect(f.ctx, "example", { offline }).operations.find((j) => j.id === journal.id);
+      assert.deepEqual(operation.worktrees, []);
+      assert.deepEqual(operation.validationResults, legacy);
+    }
+    assert.deepEqual(files(f.ctx.dir), retained);
+  }
+});
+
 test("offline CLI only locates the repository and preserves locks, refs, index and dirty files", (t) => {
   const f = fixture({ names: ["a"], remote: true });
   t.after(() => f.dispose());

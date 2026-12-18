@@ -71,8 +71,9 @@ verifying that commands, checkout hooks and shared writable resources are safe
 to use concurrently. No separate parallel request is required. The skill uses
 serial execution when safety or resources are insufficient, only one node has
 checks, or the user requests it. Direct helper calls remain serial without an
-approved concurrency policy. Each node uses a separate worktree owned by the
-helper unless an approved environment policy permits reusing a prepared worker.
+approved concurrency policy. The helper uses a separate worktree that it owns
+for each node unless an approved environment policy permits reusing a prepared
+worker.
 An approved `--validation-environment <json>` policy lets the helper manage one
 to four owned validation workers. The policy identifies ignored cache directories
 and records exact environment, toolchain and configuration inputs. It sets a
@@ -91,8 +92,8 @@ The skill records the concurrency settings for standalone checks in an exact
 `{"maxParallel":2,"safety":"Reviewed commands and checkout hooks use only separate worktrees/caches and no shared writable resources."}`.
 
 The plan sets a limit of one to four concurrent checks. The usual limit is two,
-subject to the number of nodes with checks and the resource budgets. The plan
-records the task's reviewed concurrency assumptions. Normal exact-plan
+subject to the number of nodes with checks and the resource budgets. The agent
+reviews the concurrency assumptions and records them in the plan. Normal exact-plan
 approval applies. Worktree isolation or independent nodes alone do not prove
 safety. The helper preserves command order within each node. It limits the number
 of active nodes and runs their commands in rounds. Concurrent checks never share
@@ -100,10 +101,11 @@ writable workers or caches. Managed concurrency cannot exceed `maxWorkers`.
 Checks during reconstruction, publication and merging remain serial.
 Never add concurrency to an already approved plan.
 
-One coordinator records each command before execution. When an execution outcome
-is uncertain, the helper cancels other active checks and retains all output. It
-blocks continuation without recovery. Abort and cleanup require separate exact
-approval and verified termination of every child process.
+One coordinator records each command before execution.
+If the execution outcome is uncertain, the helper cancels other active checks
+and retains all output. It blocks continuation without recovery.
+Abort and cleanup require separate exact approval and verified termination
+of every child process.
 See [the concurrency contract](../../skills/pr-graph/references/validation.md#opt-in-bounded-parallel-standalone-validation)
 and [workload-specific measurements](../../skills/pr-graph/references/validation-parallel-performance.md).
 

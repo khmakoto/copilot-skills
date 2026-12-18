@@ -254,6 +254,91 @@ test("selective adoption preserves unpublished nodes and no-PR retired snapshots
   assert.equal(refId(f.root, `refs/pr-graph/${plan.approval}/adoption/${f.b.head}`), f.b.head);
 });
 
+function appendOnlyFixture(t) {
+  const f = selectiveFixture(t);
+  git(f.root, "update-ref", `refs/heads/${f.a.branch}`, f.rewritten, f.a.head);
+  f.graph.historyPolicy = "append-only";
+  state.save(f.ctx, f.graph);
+  return f;
+}
+
+test("append-only adoption records a published fast-forward without moving branches or losing prior snapshots", (t) => {
+  const f = appendOnlyFixture(t);
+  const refs = git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/");
+  const remote = git(f.root, "ls-remote", "--heads", "upstream");
+  const plan = f.plan();
+  assert.deepEqual(plan.updates, []);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.graph.historyPolicy, "append-only");
+  assert.equal(result.graph.nodes[0].head, f.rewritten);
+  assert.equal(result.graph.nodes[0].validation, null);
+  assert.equal(result.graph.nodes[2].validation, null);
+  assert.equal(result.graph.nodes[2].ready, false);
+  assert.deepEqual(result.graph.nodes[1], f.b);
+  assert.equal(result.graph.adoption.composition, "unverified");
+  assert.equal(result.graph.integration.verifiedAt, undefined);
+  assert.equal(refId(f.root, `refs/pr-graph/${plan.approval}/adoption/${f.a.head}`), f.a.head);
+  assert.equal(git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/"), refs);
+  assert.equal(git(f.root, "ls-remote", "--heads", "upstream"), remote);
+});
+
+test("append-only adoption recovers a published integration merge while preserving every source/helper ref", (t) => {
+  const f = appendOnlyFixture(t);
+  git(f.root, "push", "-q", "upstream", f.b.branch);
+  f.prs[f.b.pr.id].head = f.b.head;
+  f.graph.nodes[1].pr.head = f.b.head;
+  state.save(f.ctx, f.graph);
+  const main = git(f.root, "commit-tree", `${f.base}^{tree}`, "-p", f.base, "-m", "New main");
+  const target = git(f.root, "commit-tree", `${main}^{tree}`, "-p", main, "-m", "Later main");
+  const merged = git(f.root, "commit-tree", `${f.rewritten}^{tree}`,
+    "-p", f.rewritten, "-p", main, "-m", "Published main merge");
+  git(f.root, "push", "-q", "upstream", `${target}:trunk`, `${merged}:refs/heads/${f.a.branch}`);
+  git(f.root, "update-ref", `refs/heads/${f.a.branch}`, merged, f.rewritten);
+  f.prs[f.a.pr.id].head = merged;
+  f.prs[f.a.pr.id].base = main;
+  const spec = { id: f.graph.id, targetSnapshot: target,
+    nodes: f.graph.nodes.map((node) => ({ id: node.id, head: node.id === f.a.id ? merged : node.head,
+      base: node.id === f.a.id ? main : node.base, baseBranch: node.baseBranch })) };
+  const refs = git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/");
+  const remote = git(f.root, "ls-remote", "--heads", "upstream");
+  const plan = createPlan(f.ctx, "adopt", { graph: f.graph.id, spec });
+  assert.deepEqual(plan.updates, []);
+  const result = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.equal(result.graph.nodes[0].head, merged);
+  assert.equal(result.graph.nodes[0].base, main);
+  assert.equal(result.graph.targetSha, target);
+  assert.equal(result.graph.historyPolicy, "append-only");
+  assert.equal(result.graph.adoption.composition, "unverified");
+  assert.equal(git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/"), refs);
+  assert.equal(git(f.root, "ls-remote", "--heads", "upstream"), remote);
+});
+
+test("append-only adoption rejects local ref moves and rewritten published ancestry", (t) => {
+  const f = appendOnlyFixture(t);
+  git(f.root, "update-ref", `refs/heads/${f.a.branch}`, f.a.head, f.rewritten);
+  assert.throws(f.plan, /metadata-only.*cannot move/);
+  const rewritten = git(f.root, "commit-tree", `${f.a.head}^{tree}`, "-p", f.a.base, "-m", "Rewritten a");
+  git(f.root, "push", "-q", "--force-with-lease", "upstream", `${rewritten}:refs/heads/${f.a.branch}`);
+  git(f.root, "update-ref", `refs/heads/${f.a.branch}`, rewritten, f.a.head);
+  f.prs[f.a.pr.id].head = rewritten;
+  f.spec.nodes[0].head = rewritten;
+  const refs = git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/");
+  assert.throws(f.plan, /preserve recorded head ancestry/);
+  assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
+  assert.equal(git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/"), refs);
+});
+
+test("append-only adoption rechecks observed target ancestry before writing metadata", (t) => {
+  const f = appendOnlyFixture(t);
+  const advanced = git(f.root, "commit-tree", `${f.base}^{tree}`, "-p", f.base, "-m", "Advanced target");
+  git(f.root, "push", "-q", "upstream", `${advanced}:trunk`);
+  const plan = f.plan();
+  git(f.root, "push", "-q", "--force-with-lease", "upstream", `${f.base}:trunk`);
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /Append-only integration target left/);
+  assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
+  assert.equal(fs.existsSync(state.journalFile(f.ctx, plan.approval)), false);
+});
+
 test("selective adoption requires explicit valid selection and unchanged unselected observations", (t) => {
   const f = selectiveFixture(t);
   const selected = f.spec.nodes;
@@ -321,6 +406,16 @@ function landingFixture(t) {
   return { ...f, graph, prs, spec, a, b, c, landing,
     plan: () => createPlan(f.ctx, "adopt", { graph: graph.id, spec, landingsOnly: true }) };
 }
+
+test("append-only adoption refuses new landing receipts even in landing-only mode", (t) => {
+  const f = landingFixture(t);
+  f.graph.historyPolicy = "append-only";
+  state.save(f.ctx, f.graph);
+  const refs = git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/");
+  assert.throws(f.plan, /cannot reshape or change landing receipts/);
+  assert.deepEqual(state.load(f.ctx, f.graph.id), f.graph);
+  assert.equal(git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/"), refs);
+});
 
 test("landing-only adoption records a squash landing without changing owned deltas, refs or dirty work", (t) => {
   const f = landingFixture(t);

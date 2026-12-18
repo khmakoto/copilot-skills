@@ -203,7 +203,9 @@ authorization mode. Publication retains it without another flag, and plans pin
 it in their complete approval digest. It cannot be silently removed.
 
 The helper independently reconstructs the original prerequisite and owned trees
-and refuses mismatches against the recorded source. It then composes the approved
+against each node's recorded authored integration snapshot (falling back to the
+graph snapshot for legacy nodes) and refuses mismatches against the recorded
+source. It then composes the approved
 fresh trees normally. Where an old product or helper tip is not already an
 ancestor, it checks out that tip in the owned operation worktree, applies the
 exact delta to the independently approved tree through normal hooks, and joins
@@ -227,9 +229,13 @@ unchanged. Selective publication still requires exact published prerequisites:
 publishing only a repaired dependent cannot implicitly publish its newly
 realized prerequisite. Local-only sync still makes no hosted changes.
 
-The implementation supports sync, publication and verified local graph import,
-not reshaping, adoption, restore or retargeting of an append-only graph. Those
-unsupported operations are refused rather than replacing published history.
+The implementation supports sync, publication, ancestry-verified metadata-only
+adoption and verified local graph import, not reshaping, restore, undo or
+retargeting of an append-only graph. Adoption cannot move source/helper refs,
+change graph shape or landing receipts, or rewind source/base snapshots; it
+retains separate approval and invalidates validation/readiness without proving
+composition. See [adoption](recovery-commands.md#append-only-metadata-adoption).
+Unsupported operations are refused rather than replacing published history.
 Import retains append-only policy and requires published product/helper
 ancestry; its explicit preservation exception applies only to divergent
 unpublished destination tips. See [local import](recovery-commands.md#importing-a-newer-dag-from-another-local-clone).

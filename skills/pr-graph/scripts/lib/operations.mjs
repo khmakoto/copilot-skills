@@ -603,7 +603,8 @@ function operationDiagnostics(ctx, id, offline = false) {
         undo: { operation: j.plan.operation, refMoves: j.plan.refMoves, transaction: j.undoRefs ?? null },
       } : ["validate", "localize", "transform"].includes(j.plan.action) ? {
         worktrees: j.validationWorkers ? j.validationWorkers.map((worker) => worker.path) :
-          j.validationResults.filter((r) => r.worktree).map((r) => r.worktree),
+          (Array.isArray(j.validationResults) ? j.validationResults :
+            Object.values(j.validationResults ?? {})).filter((r) => r.worktree).map((r) => r.worktree),
         validationResults: j.validationResults, pendingValidation: j.pendingValidation ?? null,
         ...(j.plan.action === "localize" ? { localization: { diagnosticOnly: true, spec: j.plan.spec },
           pendingComposition: j.pendingComposition ?? null } : {}),

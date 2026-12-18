@@ -468,6 +468,16 @@ lose validation/readiness and combined caches are cleared. Unselected hosted
 head/target identities remain checked; this is not permission to ignore other
 external updates. Retired no-PR snapshots remain immutable.
 
+For an append-only graph, adoption is restricted to metadata-only recovery of
+already-published fast-forwards or integration merges. All local source/helper
+refs must already match the approved snapshots; no branch repair is permitted.
+Graph identity, target, namespace, membership, edges, base branches, retirement
+and landing receipts stay unchanged. Recorded heads and bases may only advance
+by ancestry. Application rechecks these restrictions and that the live target
+descends from both the pinned snapshot and the target observed during planning.
+New landings, including `--landings-only`, remain unsupported in this mode.
+General adoption retains its separate approval gate, including under auto mode.
+
 Application preserves the full previous manifest in its journal, pins old/new
 snapshots, and updates only listed unoccupied local branches in an expected-SHA
 Git transaction. An unchanged occupied branch and its dirty index/worktree are
@@ -488,8 +498,10 @@ separate approvals.
 ### Resuming or aborting an interrupted operation
 
 If a normal commit hook created a commit before the approved-tree check rejected
-its formatting, `plan resolve` can propose recording that existing commit.
-This requires the recorded hook-tree error, an empty conflict index, a clean
+its formatting or the cleanliness check found remaining worktree changes,
+`plan resolve` can propose recording that existing commit. Preserve and
+explicitly handle the remaining files first. This requires the recorded
+hook-tree or hook-cleanliness error, an empty conflict index, a clean
 owned worktree, exactly the pending parent, and the complete requested message.
 The new plan pins the full parent-to-result patch, HEAD, tree, and message.
 Review and approve that exact resolution separately; apply rechecks every pinned

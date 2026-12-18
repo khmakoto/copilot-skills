@@ -270,6 +270,22 @@ does not reconstruct or publish descendants or claim current integration
 freshness. Retired nodes without a PR may be retained in complete adoption;
 their snapshots remain immutable.
 
+### Append-only metadata adoption
+
+The same `plan adopt` command supports an append-only graph only for
+ancestry-verified metadata recovery of already-published fast-forwards or
+integration merges. Local source/helper refs must already match the approved
+snapshots: the plan cannot move them. Graph identity, target, helper namespace,
+membership, dependencies, base branches, retirement and landing receipts remain
+unchanged. Heads and bases may only remain equal or advance by ancestry.
+New landings, including `--landings-only`, are not supported under this policy.
+
+Application rechecks these restrictions and live target ancestry against both
+the pinned snapshot and the planning observation. It retains prior snapshots,
+clears affected validation/readiness and combined caches, and does not prove
+composition or freshness. General adoption still requires human approval in
+ordinary auto mode; append-only policy grants no new authorization.
+
 ### Landing-only adoption
 
 ```text

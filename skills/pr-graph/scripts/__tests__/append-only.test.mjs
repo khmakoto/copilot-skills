@@ -212,6 +212,50 @@ test("append-only sync refuses a recorded source tree that is not its retained o
   assert.equal(git(f.root, "show", `${node.branch}:unaccounted.txt`), "must not be discarded");
 });
 
+test("append-only original-tree proofs retain each node's authored integration snapshot", async (t) => {
+  for (const mode of ["per-node", "legacy", "wrong-base"]) {
+    await t.test(mode, (t) => {
+      const f = fixture({ names: ["a"] });
+      t.after(() => f.dispose());
+      const before = f.apply("split", { spec: f.spec }).graph;
+      const old = before.nodes[0];
+      assert.equal(old.integration.sha, before.targetSha);
+      const source = old.head;
+      git(f.root, "checkout", "trunk");
+      fs.writeFileSync(path.join(f.root, "advanced.txt"), "new integration snapshot\n");
+      git(f.root, "add", "advanced.txt");
+      git(f.root, "commit", "-qm", "advance integration metadata");
+      const target = git(f.root, "rev-parse", "HEAD");
+      git(f.root, "checkout", "source");
+      if (mode === "legacy") {
+        delete old.integration;
+      } else {
+        before.targetSha = target;
+        before.integration = { target: before.target, sha: target };
+      }
+      if (mode === "wrong-base") old.base = target;
+      save(f.ctx, before);
+      const plan = createPlan(f.ctx, "sync", {
+        graph: "example",
+        localOnly: true,
+        historyPolicy: "append-only",
+      });
+      if (mode === "wrong-base") {
+        assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true),
+          /Original prerequisite tree differs/);
+        assert.equal(git(f.root, "rev-parse", old.branch), source);
+        return;
+      }
+      const result = applyPlan(f.ctx, plan, plan.approval, true);
+      const node = result.graph.nodes[0];
+      assert.ok(ancestor(f.root, source, node.head));
+      assert.equal(node.integration.sha, target);
+      assert.equal(git(f.root, "show", `${node.head}:advanced.txt`), "new integration snapshot");
+      assert.equal(tree(f.root, node.head), tree(f.root, result.graph.combined));
+    });
+  }
+});
+
 test("append-only resume rechecks changed signing configuration instead of reusing successful joins", (t) => {
   const f = fixture({ names: ["a", "b"] });
   t.after(() => f.dispose());

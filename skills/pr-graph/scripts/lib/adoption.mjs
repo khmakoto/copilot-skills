@@ -44,10 +44,10 @@ function stablePr(pr, target) {
   return stable;
 }
 
-function landingTarget(ctx, graph, snapshot, observed, previous = snapshot) {
+function landingTarget(ctx, graph, snapshot, observed, previous = snapshot, label = "Landing-only") {
   const ancestor = (before, after) => {
     requireValue(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(after ?? ""),
-      "Landing-only adoption requires a live integration commit.");
+      `${label} adoption requires a live integration commit.`);
     if (before === after) return true;
     if (git.git(ctx.root, ["cat-file", "-e", `${after}^{commit}`], undefined, true).status === 0) {
       return git.ancestor(ctx.root, before, after);
@@ -55,7 +55,31 @@ function landingTarget(ctx, graph, snapshot, observed, previous = snapshot) {
     return provider(ctx, graph).mergeBase?.(before, after) === before;
   };
   requireValue(ancestor(snapshot, observed) && ancestor(previous, observed),
-    "Landing-only integration target left the pinned history; fetch and replan.");
+    `${label} integration target left the pinned history; fetch and replan.`);
+}
+
+function verifyAppendOnlyAdoption(ctx, previous, graph, updates) {
+  if (previous.historyPolicy !== "append-only") return;
+  requireValue(graph.historyPolicy === "append-only" && updates.length === 0,
+    "Append-only adoption is metadata-only and cannot move local source/helper refs.");
+  requireValue(graph.id === previous.id && graph.target === previous.target &&
+    graph.helperBranchPrefix === previous.helperBranchPrefix &&
+    graph.nodes.length === previous.nodes.length,
+  "Append-only adoption cannot change graph identity, target, namespace or membership.");
+  requireValue(git.ancestor(ctx.root, previous.targetSha, graph.targetSha),
+    "Append-only adoption cannot rewind the integration snapshot.");
+  for (const old of previous.nodes) {
+    const node = graph.nodes.find((candidate) => candidate.id === old.id);
+    requireValue(node && node.branch === old.branch && node.baseBranch === old.baseBranch &&
+      digest(node.dependencies) === digest(old.dependencies) &&
+      node.retired === old.retired && digest(node.landing ?? null) === digest(old.landing ?? null),
+    `Append-only adoption cannot reshape or change landing receipts: ${old.id}`);
+    for (const key of ["head", "base"]) {
+      requireValue(old[key] === node[key] || (old[key] && node[key] &&
+        git.ancestor(ctx.root, old[key], node[key])),
+      `Append-only adoption must preserve recorded ${key} ancestry: ${old.id}`);
+    }
+  }
 }
 
 export function createAdoptionPlan(ctx, options) {
@@ -200,6 +224,7 @@ export function createAdoptionPlan(ctx, options) {
   graph.integration = { target: graph.target, sha: target };
   graph.adoption = { composition: "unverified", observedAt: Date.now() };
   validateGraph(graph);
+  verifyAppendOnlyAdoption(ctx, previous, graph, updates);
   const plan = {
     action: "adopt", repository: ctx.root, common: ctx.common, previous,
     previousDigest: digest(previous), graph, facts, updates,
@@ -213,6 +238,9 @@ export function createAdoptionPlan(ctx, options) {
       "Preserve the full previous manifest in the operation journal and pin previous snapshots before any branch moves.",
       "Atomically update only the listed unoccupied local branches using expected-old-SHA checks.",
       "Do not change main/master, any worktree or index, remote refs, PR descriptions or draft states.",
+      ...(previous.historyPolicy === "append-only" ? [
+        "Append-only metadata recovery: require unchanged branch refs, graph shape and landing receipts, and descendant-only source/base snapshots. Preserve all prior snapshots.",
+      ] : []),
       `Clear validation, readiness and reconstruction signatures for ${[...invalidated].join(", ")}; clear combined/source snapshots. Dependency composition remains unverified.`,
     ],
     warnings: [
@@ -243,8 +271,13 @@ export function applyAdoptionPlan(ctx, plan) {
     return { graph: current, operation: plan.approval };
   }
   requireValue(digest(current) === plan.previousDigest, "Graph changed; prepare a new adoption plan.");
+  verifyAppendOnlyAdoption(ctx, current, plan.graph, plan.updates);
   const facts = observations(ctx, plan.graph, plan.previous);
   assertFrozenObservations(current, facts);
+  if (current.historyPolicy === "append-only") {
+    landingTarget(ctx, plan.graph, plan.graph.targetSha, facts.remote[plan.graph.target],
+      plan.facts.remote[plan.graph.target], "Append-only");
+  }
   if (plan.landingsOnly) {
     requireValue(plan.updates.length === 0, "Landing-only adoption cannot move source refs.");
     landingTarget(ctx, plan.graph, plan.graph.targetSha, facts.remote[plan.graph.target],
