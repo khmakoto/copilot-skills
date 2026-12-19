@@ -30,7 +30,7 @@ See [the full ownership contract](../../skills/pr-graph/references/safety-and-re
 Per-node reports separate integration freshness, branch identity, and
 validation status. For integration branches named `main` or `master`, the helper
 allows a 3-hour freshness grace for verified forward movement. This avoids
-repeated source rewrites during review. It does not apply to merging.
+repeated source rewrites during review. The grace does not apply to merging.
 
 The grace period starts when the latest successful fetch of the current tip
 began, as recorded by the helper. It does not start at fetch completion or plan
@@ -122,7 +122,7 @@ node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" status --repo "<repo>
 
 The report includes the saved graph, operation identifiers and statuses,
 recorded errors, pending changes and retained worktree locations. It also lists
-interrupted initial operations before the helper saves a graph. The command
+initial operations interrupted before the helper saved a graph. The command
 needs no freshness fetches. It does not invoke hosting tools, read Git objects,
 refresh the index, acquire locks, change files or move Git references. The helper
 reports malformed state and missing retained payloads as errors, not an empty

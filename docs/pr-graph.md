@@ -153,10 +153,10 @@ It never renews freshness.
 
 ## Requirements and validation
 
-The helper requires Node.js 22+ and Git 2.31+. Hosted operations require
-authenticated `gh` or `az` for the selected provider. The helper needs no
-dependency installation or build step. Install the complete `skills/pr-graph/`
-directory globally using the [README installation instructions](../README.md#installation).
+The helper requires Node.js 22 or later and Git 2.31 or later. Hosted
+operations require authenticated `gh` or `az` for the selected provider. The
+helper needs no dependency installation or build step. Install the complete
+`skills/pr-graph/` directory globally using the [README installation instructions](../README.md#installation).
 Its scripts use resources in the installed skill directory, not the managed
 repository. See the references for
 [operation plans](../skills/pr-graph/references/commands.md),
@@ -198,7 +198,7 @@ With no options it runs the complete suite, longest test files first.
 
 The runner handles `--test-shard=<index>/<total>` itself rather than using Node's
 file-index sharding. It packs whole test files into shards by their recorded
-durations in `skills/pr-graph/scripts/test-timings.json`, so the shards are
+durations in `skills/pr-graph/scripts/test-timings.json`. The shards are
 disjoint and together cover every discovered file. Files without a recorded
 duration get the median weight. For example,
 `node skills/pr-graph/scripts/test.mjs --test-shard=1/4` replays one Windows
