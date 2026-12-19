@@ -99,12 +99,12 @@ task constraints. File counts do not determine whether to delegate. One agent
 handles small or tightly coupled changes and serial requests. If delegation is
 unavailable, the agent analyzes directly.
 
-Each analysis task records the exact source base and head commits. It also
-records the relevant graph identity. Analysts propose owned changes and recommend
-checks. They cite producers and consumers, identify interactions with other tasks
-and report gaps.
-They cannot execute repository code, hooks or validation. They cannot write
-files, move Git references, change graph or hosted state, or approve plans.
+Each analysis task records the exact source base and head commits and the
+relevant graph identity. Analysts propose owned changes and recommend checks.
+They cite producers and consumers, identify interactions with other tasks and
+report gaps. They cannot execute repository code, hooks or validation.
+They cannot write files, move Git references, change graph or hosted state,
+or approve plans.
 
 One coordinator checks that each intended change has exactly one owner. The
 coordinator reconciles shared contracts and assesses the complete proposed graph
@@ -196,9 +196,8 @@ or authorization. History archives retain evidence only. See the
 `dependencies --graph <id>` produces a read-only JSON report. It separates
 transitively redundant edges from sequencing candidates that need assessment.
 For each redundant edge, it lists an alternate path between the prerequisite
-and consumer.
-For each hypothetical edge removal, it lists the exact affected nodes and their
-prerequisite closures before and after removal. A closure contains all direct
+and consumer. For each hypothetical edge removal, it lists the exact affected
+nodes and their prerequisite closures before and after removal. A closure contains all direct
 and transitive prerequisites. The report shows dependency eligibility
 based on recorded landing receipts.
 
@@ -214,10 +213,9 @@ the [scaling measurements and limits](../../skills/pr-graph/references/dependenc
 
 The agent reviews the exact owned patches, producers, consumers and tests before
 proposing a change. It checks the reason for each edge. Edits in the same file
-need not conflict.
-Edits in different files need not be independent. Clean application or passing
-checks alone do not prove independence. A redundant edge may document
-intent. If evidence is missing, the agent reports the gap rather than
+need not conflict. Edits in different files need not be independent.
+Clean application or passing checks alone do not prove independence.
+A redundant edge may document intent. If evidence is missing, the agent reports the gap rather than
 recommending removal.
 
 Consider a chain where `a` is a prerequisite of `b`, and `b` is a prerequisite
@@ -435,11 +433,10 @@ plan. Do not retry the join automatically. See the
 The [append-only measurements](../../skills/pr-graph/references/append-only-performance.md)
 cover batched fingerprint reads under the same requirements.
 
-The agent checks the journal during preflight to determine why branches differ.
-It distinguishes approved local reconstruction awaiting publication from
-unexplained changes.
-The preflight does not push or repair branches in either case. Both cases require
-helper planning and authorization.
+During preflight, the agent checks the journal to distinguish approved local
+reconstruction awaiting publication from unexplained branch changes.
+Preflight does not push or repair branches in either case. Both require helper
+planning and authorization.
 
 Local-only sync does not upload images or edit descriptions.
 Selective publication refreshes only selected pull requests. Refreshes outside

@@ -29,7 +29,7 @@ machine requires approval. Footer refreshes leave completed Azure DevOps
 pull request descriptions unchanged. The skill labels those diagrams as
 historical snapshots.
 
-Use the helper's `--execution-limits <json>` option to set subprocess deadlines.
+Set subprocess deadlines with the helper's `--execution-limits <json>` option.
 Approved plans record separate `readMs`, `writeMs` and `validationMs` limits.
 The `apply` and `continue` commands use those exact values. Commands without a
 limit run without a deadline. After a timeout, the helper retains execution
@@ -87,7 +87,7 @@ approval. See [auto mode](pr-graph/authorization.md#auto-mode-and-progress) and
 [YOLO mode](pr-graph/authorization.md#yolo-mode) before letting the agent approve
 actions.
 
-To check installation prerequisites, use this request:
+Check installation prerequisites without fetching or installing:
 
 ```text
 /pr-graph Check local prerequisites for this repository without fetching or installing anything.
@@ -106,8 +106,6 @@ It never renews freshness.
 ```
 
 ## Detailed topics
-
-The topic links below preserve the original guide's section anchors.
 
 ### Workflows
 
@@ -180,13 +178,12 @@ with the selected `--remote`. For Azure DevOps, the command also checks the
 installed DevOps extension. It never installs extensions. Unsupported executable
 launchers require separately approved setup. Do not use shell workarounds.
 
-The JSON report marks prerequisites as passing, failed or unverified. The command
-exits with code 0 for passing checks, 1 for failed checks and 2 for unverified
-checks. Authentication and live provider capabilities remain unverified even
-when local checks pass. The command does not install tools, fetch objects or
-change Git references, configuration or graph state.
-It does not run graph `doctor`, inspect retained operations offline or authorize
-mutations. See the
+The JSON report marks prerequisites as passing, failed or unverified. Exit codes
+are 0 for passing checks, 1 for failed checks and 2 for unverified checks.
+Passing local checks do not verify authentication or live provider capabilities.
+The command does not install tools, fetch objects or change Git references,
+configuration or graph state. It does not run graph `doctor`, inspect retained
+operations offline or authorize mutations. See the
 [preflight interface](../skills/pr-graph/references/commands.md#environment-preflight).
 
 From the repository root, run the helper's local Git and provider-fixture tests:

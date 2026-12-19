@@ -53,8 +53,7 @@ terminal output, application programming interfaces and agent workflows.
 
 The skill records decisions, proposed defaults, and assumptions separately.
 It defines the scope, non-goals, observable acceptance criteria, and validation
-plans.
-The user must resolve choices that affect the design before approving it.
+plans. The user must resolve choices that affect the design before approving it.
 
 The workflow is read-only. The user must approve the final design. That approval
 does not authorize implementation, saving a document, running validation, or
@@ -106,7 +105,7 @@ The skill uses a code-review agent to review a GitHub or Azure DevOps pull reque
 or a local Git branch. It reports defects, regressions, vulnerabilities,
 compatibility problems and gaps in test coverage.
 
-The agent reviews every changed hunk. It checks state and lifecycle behavior.
+The agent reviews every changed hunk and checks state and lifecycle behavior.
 It checks whether tests are valid and which behavioral branches they cover.
 When needed, it runs focused checks for user interface interactions,
 wrappers and adapters, design systems, reactive state, service contracts and
@@ -124,11 +123,9 @@ text before the skill posts it.
 ## `pr-walkthrough`
 
 The skill builds a walkthrough for manual review of a GitHub or Azure DevOps pull
-request or a branch in the current local repository. It orders review stops by
-their dependencies and makes no changes.
-
-The walkthrough explains what to review and how the changes depend on each other.
-It splits files with substantial behavior into separate review stops.
+request or a branch in the current local repository. It explains what to review
+in dependency order and makes no changes. It splits files with substantial
+behavior into separate review stops.
 
 ```text
 /pr-walkthrough <GitHub-or-Azure-DevOps-PR-URL | local-branch-name>
@@ -145,11 +142,10 @@ Each pull request shows only its node's own changes without requiring upstream
 push access. See [fork constraints](../skills/pr-graph/references/providers.md#fork-pull-requests).
 
 For large changes, the agent may assign independent questions to read-only
-analysts when its permissions allow. Each task has a defined scope and resource
-limit. One agent handles small or tightly coupled changes.
-Each task records exact source commits and graph identities.
-One coordinator resolves ownership and dependencies across tasks before
-preparing a helper plan.
+analysts when its permissions allow. Each task records its scope, resource limit,
+exact source commits and graph identities. One agent handles small or tightly
+coupled changes. One coordinator resolves ownership and dependencies across
+tasks before preparing a helper plan.
 Analysts cannot execute repository code or checks, change files or other state,
 or approve plans. The workflow requires no particular runtime or model.
 Its synthetic evaluation does not show a speedup. See
@@ -195,8 +191,8 @@ See [local undo](pr-graph/recovery.md#undo-completed-local-operations).
 The read-only `operation-diff` command reports graph and node changes for a
 retained operation. It includes lineage, validation and readiness evidence.
 It distinguishes verified publication from planned effects, interrupted
-candidate states and attempted remote writes. It reports missing evidence.
-It does not infer success. Reading the report does not authorize undo or renew
+candidate states and attempted remote writes. It reports missing evidence
+without inferring success. Reading the report does not authorize undo or renew
 freshness. The report does not prove that a merge is safe.
 
 The read-only `divergence` command compares competing versions of one logical
@@ -325,8 +321,8 @@ operation. It leaves ownership unassigned.
 Applying edits requires a separate exact absorb plan with semantic ownership
 evidence and complete-tree proofs. A failed validation check never authorizes
 fixes. In ordinary auto mode, the user must approve proposal execution. A
-proposal does not authorize source changes or publication. It does not authorize
-validation or readiness receipts, or cleanup. See
+proposal does not authorize source changes, publication, validation or readiness
+receipts, or cleanup. See
 [content-transformation proposals](pr-graph/workflows.md#propose-content-transformations).
 
 When you request a regression investigation, approve a separate
@@ -517,9 +513,27 @@ than a fixed local copy. If the fetch fails or returns incomplete or unexpected
 content, the skill stops. It does not invent rules, substitute cached rules, or
 send the user's text or repository content upstream.
 
-The upstream rules remain subject to higher-priority instructions and the user's
-scope and tone constraints. Fetching the rules does not authorize running upstream
-scripts, unrelated edits, commits, or publication.
+The skill also selects a bundled personal-style reference:
+
+- [Document style](../skills/unslop/references/document-style.md) preserves precise
+  credit, engineering explanations, status distinctions, uncertainty, technical
+  terms, document-specific structure, and supported reflections.
+- [Message style](../skills/unslop/references/message-style.md) preserves brief
+  warmth, polite requests, open questions, reasoned disagreement, lightweight
+  chat structure, and specific invitations to respond.
+
+Selection follows the intended use, not just the delivery channel. A formal
+proposal sent by email uses document style; routine emails and meeting
+invitations use message style. An explicit user choice takes precedence, and
+mixed inputs are handled per item or passage. The references preserve existing
+voice rather than requiring stylistic additions.
+
+Subject to higher-priority instructions, the user's explicit scope and tone
+constraints take precedence over the selected personal style, which takes
+precedence over upstream rules. The references are self-contained and do not
+require access to personal repositories, email, or chat history. They do not
+replace a failed upstream fetch. Fetching the rules does not authorize running
+upstream scripts, unrelated edits, commits, or publication.
 
 ```text
 /unslop [text or paths] [tone or scope constraints]
