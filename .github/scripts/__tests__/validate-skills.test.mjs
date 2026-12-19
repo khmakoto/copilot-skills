@@ -111,6 +111,18 @@ test("rejects missing or mismatched required metadata", () => {
   assert.ok(messages.includes("skills/gamma/SKILL.md:3: 'description' must be a single-line value, not a YAML block scalar"));
 });
 
+test("enforces SKILL.md size budgets with per-skill legacy ceilings", () => {
+  const root = fixture({
+    "skills/beta/SKILL.md": `---\nname: beta\ndescription: Model-selectable skill.\n---\n\n${"x".repeat(200)}\n`,
+  });
+  const budget = (exceptions) => validateRepository(root, { policy, sizeBudget: { maxBytes: 150, exceptions: { alpha: 10_000, ...exceptions } } });
+  assert.deepEqual(budget({}), [
+    { file: "skills/beta/SKILL.md", line: 1, message: "SKILL.md is 258 bytes; the limit is 150. Move detailed contracts into references/ and route to them from the entry point" },
+  ]);
+  assert.deepEqual(budget({ beta: 300 }), []);
+  assert.equal(budget({ beta: 255 })[0].message.startsWith("SKILL.md is 258 bytes; the limit is 255."), true);
+});
+
 test("detects direct execution despite Windows drive-letter case differences", () => {
   assert.equal(isEntryPoint("c:\\repo\\.github\\scripts\\validate-skills.mjs", "file:///C:/repo/.github/scripts/validate-skills.mjs", "win32"), true);
   assert.equal(isEntryPoint("C:\\repo\\other.mjs", "file:///C:/repo/.github/scripts/validate-skills.mjs", "win32"), false);
