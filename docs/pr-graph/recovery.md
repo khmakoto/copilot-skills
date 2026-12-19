@@ -32,8 +32,8 @@ validation status. For integration branches named `main` or `master`, the helper
 allows a 3-hour freshness grace for verified forward movement. This avoids
 repeated source rewrites during review. It does not apply to merging.
 
-The grace period starts at the recorded start time of the latest successful
-fetch of the current tip. It does not start at fetch completion or plan
+The grace period starts when the latest successful fetch of the current tip
+began, as recorded by the helper. It does not start at fetch completion or plan
 application. Merge always requires the current integration tip. Other
 integration branch names have no grace.
 
@@ -94,8 +94,8 @@ and worktrees.
 It never moves integration or backup branches.
 
 The plan records exact manifests, local references and retained commit and tree
-proofs. When you apply the plan, the helper rechecks them. It changes references
-in one atomic transaction through normal reference hooks.
+proofs. During apply, the helper rechecks them and changes references in one
+atomic transaction through normal reference hooks.
 Undo needs no network, hosting authentication or freshness preflight.
 It runs no stored checks or reconstruction commands.
 Restored verification timestamps and receipts remain historical.
@@ -263,9 +263,9 @@ Normal exact recovery approvals still apply. JSON is the default. See the
 Use a separately approved `resolve` plan to record a hook-created commit
 rejected by the approved-tree or worktree-cleanliness check.
 Preserve and explicitly handle any remaining worktree changes before preparing
-the plan. Recovery requires
-a clean worktree owned by the operation. The commit must have the exact pending
-parent and full message. The plan records HEAD, the tree, and the complete
+the plan. Recovery requires a clean worktree owned by the operation.
+The commit must have the exact pending parent and full message.
+The plan records HEAD, the tree, and the complete
 parent-to-commit patch. The `apply` command rechecks those inputs without
 rewriting the commit or bypassing hooks.
 Continuation never accepts the change without approval. A refused continuation
@@ -407,8 +407,8 @@ operation in the source clone. Their recorded publication must remain unchanged.
 
 The helper preserves prior snapshots and the destination's remote and backup
 settings. It updates only approved, unoccupied local branches in an atomic
-transaction. It never pushes, edits pull requests or changes integration branches
-or worktrees. It never uploads backups or executes imported commands.
+transaction. It never pushes, edits pull requests, changes integration branches
+or worktrees, uploads backups or executes imported commands.
 It clears imported validation commands and results, readiness, freshness
 timestamps, and composition evidence.
 Configure validation before subsequent source-changing operations. Resume

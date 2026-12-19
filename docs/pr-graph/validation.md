@@ -60,9 +60,9 @@ the original checks by zero-based index. For example:
 
 `{"operation":"<digest>","checks":[{"node":"model","index":2}]}`.
 
-The helper reruns only the named recorded failures at the exact current heads.
-Commands remain unchanged. The helper records diagnostic results in the journal.
-Graph validation, readiness and historical outcomes remain unchanged. See the
+The helper reruns only the named recorded failures at the exact current heads,
+using the original commands. It records diagnostic results in the journal without
+changing graph validation, readiness or historical outcomes. See the
 [full diagnostic contract](../../skills/pr-graph/references/validation.md#diagnostic-only-failed-check-reruns).
 
 Ordinary validation reruns all configured checks, even previously successful checks.
@@ -87,7 +87,7 @@ it reports remaining nodes as unavailable. It does not add workers or clean outp
 Clean mode starts each node in a fresh worker without inherited artifacts.
 See the validation contract for the policy schema and metrics.
 
-The skill records the concurrency settings for standalone checks in an exact
+The skill records standalone-check concurrency settings in an exact
 `--validation-concurrency <json>` policy. For example:
 `{"maxParallel":2,"safety":"Reviewed commands and checkout hooks use only separate worktrees/caches and no shared writable resources."}`.
 
@@ -165,9 +165,10 @@ array, the candidate combinations and the trial limit. Each candidate must
 include every active prerequisite of its nodes. Review these details before
 approving the exact digest.
 
-The helper tests the baseline without active node changes, then each candidate.
-It runs trials serially in new worktrees that it owns. It applies the exact
-node patches with normal hooks and signing, without changing product branches.
+The helper first tests the baseline without active node changes, then tests each
+candidate. It runs trials serially in new worktrees that it owns. It applies the
+exact node patches with normal hooks and signing, without changing product
+branches.
 Choose one to three repetitions to check for differing outcomes.
 The limit is 32 trials, including baseline trials. Optional execution deadlines
 limit command duration. The trial count does not limit duration.

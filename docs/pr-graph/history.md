@@ -15,9 +15,9 @@ commit hashes change.
 
 Receipts record the before and after snapshots. The helper keeps these receipts
 in the local clone and retains available commits through Git references.
-The command reports missing evidence, including gaps in legacy records. It
-reports where an import or restore interrupts the available history. It does not
-repair these gaps.
+The command reports missing evidence, including gaps in legacy records and
+interruptions in history caused by imports or restores. It does not repair
+these gaps.
 
 The helper stores large plans, patches, snapshots and execution evidence in
 shared payloads addressed by digest. It verifies and expands each payload before
@@ -62,11 +62,11 @@ report. Ordinary `view --graph <id>` continues to inspect live state.
 
 The historical view shows dependencies, titles, recorded branches and pull request
 metadata. It includes retired nodes, landings and records of splits and folds.
-The report labels snapshots as persisted, unproven candidates or unavailable.
-It reports recorded operation status separately. A receipt alone does not prove
+The report labels snapshots as persisted, unproven candidates or unavailable,
+separately from the recorded operation status. A receipt alone does not prove
 that the helper saved a snapshot. A saved snapshot does not prove that the
-operation completed.
-The report identifies missing evidence and gaps in legacy records.
+operation completed. The report identifies missing evidence and gaps in legacy
+records.
 Conflicting snapshots and unknown operation identifiers are errors.
 The helper does not select the newest snapshot or substitute the current graph.
 
@@ -131,9 +131,9 @@ digest from `status`, `history` or an `apply` result. The command defaults to JS
 Use `--format text` to group graph changes and node comparisons with patches.
 
 The report separates authored patch changes from changes to realized bases and
-heads. It lists the nodes the operation added, removed or retired. It
-reports split and fold lineage, dependencies, metadata and changes that
-invalidate validation. It reports changes to readiness and landing records.
+heads. It lists the nodes the operation added, removed or retired. It reports
+split and fold lineage, dependencies and metadata. It identifies changes that
+invalidate validation and changes to readiness and landing records.
 It compares retained before and after snapshots. It does not use the current graph.
 It separates the planned graph and intended effects from execution records.
 

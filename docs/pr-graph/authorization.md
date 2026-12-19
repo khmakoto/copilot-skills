@@ -29,11 +29,10 @@ may abort locally to replan when there are no remote effects.
 The agent may apply requested absorb plans when ownership is
 unambiguous. It may remove requested metadata for retired, unpublished nodes.
 Routine backup uploads require prior user approval for the destination, access,
-and content scope, including unpublished committed history.
-The destination, access, and content scope must remain unchanged.
-An enabled backup in the manifest is not enough. Requested, verified backup
-downloads may write only private local Git references. They must not restore
-branches or execute commands.
+and content scope, including unpublished committed history. All three must
+remain unchanged. An enabled backup in the manifest is not enough.
+Requested, verified backup downloads may write only private local Git references.
+They must not restore branches or execute commands.
 
 Use `abort --retain-published-refs` after verification to stop an interrupted
 first publication and replan without removing Git references or resources.
@@ -123,9 +122,8 @@ The record must identify the destination path, clone, hosting repository,
 Git reference or pull request. The agent records all data to retain and its
 storage cost.
 
-The agent must identify these details from the user's task and verified context.
-The details must be unambiguous.
-The agent then approves the exact payload without another prompt.
+The agent must identify these details unambiguously from the user's task and
+verified context before approving the exact payload without another prompt.
 This approval covers the history-transfer opt-in or any necessary exclusion
 release.
 An explicit "keep local" constraint still forbids release. The agent asks the
@@ -155,9 +153,8 @@ are unsafe. It stops if freshness checks, validation or hooks fail. The helper
 blocks the operation when provider-policy results are unknown, pending or failed.
 The agent may diagnose the failure and approve a supported fix within the task's
 scope when the evidence justifies it. After a fix, it reruns checks.
-It never retries writes whose outcomes are unknown.
-It never bypasses policies. The helper reports progress and verified completion
-in both YOLO and auto modes.
+It never retries writes whose outcomes are unknown or bypasses policies.
+The helper reports progress and verified completion in both YOLO and auto modes.
 
 See the [behavioral regression scenarios](../../skills/pr-graph/references/approval-scenarios.md)
 for expected mode isolation and blocker behavior.
