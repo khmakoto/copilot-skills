@@ -109,7 +109,17 @@ function main(inputs) {
   process.stdout.write(`Updated ${path.relative(process.cwd(), manifestPath)} from ${recordings.length} recording(s).\n`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Compare real paths: the invoked path may traverse symlinks (such as macOS /var -> /private/var).
+function invokedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   try {
     main(process.argv.slice(2));
   } catch (error) {
