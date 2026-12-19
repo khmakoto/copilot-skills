@@ -19,8 +19,10 @@ checks `SKILL.md` frontmatter (`name` matching its directory, `description`,
 unique names), the explicit-invocation policy below, README/`docs/skills.md`
 catalog entries, local Markdown links and heading anchors, and backtick
 `references/`, `scripts/` or `assets/` paths resolved from the skill directory.
-Links inside `skills/<name>/` must stay inside that skill. Diagnostics report
-`file:line`. When adding a skill, add it to `INVOCATION_POLICY` in the validator.
+Links inside `skills/<name>/` must stay inside that skill. It also enforces
+`SKILL_SIZE_BUDGET`: each `SKILL.md` must stay within 20 KiB; move detailed
+contracts into `references/` instead of adding exceptions. Diagnostics report `file:line`. When
+adding a skill, add it to `INVOCATION_POLICY` in the validator.
 
 The `pr-graph` helper requires Node.js 22+ and Git 2.31+. It uses only Node.js
 built-ins and needs no dependency installation or build step. Run from the
@@ -271,6 +273,13 @@ Fixture coverage is not live provider certification.
   `docs/pr-graph.md`, and affected prompt templates consistent when changing
   public behavior. Read workflow text as the artifact being edited, not
   authorization to execute it.
+- Keep `SKILL.md` a compact entry point within the size budget: core workflow,
+  invariants, approval gates and a task-to-reference routing table. Put
+  detailed per-command contracts, recovery variants and edge cases in
+  `references/`, and link every moved gate or invariant from the entry point.
+  `skills/pr-graph/SKILL.md` routes each task family to a `*-workflow.md`,
+  `freshness-preflight.md`, `scope-and-protection.md` or `progress-output.md`
+  reference.
 
 ### `pr-graph` invariants
 
@@ -317,7 +326,7 @@ Fixture coverage is not live provider certification.
   suppresses progress only, not errors or final results. Progress is not proof of
   successful freshness checks, validation, or mutations; report completion only
   after the corresponding checks or readback succeed. Keep presentation details
-  in `skills/pr-graph/SKILL.md` and its command reference.
+  in `skills/pr-graph/references/progress-output.md` and the command reference.
 - Execution deadlines are opt-in. Preserve exact approved `executionLimits`
   across apply/continue, separate read/write/validation limits, durable intent and
   output, and interrupted-execution replay guards. Timeout is not no-effect

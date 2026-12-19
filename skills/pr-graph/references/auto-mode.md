@@ -58,7 +58,7 @@ and its references for:
   attachment workflow with repository-appropriate access, and exact managed
   description updates preserving human content.
 - Low-risk parallel preparation during a conflict stop or long serial step, as
-  defined in [conflict recovery](../SKILL.md#6-recovery-and-portability). It
+  defined in [conflict recovery](recovery-workflow.md#conflicts-and-parallel-preparation). It
   writes only disposable scratch locations and never stages, approves or applies
   a resolution, runs setup or hooks, or contends with active checks.
 
@@ -239,6 +239,6 @@ separate approval boundaries and exact helper-plan digests. After approval,
 reassess pinned inputs and freshness headroom before expensive execution.
 
 Keep auto-approved plans and digests in session artifacts for inspection, but show
-progress according to the [output contract](../SKILL.md#progress-output) and a
+progress according to the [output contract](progress-output.md) and a
 final result/blocker summary. Informational warnings alone do not require a prompt;
 a warning requiring a decision, exceeding scope, or violating a safety constraint does.

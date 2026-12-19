@@ -818,7 +818,7 @@ requires the previous error-only stderr contract. Progress never changes a
 plan, approval digest, validation identity, or mutation authorization.
 
 Before invoking any repository inspection or mutation command, complete the
-skill's [branch freshness preflight](../SKILL.md#0-mandatory-branch-freshness-preflight).
+skill's [branch freshness preflight](freshness-preflight.md).
 Check local DAG branches, the actual target, and existing `main`/`master`
 branches against freshly fetched tips, and obtain approval for required
 fast-forwards. An integration target named exactly `main` or `master` may
