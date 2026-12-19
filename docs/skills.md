@@ -152,7 +152,7 @@ One coordinator resolves ownership and dependencies across tasks before
 preparing a helper plan.
 Analysts cannot execute repository code or checks, change files or other state,
 or approve plans. The workflow requires no particular runtime or model.
-The evaluation does not establish a speedup. See
+Its synthetic evaluation does not show a speedup. See
 [graph design analysis](pr-graph/workflows.md#optional-read-only-dag-design-analysis).
 
 The read-only `dependencies` command reports redundant edges and their alternate
@@ -387,8 +387,8 @@ that release only within established disclosure limits. These exclusions
 do not detect secrets or protect against external tools. See the
 [policy contract](../skills/pr-graph/references/publication-exclusions.md).
 
-Review freezes protect authored content and identity or an exact realized review
-snapshot and its review configuration. Authored-content freezes allow
+A review freeze protects either authored content and identity, or an exact
+realized review snapshot with its review configuration. Authored-content freezes allow
 reconstruction. Exact-review-snapshot freezes block indirect prerequisite
 reconstruction. Separate digest-bound `review-freeze` plans freeze or unfreeze
 nodes and retain history. Ordinary auto mode requires human approval for both

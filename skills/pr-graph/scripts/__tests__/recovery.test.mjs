@@ -6,7 +6,7 @@ import os from "node:os";
 import { fixture, git } from "./fixtures.mjs";
 import { context, tree, refId, ancestor } from "../lib/git.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
-import { load, save, graphFile, journalFile, readJson } from "../lib/state.mjs";
+import { load, save, graphFile, journalFile, readJson, saveJournal } from "../lib/state.mjs";
 import { digest } from "../lib/graph.mjs";
 import { history, interdiff } from "../lib/history.mjs";
 
@@ -584,6 +584,38 @@ test("a cleanliness-rejected hook commit requires preserved output and exact res
   assert.equal(done.graph.nodes[0].head, head);
   assert.equal(git(pending.worktree, "rev-parse", "HEAD"), head);
   assert.equal(fs.readFileSync(preserved, "utf8"), "generated declaration\n");
+});
+
+test("a premature continue keeps a rejected hook commit recordable", async (t) => {
+  for (const mode of ["current", "legacy-journal"]) {
+    await t.test(mode, (t) => {
+      const f = fixture({ names: ["a"] });
+      t.after(() => f.dispose());
+      f.spec.source = undefined;
+      const marker = path.join(f.dir, "generated-once");
+      fs.writeFileSync(path.join(f.root, ".git", "hooks", "pre-commit"),
+        `#!/bin/sh\nif ! test -f '${marker}'; then printf 'generated declaration\\n' > generated.d.ts; printf done > '${marker}'; fi\n`,
+        { mode: 0o755 });
+      const original = createPlan(f.ctx, "init", { spec: f.spec });
+      assert.throws(() => applyPlan(f.ctx, original, original.approval, true), /hooks left worktree changes/);
+      const pending = inspect(f.ctx, "example").operations[0];
+      const head = git(pending.worktree, "rev-parse", "HEAD");
+      fs.renameSync(path.join(pending.worktree, "generated.d.ts"), path.join(f.dir, "preserved-generated.d.ts"));
+      assert.throws(() => applyPlan(f.ctx, original, original.approval, true), /has a pending change/);
+      const journal = readJson(journalFile(f.ctx, original.approval));
+      if (mode === "current") {
+        assert.equal(journal.error, "Commit hooks left worktree changes; inspect before continuing.");
+      } else {
+        // Earlier helpers replaced the hook failure with the pending-change refusal.
+        journal.error = `Operation has a pending change in ${pending.worktree}; inspect it and approve resolve, or abort.`;
+        saveJournal(f.ctx, journal);
+      }
+      const resolution = createPlan(f.ctx, "resolve", { operation: original.approval });
+      assert.equal(resolution.existingCommit.head, head);
+      applyPlan(f.ctx, resolution, resolution.approval, true);
+      assert.equal(applyPlan(f.ctx, original, original.approval, true).graph.nodes[0].head, head);
+    });
+  }
 });
 
 test("hook-created resolution refuses an unrelated commit and changed approved HEAD", (t) => {

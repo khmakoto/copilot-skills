@@ -21,7 +21,7 @@ After verifying that the owner has died on the same host and every recorded
 child has stopped, prepare `plan unlock --graph <id>`. Approve and apply that
 exact plan. Unlock does not abort an operation or remove its worktrees.
 A legacy `mutation.lock` still blocks every graph. Omit `--graph` only to unlock
-that legacy lock. If no legacy lock exists, this targets a retained repository
+that legacy lock. If no legacy lock exists, the plan targets a retained repository
 coordinator lock instead. Do not run old and new helper versions concurrently.
 See [the full ownership contract](../../skills/pr-graph/references/safety-and-recovery.md#state-and-approvals).
 
@@ -84,8 +84,9 @@ Use undo to restore the manifest saved before a completed local operation and
 its exact node and helper branch references. Supported operations are `add`,
 `deps`, `split-node`, `fold`, `remove`, `absorb`, `sync` and `undo`.
 The helper refuses undo after recorded remote writes or write attempts.
-It also refuses undo with incomplete evidence, append-only rewinds or changes
-to policy, pull requests or landing evidence. It never rewrites an occupied branch.
+It also refuses undo when evidence is incomplete or append-only policy applies.
+Changes to policy, pull requests or landing evidence also block undo.
+It never rewrites an occupied branch.
 Undo later operations first. You may also undo an undo.
 The helper removes node and helper branch references that the original operation
 created, with exact leases. It retains history, commits, retention references
@@ -267,9 +268,10 @@ a clean worktree owned by the operation. The commit must have the exact pending
 parent and full message. The plan records HEAD, the tree, and the complete
 parent-to-commit patch. The `apply` command rechecks those inputs without
 rewriting the commit or bypassing hooks.
-Continuation never accepts the change without approval. Recovery does not
-establish validation or readiness. Historical inspection includes the retained
-recovery evidence.
+Continuation never accepts the change without approval. A refused continuation
+before resolution keeps the original rejection, so the commit stays recordable.
+Recovery does not establish validation or readiness. Historical inspection
+includes the retained recovery evidence.
 
 For large ordinary resolutions, the exact plan still contains the complete
 patch. The effect summary identifies that field by hash and byte count instead
