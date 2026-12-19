@@ -48,15 +48,34 @@ node skills/pr-graph/scripts/pr-graph.mjs help
 
 `test.mjs` discovers all `__tests__/*.test.mjs` files and invokes `node --test`;
 it forwards command-line options before the discovered file paths. With no
-arguments it runs the full suite as before. Use the direct Node command above
-to select a single file; arguments to `test.mjs` are Node test-runner options.
+arguments it runs the full suite, longest files first. Use the direct Node
+command above to select a single file; arguments to `test.mjs` are Node
+test-runner options, except `--test-shard` and `--write-timings`, which the runner
+handles itself.
 CI preserves Linux, macOS, and Windows coverage with Node.js 22 and 24, using
 one Linux job, two macOS shards, and four Windows shards per Node.js version.
 The `pr-graph tests` aggregate check runs even after a matrix failure or
 cancellation and succeeds only when every matrix job succeeds. Configure branch
 protection to require this aggregate instead of the individual matrix checks.
-Shards divide test files, not individual tests; use job timings to check balance
-and verify the target of roughly 25 minutes or less on hosted runners.
+Shards divide test files, not individual tests. `--test-shard=k/n` greedily packs
+files by the per-file durations in `skills/pr-graph/scripts/test-timings.json`
+(the median weight for unrecorded files), keeping the partition deterministic,
+disjoint and complete. Tests within one file run sequentially, so a file's
+duration is a lower bound for its shard; split a test file that approaches the
+target. Use job timings to check balance and verify the target of roughly 25
+minutes or less on hosted runners.
+
+Each CI job records per-file durations with `--write-timings=<file>` and uploads
+them as a `test-timings-*` artifact. Windows is the slowest platform, so refresh
+the manifest from a successful Windows run and commit the result:
+
+```sh
+gh run download <run-id> --pattern 'test-timings-windows-*' --dir <download-dir>
+node skills/pr-graph/scripts/test-timings.mjs <download-dir>
+```
+
+The refresh takes each file's maximum recorded duration, keeps existing values
+for files absent from the recordings and drops files that no longer exist.
 
 ### Seeded differential tests
 

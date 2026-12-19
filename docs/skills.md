@@ -399,8 +399,8 @@ complete corrected combined tree. A separately approved
 The helper synchronizes exact trees and retains full-tree proofs. It runs
 explicit early source repairs through normal hooks. The policy remains in effect
 for publication. Ancestry-verified metadata-only adoption can recover published
-fast-forwards without moving source or helper Git references or changing landing
-receipts. Adoption requires separate approval and invalidates validation.
+fast-forwards. It does not move source or helper Git references or change
+landing receipts. Adoption requires separate approval and invalidates validation.
 The helper rejects reshaping, restore, undo and retargeting under this policy.
 Review freezes and other safety requirements still apply. See
 [local-only sync](pr-graph/workflows.md#local-only-sync).
@@ -439,9 +439,9 @@ It never applies to other skills. Ordinary `--auto` remains unchanged. See the
 /pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
-The helper requires Node.js 22+ and Git 2.31+. Hosted operations require
-authenticated `gh` or `az` for the selected provider. Install the complete skill
-directory. It needs no dependency installation or build step.
+The helper requires Node.js 22 or later and Git 2.31 or later. Hosted
+operations require authenticated `gh` or `az` for the selected provider. Install
+the complete skill directory. It needs no dependency installation or build step.
 
 The helper's `preflight` command checks the local runtime, tools and extensions.
 It needs no graph. Select `--provider local|github|ado` or a configured `--remote`
@@ -453,9 +453,10 @@ freshness or authorize mutations. See the
 
 When hosting is unavailable, use the helper's `status --graph <id> --offline`
 to inspect retained recovery diagnostics. It needs no freshness fetches or
-hosting calls and changes no state. Graph and journal fields contain retained evidence, not
-verified remote facts, freshness, validation or readiness. The report does not
-authorize recovery. Online checks and later approvals remain unchanged. See
+hosting calls and changes no state. Graph and journal fields contain retained
+evidence, not verified remote facts, freshness, validation or readiness. The
+report does not authorize recovery. Online checks and later approvals remain
+unchanged. See
 [offline diagnostics](pr-graph/recovery.md#offline-recovery-diagnostics).
 
 During reconstruction, the helper reuses verified sequences of previously
@@ -463,11 +464,11 @@ composed changes when their exact inputs and known execution context match.
 Reuse does not establish validation or freshness.
 
 The helper batches provider reads within a check. It never caches the evidence
-across checks. A query-cost hint may select exact reads for the next check with
-the same recorded pull request identifiers and no branch discovery in that
-process. The hint supplies no evidence. The helper discards it after that check.
-Selecting nodes does not skip checks for graph-wide changes or readback after
-writes.
+across checks. A query-cost hint may select exact reads for the next check. That
+check must have the same recorded pull request identifiers and no branch
+discovery in that process. The hint supplies no evidence. The helper discards
+it after that check. Selecting nodes does not skip checks for graph-wide
+changes or readback after writes.
 
 See the [`pr-graph` guide](pr-graph.md) for requirements, validation and approval
 rules, and [example requests](pr-graph.md#example-requests) for invocations.
@@ -522,11 +523,11 @@ The skill also selects a bundled personal-style reference:
   warmth, polite requests, open questions, reasoned disagreement, lightweight
   chat structure, and specific invitations to respond.
 
-Selection follows the intended use, not just the delivery channel. A formal
-proposal sent by email uses document style; routine emails and meeting
-invitations use message style. An explicit user choice takes precedence, and
-mixed inputs are handled per item or passage. The references preserve existing
-voice rather than requiring stylistic additions.
+Selection follows the intended use. The delivery channel alone does not decide
+it. A formal proposal sent by email uses document style. Routine emails and
+meeting invitations use message style. An explicit user choice takes precedence.
+The skill handles mixed inputs per item or passage. The references preserve
+existing voice rather than requiring stylistic additions.
 
 Subject to higher-priority instructions, the user's explicit scope and tone
 constraints take precedence over the selected personal style, which takes

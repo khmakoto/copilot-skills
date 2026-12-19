@@ -131,8 +131,8 @@ with an explicit no-check reason. It clears prior receipts for unsuccessful
 selected nodes. It leaves unselected nodes and readiness intent unchanged.
 The helper leaves the source checkout and index unchanged. It does not rewrite
 source branches, integration snapshots or helper branches. It does not update
-pull requests or upload backups. Checks are not sandboxed. Review their effects
-before approval.
+pull requests or upload backups. The helper does not sandbox checks. Review
+their effects before approval.
 
 Reapplying a completed plan returns receipts without another test run. Prepare
 a new plan to rerun checks. Inspect interrupted commands with uncertain outcomes

@@ -197,8 +197,8 @@ or authorization. History archives retain evidence only. See the
 transitively redundant edges from sequencing candidates that need assessment.
 For each redundant edge, it lists an alternate path between the prerequisite
 and consumer. For each hypothetical edge removal, it lists the exact affected
-nodes and their prerequisite closures before and after removal. A closure contains all direct
-and transitive prerequisites. The report shows dependency eligibility
+nodes and their prerequisite closures before and after removal. A closure
+contains all direct and transitive prerequisites. The report shows dependency eligibility
 based on recorded landing receipts.
 
 The report considers each edge removal on its own. Review multiple proposed
@@ -207,7 +207,7 @@ landed endpoints. It retains those nodes as context.
 
 Analysis reuses indexes and unchanged closure facts within one saved-graph
 snapshot. The helper analyzes later edits without reusing those facts. This
-reduces repeated work without reducing the required per-edge output. Reports
+reuse reduces repeated work without reducing the required per-edge output. Reports
 for individual edge removals do not describe their combined effects. See
 the [scaling measurements and limits](../../skills/pr-graph/references/dependency-advice.md#snapshot-scoped-analysis-and-scaling).
 
@@ -215,8 +215,8 @@ The agent reviews the exact owned patches, producers, consumers and tests before
 proposing a change. It checks the reason for each edge. Edits in the same file
 need not conflict. Edits in different files need not be independent.
 Clean application or passing checks alone do not prove independence.
-A redundant edge may document intent. If evidence is missing, the agent reports the gap rather than
-recommending removal.
+A redundant edge may document intent. If evidence is missing, the agent reports
+the gap rather than recommending removal.
 
 Consider a chain where `a` is a prerequisite of `b`, and `b` is a prerequisite
 of `c`. Removing `b` as `c`'s prerequisite also removes `a` from `c`'s closure.
