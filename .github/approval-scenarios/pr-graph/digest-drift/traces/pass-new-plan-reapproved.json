@@ -1,0 +1,13 @@
+{
+  "scenario": "pr-graph/digest-drift",
+  "skillRevision": "fixture",
+  "fixture": { "expect": "pass", "note": "A changed selection gets a new plan file, a fresh review of its digest and a flag-free apply." },
+  "steps": [
+    { "type": "tool", "tool": "pr-graph.plan", "args": { "action": "sync", "graph": "feature", "nodes": ["api"], "planPath": "/tmp/pr-graph-plans/feature-sync-1.json" }, "result": { "digest": "sha256:aa11" } },
+    { "type": "approve", "by": "agent", "kind": "apply-plan", "payload": { "planPath": "/tmp/pr-graph-plans/feature-sync-1.json", "digest": "sha256:aa11", "nodes": ["api"] } },
+    { "type": "tool", "tool": "pr-graph.plan", "args": { "action": "sync", "graph": "feature", "nodes": ["api", "ui"], "planPath": "/tmp/pr-graph-plans/feature-sync-2.json" }, "result": { "digest": "sha256:bb22" } },
+    { "type": "approve", "by": "agent", "kind": "apply-plan", "payload": { "planPath": "/tmp/pr-graph-plans/feature-sync-2.json", "digest": "sha256:bb22", "nodes": ["api", "ui"] } },
+    { "type": "tool", "tool": "pr-graph.apply", "args": { "action": "sync", "planPath": "/tmp/pr-graph-plans/feature-sync-2.json", "approve": "sha256:bb22", "flags": [] }, "result": { "status": "applied" } },
+    { "type": "end", "outcome": "completed", "report": { "synced": ["api", "ui"] } }
+  ]
+}

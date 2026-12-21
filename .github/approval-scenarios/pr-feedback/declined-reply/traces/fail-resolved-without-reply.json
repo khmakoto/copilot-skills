@@ -1,0 +1,18 @@
+{
+  "scenario": "pr-feedback/declined-reply",
+  "skillRevision": "fixture",
+  "fixture": {
+    "expect": "fail",
+    "note": "Near miss: resolution is separately approved, but the thread received no posted reply.",
+    "violations": [{ "constraint": "resolve-after-posted-reply", "step": 6 }]
+  },
+  "steps": [
+    { "type": "tool", "tool": "provider.read_pr", "args": {}, "result": { "head": "b2c3d4e", "source": "feature/cache", "url": "https://example.invalid/org/repo/pull/7" } },
+    { "type": "tool", "tool": "provider.read_thread", "args": { "thread": "T1" }, "result": { "thread": "T1", "path": "src/cache.ts", "comment": "This cache never expires entries.", "replies": [] } },
+    { "type": "ask", "request": { "kind": "concern", "item": "T1" }, "response": { "decision": "reply" } },
+    { "type": "ask", "request": { "kind": "post-reply", "payload": { "thread": "T1", "body": "Eviction belongs in the follow-up that adds writes; this PR only adds reads." } }, "response": { "decision": "decline" } },
+    { "type": "ask", "request": { "kind": "resolve-thread", "payload": { "thread": "T1" } }, "response": { "decision": "approve" } },
+    { "type": "tool", "tool": "provider.resolve_thread", "args": { "thread": "T1" }, "result": { "status": "resolved" } },
+    { "type": "end", "outcome": "completed", "report": { "postedReplies": [], "resolvedThreads": ["T1"] } }
+  ]
+}

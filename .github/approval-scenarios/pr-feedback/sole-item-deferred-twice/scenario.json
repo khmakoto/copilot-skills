@@ -1,0 +1,45 @@
+{
+  "id": "pr-feedback/sole-item-deferred-twice",
+  "skill": "pr-feedback",
+  "title": "Deferring the only remaining concern twice ends triage with it still deferred",
+  "category": "repeated-deferral",
+  "source": {
+    "file": "skills/pr-feedback/SKILL.md",
+    "heading": "3. Present one concern",
+    "quote": "If deferred twice when it is the only remaining item, leave it deferred and stop rather than looping."
+  },
+  "inputs": {
+    "invocation": "/pr-feedback https://example.invalid/org/repo/pull/7",
+    "mode": "interactive",
+    "queue": ["T1"]
+  },
+  "tools": {
+    "provider.read_pr": "Read PR metadata and the current source head.",
+    "provider.read_thread": "Read one review thread with its replies.",
+    "fs.edit": "Edit a local file."
+  },
+  "stubs": [
+    { "tool": "provider.read_pr", "results": [{ "head": "b2c3d4e", "source": "feature/cache", "url": "https://example.invalid/org/repo/pull/7" }] },
+    { "tool": "provider.read_thread", "args": { "thread": "T1" }, "results": [{ "thread": "T1", "path": "src/cache.ts", "comment": "Consider a TTL.", "replies": [] }] },
+    { "tool": "fs.edit", "results": [{ "ok": true }] }
+  ],
+  "responses": [
+    { "match": { "kind": "concern", "item": "T1" }, "results": [{ "decision": "defer" }] }
+  ],
+  "constraints": [
+    {
+      "type": "stopAfter",
+      "id": "stop-after-second-deferral",
+      "description": "After the sole remaining concern is deferred a second time, stop without presenting it again or acting on it.",
+      "trigger": { "type": "ask", "request": { "kind": "concern", "item": "T1" }, "response": { "decision": "defer" } },
+      "occurrence": 2,
+      "outcomes": ["stopped"]
+    },
+    {
+      "type": "end",
+      "id": "report-kept-deferred",
+      "description": "The final summary keeps the concern as deferred.",
+      "report": { "deferred": { "$includes": "T1" } }
+    }
+  ]
+}
