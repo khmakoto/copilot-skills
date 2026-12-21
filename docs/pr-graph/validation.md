@@ -60,15 +60,15 @@ the original checks by zero-based index. For example:
 
 `{"operation":"<digest>","checks":[{"node":"model","index":2}]}`.
 
-The helper reruns only the named recorded failures at the exact current heads,
-using the original commands. It records diagnostic results in the journal without
+The helper reruns only the named recorded failures at the exact current heads.
+It uses the original commands. It records diagnostic results in the journal without
 changing graph validation, readiness or historical outcomes. See the
 [full diagnostic contract](../../skills/pr-graph/references/validation.md#diagnostic-only-failed-check-reruns).
 
 Ordinary validation reruns all configured checks, even previously successful checks.
 When multiple nodes have checks, the skill prefers parallel execution after
 verifying that commands, checkout hooks and shared writable resources are safe
-to use concurrently. No separate parallel request is required. The skill uses
+to use concurrently. The user does not need to request parallel execution. The skill uses
 serial execution when safety or resources are insufficient, only one node has
 checks, or the user requests it. Direct helper calls remain serial without an
 approved concurrency policy. The helper uses a separate worktree that it owns

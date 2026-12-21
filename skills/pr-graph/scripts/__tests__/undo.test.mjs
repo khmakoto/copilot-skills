@@ -9,6 +9,7 @@ import { digest } from "../lib/graph.mjs";
 import { historicalView } from "../lib/history.mjs";
 import { inspectAbsorb } from "../lib/absorb.mjs";
 import { out, refId } from "../lib/git.mjs";
+import { operationLog } from "../lib/operation-log.mjs";
 
 const manifest = ({ revision, lastOperation, ...graph }) => graph;
 const refs = (f) => git(f.root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
@@ -340,4 +341,82 @@ test("undo rejects modified payloads even when newly approved instead of treatin
   const modified = { ...plan, graph: { ...plan.graph, title: "Not the approved historical snapshot" } };
   modified.approval = digest(modified);
   assert.throws(() => apply(f, modified), /source evidence changed/);
+});
+
+const retained = (f) => ({ refs: git(f.root, "for-each-ref", "--format=%(refname) %(objectname)"),
+  files: fs.readdirSync(f.ctx.dir, { recursive: true }).sort().join("\n") });
+const eligibility = (f, operation) => {
+  try { return Boolean(undoPlan(f, operation)); } catch { return false; }
+};
+
+test("operations lists the revision chain newest first with undo eligibility matching plan undo, read-only", (t) => {
+  const f = fixture({ names: ["a", "b"] });
+  t.after(() => f.dispose());
+  const split = f.apply("split", { spec: f.spec });
+  const first = deps(f);
+  const second = deps(f, false);
+  const undone = f.apply("undo", { operation: second.operation });
+  const before = retained(f);
+  const result = cli(f.root, "operations", "--graph", "example", "--quiet");
+  assert.equal(result.status, 0, result.stderr);
+  const log = JSON.parse(result.stdout);
+  assert.deepEqual(retained(f), before);
+  assert.equal(log.chain.complete, true);
+  assert.deepEqual(log.operations.map((e) => [e.operation, e.action, e.chain.position, e.chain.revision]), [
+    [undone.operation, "undo", 0, undone.graph.revision], [second.operation, "deps", 1, second.graph.revision],
+    [first.operation, "deps", 2, first.graph.revision], [split.operation, "split", 3, split.graph.revision],
+  ]);
+  for (const entry of log.operations) {
+    assert.equal(entry.undo.eligible, eligibility(f, entry.operation), entry.operation);
+    assert.equal(entry.remoteEffects, "none");
+    assert.equal(entry.ownership, "local");
+  }
+  assert.equal(log.operations[0].subject, second.operation);
+  assert.equal(log.operations[1].undo.undoneBy, undone.operation);
+  assert.equal(log.operations[3].undo.blockedBy, first.operation);
+  assert.equal(log.operations[2].undo.eligible, true);
+  const text = cli(f.root, "operations", "--graph", "example", "--format", "text", "--quiet");
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, new RegExp(`rev ${first.graph.revision} ${first.operation} deps done\n  remote effects: none; undo: eligible`));
+  for (const flags of [["--execution-limits", path.join(f.dir, "limits.json")], ["--operation", first.operation], []]) {
+    const invalid = cli(f.root, "operations", ...(flags.length ? ["--graph", "example"] : []), ...flags, "--quiet");
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /Operations requires --graph/);
+  }
+  // Without a receipt, an unretained predecessor is missing evidence, not graph creation.
+  fs.rmSync(path.join(f.ctx.dir, "history", "example"), { recursive: true });
+  const journal = state.readJson(state.journalFile(f.ctx, undone.operation));
+  const { previous, ...plan } = journal.plan;
+  state.saveJournal(f.ctx, { ...journal, plan: { ...plan, previousDigest: "f".repeat(64) } });
+  const partial = operationLog(f.ctx, "example");
+  assert.equal(partial.chain.complete, false);
+  assert.equal(partial.operations[0].operation, undone.operation);
+  assert.equal(partial.operations[0].basedOn, null);
+  assert.ok(partial.gaps.some((gap) => /not retained/.test(gap)));
+});
+
+test("operations marks remote effects, interrupted and foreign-owned operations without granting undo", (t) => {
+  const f = fixture({ names: ["a", "b"], remote: true });
+  t.after(() => f.dispose());
+  const { changed, plan } = interruptedUndo(f);
+  let log = operationLog(f.ctx, "example");
+  const running = log.operations[0];
+  assert.equal(running.operation, plan.approval);
+  assert.deepEqual([running.status, running.interrupted, running.chain, running.subject, running.basedOn.revision],
+    ["running", true, null, changed.operation, changed.graph.revision]);
+  assert.match(log.operations.find((e) => e.operation === changed.operation).undo.reason, /Recover interrupted/);
+  const journal = state.readJson(state.journalFile(f.ctx, plan.approval));
+  state.saveJournal(f.ctx, { ...journal, plan: { ...journal.plan, stateLocation: { clone: "other-clone" } } });
+  log = operationLog(f.ctx, "example");
+  assert.deepEqual([log.operations[0].ownership, log.operations[0].interrupted], ["foreign", null]);
+  state.saveJournal(f.ctx, journal);
+  apply(f, createPlan(f.ctx, "abort", { operation: plan.approval }));
+  const published = f.apply("publish", { graph: "example" });
+  log = operationLog(f.ctx, "example");
+  const entry = log.operations.find((e) => e.operation === published.operation);
+  assert.equal(log.operations[0], entry);
+  assert.equal(entry.remoteEffects, "attempted");
+  assert.match(entry.undo.reason, /remote effects/);
+  const aborted = log.operations.find((e) => e.operation === plan.approval);
+  assert.deepEqual([aborted.status, aborted.interrupted, aborted.chain, aborted.undo.eligible], ["aborted", false, null, false]);
 });

@@ -52,7 +52,7 @@ ordinary graph execution or makes historical observations current.
 
 Before **any graph or change inspection or mutation**, explicitly establish
 each node's branch, integration-snapshot, and validation freshness. This includes `analyze`,
-`status`, `view`, `dependencies`, `history`, `interdiff`, `operation-diff`, `check`, `doctor`, planning, applying, continuing, and recovery.
+`status`, `view`, `dependencies`, `history`, `interdiff`, `operation-diff`, `operations`, `check`, `doctor`, planning, applying, continuing, and recovery.
 Only the minimal reads needed to identify the repository, applicable safety
 instructions, graph branches, remotes, upstreams, worktree occupancy, and pending
 operations may precede this gate. `help` does not inspect a repository.

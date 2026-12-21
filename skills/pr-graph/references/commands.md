@@ -72,7 +72,7 @@ node "<helper>" plan review-freeze --repo "<repo>" --graph feature --spec "<free
 Commands emit JSON except `help` and `view`. Failures emit a JSON error to stderr
 and exit nonzero. Errors include the retained operation ID when applicable.
 `doctor` is read-only; it does not repair state implicitly.
-`history`, `interdiff`, `operation-diff`, `divergence`, `conflicts`, and `storage` also accept
+`history`, `interdiff`, `operation-diff`, `operations`, `divergence`, `conflicts`, and `storage` also accept
 `--format text`; their default is JSON. Historical
 `view --operation ... --side before|after` defaults to text and accepts `--format json`.
 
@@ -725,6 +725,43 @@ optional `--execution-limits` and shared repo/output/progress flags are accepted
 Interrupted undo supports exact original-plan continuation and separately
 approved local abort before graph persistence, not general resolve/reconcile/cleanup.
 
+### Operation log
+
+```text
+node "<helper>" operations --repo "<repo>" --graph feature
+node "<helper>" operations --repo "<repo>" --graph feature --format text
+```
+
+Lists a graph's retained operations newest first, one entry each, to choose an
+exact digest for `undo`, `operation-diff`, `view --operation`, `conflicts`,
+`continue`, `abort` or `cleanup`. It reads only local retained state: no fetch,
+provider call, mutation, lock or execution record. It accepts only `--graph`,
+`--repo`, `--format` and `--quiet`, not `--execution-limits`.
+
+Order comes from the persisted revision chain, not file timestamps: starting at
+the current graph, each history receipt links a revision to the operation that
+produced it and its predecessor snapshot. `chain.complete` is false when a link
+is missing or ambiguous; older operations are then listed off-chain. Operations
+that persisted no revision (running, aborted, recovery or non-persisting runs)
+have `chain: null` and follow the revision their plan was based on (`basedOn`),
+or their `subject` operation; `gaps` reports when relative order among
+operations planned against the same revision is not recorded.
+
+Each entry reports `operation`, `action`, recorded `status`, optional `subject`
+(the undone or recovered operation), `chain` (`position` 0 = newest, graph
+`revision`), `remoteEffects` (`none` only with complete journal evidence of no
+push/provider/backup/merge/PR attempt; otherwise `attempted` or `unknown`) and
+`ownership` (`foreign` marks shared-store journals that are evidence only and
+must be recovered in their owning clone). `interrupted` is `true` for a running
+operation without a live local graph-lock owner, `false` while one holds the
+lock and `null` when ownership cannot be verified.
+
+`undo.eligible` uses the same checks as `plan undo`, built in memory and
+discarded. Blocked entries carry `reason`, plus `blockedBy` (the newer operation
+to undo first) or `undoneBy` (undo that undo to redo). Eligibility reflects
+current local state, can change before planning and is not approval; plan and
+approve the exact undo separately.
+
 ### Operation-wide diffs
 
 ```text
@@ -732,8 +769,8 @@ node "<helper>" operation-diff --repo "<repo>" --graph feature --operation "<ope
 node "<helper>" operation-diff --repo "<repo>" --graph feature --operation "<operation-digest>" --format text
 ```
 
-Select an exact full 64-character operation digest from `status`, `history`, or
-an apply result. This is an operation identity, not a Git SHA, node version,
+Select an exact full 64-character operation digest from `operations`, `status`,
+`history`, or an apply result. This is an operation identity, not a Git SHA, node version,
 branch name, or a guessed latest operation. Unknown IDs or graph mismatches are
 errors. `--node`, `--from`, `--to`, and imported `--archive` selections are not
 supported. The command inspects only local retained evidence and is usable

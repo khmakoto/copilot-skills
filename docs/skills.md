@@ -15,7 +15,8 @@ The skill analyzes a local or remote repository and ranks improvements.
 It covers product behavior, engineering practices, reliability, security,
 accessibility, delivery, and design.
 
-The skill presents one suggestion at a time. The user can refine or triage it.
+The skill presents one suggestion at a time. The user can refine or triage each
+suggestion.
 The user must confirm the exact contents before the skill prepares a GitHub
 issue or Azure DevOps work item.
 
@@ -107,7 +108,7 @@ compatibility problems and gaps in test coverage.
 
 The agent reviews every changed hunk and checks state and lifecycle behavior.
 It checks whether tests are valid and which behavioral branches they cover.
-When needed, it runs focused checks for user interface interactions,
+When the change requires them, it runs focused checks for user interface interactions,
 wrappers and adapters, design systems, reactive state, service contracts and
 package boundaries.
 
@@ -188,6 +189,12 @@ interrupted undo. Explicit YOLO mode lets the agent approve an exact plan for
 a requested undo within the task's scope.
 See [local undo](pr-graph/recovery.md#undo-completed-local-operations).
 
+The read-only `operations` command lists a graph's retained operations newest
+first in revision-chain order. Each entry shows the action, status, attempted
+remote effects, interrupted or foreign-owned state, and whether `plan undo`
+would accept it now. If `plan undo` would refuse it, the entry gives the reason.
+The command makes no network calls or changes and does not authorize undo.
+
 The read-only `operation-diff` command reports graph and node changes for a
 retained operation. It includes lineage, validation and readiness evidence.
 It distinguishes verified publication from planned effects, interrupted
@@ -251,9 +258,10 @@ recovery. Active publication exclusions block sharing the complete retained
 state. See [shared state](pr-graph/recovery.md#shared-state-location).
 
 The helper preserves exception messages in error reports. Quiet and progress
-modes return the same stable error codes. Both include limited context with
-identifiers and evidence paths. `PR_GRAPH_UNKNOWN` identifies unclassified
-failures. Error fields do not authorize retries or recovery. See the
+modes return the same stable error codes. Error reports in both modes include
+limited context with identifiers and evidence paths. `PR_GRAPH_UNKNOWN`
+identifies unclassified failures. Error fields do not authorize retries or
+recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 Use the helper's `--execution-limits <json>` option to set separate deadlines for
@@ -388,7 +396,8 @@ realized review snapshot with its review configuration. Authored-content freezes
 reconstruction. Exact-review-snapshot freezes block indirect prerequisite
 reconstruction. Separate digest-bound `review-freeze` plans freeze or unfreeze
 nodes and retain history. Ordinary auto mode requires human approval for both
-actions. It cannot unfreeze a node without that approval to satisfy freshness.
+actions. Ordinary auto mode cannot unfreeze a node to satisfy freshness without
+that approval.
 The helper reports external drift. Supported transfers preserve policy and
 evidence. They do not retain current validation or authorization. See
 [review freezes](pr-graph/workflows.md#preserve-an-active-review-baseline).
@@ -420,8 +429,8 @@ setup and fixes, requested local undo, restore, graph import, checkpoint,
 exclusion release, explicit review freezing and unfreezing, and history transfer.
 Actions approved in YOLO mode include irreversible resource deletion,
 setup-script execution and disclosure of unpublished or discarded source and
-metadata. A session-wide grant extends auto or YOLO to later pr-graph tasks in
-the session. The user creates one by explicitly requesting the mode for all
+metadata. A session-wide grant extends auto mode or YOLO mode to later pr-graph
+tasks in the session. The user creates one by explicitly requesting the mode for all
 operations in this session. The grant lasts until the user revokes it.
 
 The agent identifies the exact source and destination from the task and verified
@@ -436,7 +445,7 @@ It never applies to other skills. Ordinary `--auto` remains unchanged. See the
 [examples](pr-graph/authorization.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22 or later and Git 2.31 or later. Hosted
@@ -529,12 +538,13 @@ meeting invitations use message style. An explicit user choice takes precedence.
 The skill handles mixed inputs per item or passage. The references preserve
 existing voice rather than requiring stylistic additions.
 
-Subject to higher-priority instructions, the user's explicit scope and tone
-constraints take precedence over the selected personal style, which takes
-precedence over upstream rules. The references are self-contained and do not
-require access to personal repositories, email, or chat history. They do not
-replace a failed upstream fetch. Fetching the rules does not authorize running
-upstream scripts, unrelated edits, commits, or publication.
+Higher-priority instructions still apply first. Below them, the user's explicit
+scope and tone constraints take precedence over the selected personal style.
+The selected personal style takes precedence over upstream rules. The references
+are self-contained and do not require access to personal repositories, email, or
+chat history. They do not replace a failed upstream fetch. Fetching the rules
+does not authorize running upstream scripts, unrelated edits, commits, or
+publication.
 
 ```text
 /unslop [text or paths] [tone or scope constraints]

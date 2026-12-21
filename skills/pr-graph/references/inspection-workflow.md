@@ -127,7 +127,12 @@ For questions about why a node changed, inspect its retained history:
 node "<skill-directory>/scripts/pr-graph.mjs" history --repo "<repo>" --graph "<id>" --node "<node>" --format text
 node "<skill-directory>/scripts/pr-graph.mjs" interdiff --repo "<repo>" --graph "<id>" --node "<node>" --from last-published --format text
 node "<skill-directory>/scripts/pr-graph.mjs" operation-diff --repo "<repo>" --graph "<id>" --operation "<operation-digest>" --format text
+node "<skill-directory>/scripts/pr-graph.mjs" operations --repo "<repo>" --graph "<id>" --format text
 ```
+
+Use `operations` to choose an exact operation digest from the newest-first
+revision chain instead of guessing a latest operation. Its undo eligibility is
+current local evidence, not approval; see the [operation log](commands.md#operation-log).
 
 Read [historical inspection](commands.md#node-history-and-interdiff)
 for exact version selectors and output. If a baseline is unavailable, report the

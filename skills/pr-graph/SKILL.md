@@ -2,7 +2,7 @@
 name: pr-graph
 description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, propose approved content transformations, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, propose transformations across graph nodes, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | undo | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | undo | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -29,7 +29,7 @@ If a reference and a summary here differ, follow the stricter rule and report it
 | Task | Read before acting |
 | --- | --- |
 | Any graph or change inspection or mutation | [Freshness preflight](references/freshness-preflight.md) |
-| Environment `preflight`, `status --offline`, `conflicts`, `storage`, `state-location`; current state, historical views, `history`, `interdiff`, `operation-diff`, `undo`, `divergence`, history transfer | [Inspection workflow](references/inspection-workflow.md) |
+| Environment `preflight`, `status --offline`, `conflicts`, `storage`, `state-location`; current state, historical views, `history`, `interdiff`, `operation-diff`, `operations`, `undo`, `divergence`, history transfer | [Inspection workflow](references/inspection-workflow.md) |
 | Concurrent graphs and locks, `select`, local-only content, review freezes | [Scope and protection](references/scope-and-protection.md) |
 | `dependencies`, `analyze`, DAG design, descriptions, specs, plans, trailers, execution deadlines | [Design workflow](references/design-workflow.md) |
 | Validation-last ordering, `validate`, `transform`, `localize` | [Checks workflow](references/checks-workflow.md) |
@@ -202,7 +202,7 @@ duplicating an active command.
 ## 0. Mandatory branch freshness preflight
 
 Before **any graph or change inspection or mutation**, including `analyze`,
-`status`, `view`, `dependencies`, `history`, `interdiff`, `operation-diff`,
+`status`, `view`, `dependencies`, `history`, `interdiff`, `operation-diff`, `operations`,
 `check`, `doctor`, planning, applying, continuing and recovery, explicitly
 establish each node's branch, integration-snapshot and validation freshness by
 following the [freshness preflight](references/freshness-preflight.md). Repeat

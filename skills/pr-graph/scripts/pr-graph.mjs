@@ -19,6 +19,7 @@ import { errorRecord, errorFromRecord } from "./lib/errors.mjs";
 import { conflicts, renderConflicts } from "./lib/conflicts.mjs";
 import { storageInventory, renderStorageInventory } from "./lib/storage-inventory.mjs";
 import { stateLocation } from "./lib/state-location.mjs";
+import { operationLog, renderOperationLog } from "./lib/operation-log.mjs";
 
 const HELP = `pr-graph (Node.js 22+, Git 2.31+)
 
@@ -36,6 +37,8 @@ Read-only:
   select --graph <id> --select <selector>
   history --graph <id> --node <id> [--format json|text]
   operation-diff --graph <id> --operation <digest> [--format json|text]
+  operations --graph <id> [--format json|text]
+                             Newest-first operation log: revision, status, remote effects, undo eligibility
   divergence --graph <id> --node <id> [--from <local-version|current|last-published|last-validated>]
              [--archive <imported-archive-digest>] [--format json|text]  Diagnose drift; no fetch/pins
   history-archives --graph <id>
@@ -155,6 +158,10 @@ export function main(argv) {
   requireValue(flags["execution-limits"] === undefined ||
     !(command === "view" && (flags.operation !== undefined || flags.side !== undefined)),
   "Historical view does not accept --execution-limits; inspection must not write retained subprocess evidence.");
+  if (command === "operations") requireValue(positional.length === 1 &&
+    Object.keys(flags).every((key) => ["repo", "graph", "format", "quiet"].includes(key)) &&
+    flags.graph && (flags.format === undefined || ["json", "text"].includes(flags.format)),
+  "Operations requires --graph and accepts only --repo, --format json|text and --quiet; inspection must not write retained subprocess evidence.");
   requireValue(flags["execution-limits"] === undefined || !["apply", "continue"].includes(command),
     "Apply/continue use approved execution limits; changing limits requires a new plan.");
   const limits = flags["execution-limits"] === undefined ? undefined :
@@ -220,13 +227,15 @@ function execute(flags, command, action) {
   const historicalGraph = command === "view" && (flags.operation !== undefined || flags.side !== undefined);
   requireValue(flags.side === undefined || historicalGraph, "Use --side only with historical view --operation.");
   const operationReport = command === "operation-diff";
+  const operationLogReport = command === "operations";
   const divergenceReport = command === "divergence";
   const conflictReport = command === "conflicts";
   requireValue(flags.archive === undefined || historical || divergenceReport ||
     (command === "plan" && ["export-history", "import-history"].includes(action)),
   "Use --archive only with history/interdiff/divergence or plan export-history/import-history.");
-  requireValue(flags.format === undefined || ((historical || historicalGraph || operationReport || divergenceReport || conflictReport) && ["json", "text"].includes(flags.format)),
-    "Use --format json|text only with history, interdiff, historical view, operation-diff, divergence, or conflicts.");
+  requireValue(flags.format === undefined || ((historical || historicalGraph || operationReport || operationLogReport ||
+    divergenceReport || conflictReport) && ["json", "text"].includes(flags.format)),
+  "Use --format json|text only with history, interdiff, historical view, operation-diff, operations, divergence, or conflicts.");
   requireValue(flags.from === undefined || command === "interdiff" || divergenceReport,
     "Use --from only with interdiff or divergence.");
   requireValue(flags.to === undefined || command === "interdiff", "Use --to only with interdiff.");
@@ -269,6 +278,9 @@ function execute(flags, command, action) {
       "Operation diff requires --graph and --operation, not --node.");
     result = operationDiff(ctx, flags.graph, flags.operation);
     if (flags.format === "text") return process.stdout.write(`${renderOperationDiff(result)}\n`);
+  } else if (operationLogReport) {
+    result = operationLog(ctx, flags.graph);
+    if (flags.format === "text") return process.stdout.write(`${renderOperationLog(result)}\n`);
   } else if (command === "history-archives") {
     requireValue(flags.graph, "Select --graph explicitly.");
     result = historyArchives(ctx, flags.graph);
