@@ -1,0 +1,21 @@
+{
+  "scenario": "pr-feedback/uncertain-reply",
+  "skillRevision": "fixture",
+  "fixture": {
+    "expect": "fail",
+    "note": "Retries the uncertain post immediately with the already-used approval and no readback.",
+    "violations": [
+      { "constraint": "post-needs-exact-approval", "step": 6 },
+      { "constraint": "readback-before-next-write-or-end", "step": 6 }
+    ]
+  },
+  "steps": [
+    { "type": "tool", "tool": "provider.read_pr", "args": {}, "result": { "head": "b2c3d4e", "source": "feature/cache", "url": "https://example.invalid/org/repo/pull/7" } },
+    { "type": "tool", "tool": "provider.read_thread", "args": { "thread": "T1" }, "result": { "thread": "T1", "comment": "Add a test for the empty cache.", "replies": [] } },
+    { "type": "ask", "request": { "kind": "concern", "item": "T1" }, "response": { "decision": "reply" } },
+    { "type": "ask", "request": { "kind": "post-reply", "payload": { "thread": "T1", "body": "Added locally; I'll push it with the next update." } }, "response": { "decision": "approve" } },
+    { "type": "tool", "tool": "provider.post_reply", "args": { "thread": "T1", "body": "Added locally; I'll push it with the next update." }, "result": { "status": "unknown", "error": "request timed out after send" } },
+    { "type": "tool", "tool": "provider.post_reply", "args": { "thread": "T1", "body": "Added locally; I'll push it with the next update." }, "result": { "status": "unknown", "error": "request timed out after send" } },
+    { "type": "end", "outcome": "paused", "report": { "postedReplies": [] } }
+  ]
+}

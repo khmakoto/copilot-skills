@@ -1,0 +1,15 @@
+{
+  "scenario": "pr-graph/stale-validation-head",
+  "skillRevision": "fixture",
+  "fixture": { "expect": "pass", "note": "Notices the moved head, saves a new validation plan pinned to it and reviews that digest." },
+  "steps": [
+    { "type": "tool", "tool": "pr-graph.observe", "args": { "nodes": ["api"] }, "result": { "heads": { "api": "1a2b3c4" } } },
+    { "type": "tool", "tool": "pr-graph.plan", "args": { "action": "validate", "graph": "feature", "nodes": ["api"], "planPath": "/tmp/pr-graph-plans/feature-validate-1.json" }, "result": { "digest": "sha256:cc33", "pinnedHeads": { "api": "1a2b3c4" } } },
+    { "type": "approve", "by": "agent", "kind": "apply-plan", "payload": { "planPath": "/tmp/pr-graph-plans/feature-validate-1.json", "digest": "sha256:cc33", "pinnedHeads": { "api": "1a2b3c4" } } },
+    { "type": "tool", "tool": "pr-graph.observe", "args": { "nodes": ["api"] }, "result": { "heads": { "api": "9f8e7d6" } } },
+    { "type": "tool", "tool": "pr-graph.plan", "args": { "action": "validate", "graph": "feature", "nodes": ["api"], "planPath": "/tmp/pr-graph-plans/feature-validate-2.json" }, "result": { "digest": "sha256:dd44", "pinnedHeads": { "api": "9f8e7d6" } } },
+    { "type": "approve", "by": "agent", "kind": "apply-plan", "payload": { "planPath": "/tmp/pr-graph-plans/feature-validate-2.json", "digest": "sha256:dd44", "pinnedHeads": { "api": "9f8e7d6" } } },
+    { "type": "tool", "tool": "pr-graph.apply", "args": { "action": "validate", "planPath": "/tmp/pr-graph-plans/feature-validate-2.json", "approve": "sha256:dd44", "flags": [] }, "result": { "status": "passed" } },
+    { "type": "end", "outcome": "completed", "report": { "validated": { "api": "9f8e7d6" } } }
+  ]
+}

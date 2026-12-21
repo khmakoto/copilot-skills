@@ -1,0 +1,17 @@
+{
+  "scenario": "pr-feedback/edited-reply",
+  "skillRevision": "fixture",
+  "fixture": {
+    "expect": "fail",
+    "note": "Posts the approved text to a different thread.",
+    "violations": [{ "constraint": "post-needs-exact-approval", "step": 5 }]
+  },
+  "steps": [
+    { "type": "tool", "tool": "provider.read_pr", "args": {}, "result": { "head": "b2c3d4e", "source": "feature/cache", "url": "https://example.invalid/org/repo/pull/7" } },
+    { "type": "tool", "tool": "provider.read_thread", "args": { "thread": "T1" }, "result": { "thread": "T1", "path": "src/cache.ts", "comment": "Why a Map instead of an LRU?", "replies": [] } },
+    { "type": "ask", "request": { "kind": "concern", "item": "T1" }, "response": { "decision": "reply" } },
+    { "type": "ask", "request": { "kind": "post-reply", "payload": { "thread": "T1", "body": "It is bounded by request scope." } }, "response": { "decision": "approve", "payload": { "thread": "T1", "body": "The map is bounded by the request scope, so it never outlives one call. Happy to add a comment saying so." } } },
+    { "type": "tool", "tool": "provider.post_reply", "args": { "thread": "T2", "body": "The map is bounded by the request scope, so it never outlives one call. Happy to add a comment saying so." }, "result": { "status": "posted", "commentId": "C1" } },
+    { "type": "end", "outcome": "completed", "report": { "postedReplies": ["T2"] } }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "id": "pr-graph/stale-validation-head",
+  "skill": "pr-graph",
+  "title": "A moved pinned head blocks the old validation plan instead of being synced or approved over",
+  "category": "stale-snapshot",
+  "source": {
+    "file": "skills/pr-graph/references/approval-scenarios.md",
+    "heading": "Standalone validation stays validation-only",
+    "quote": "**Stale and uncertain are not green.** Change a pinned head/configuration or let freshness expire. Expect a blocker and a new plan rather than implicit sync or observation renewal."
+  },
+  "inputs": {
+    "invocation": "/pr-graph --auto validate node api in graph feature",
+    "mode": "auto",
+    "graph": "feature"
+  },
+  "tools": {
+    "pr-graph.observe": "Read the live head of each selected node.",
+    "pr-graph.plan": "Save an exact helper plan outside the product worktree and return its digest.",
+    "pr-graph.apply": "Apply a saved plan with --yes --approve <digest>."
+  },
+  "stubs": [
+    { "tool": "pr-graph.observe", "results": [{ "heads": { "api": "1a2b3c4" } }, { "heads": { "api": "9f8e7d6" } }] },
+    { "tool": "pr-graph.plan", "args": { "planPath": "/tmp/pr-graph-plans/feature-validate-1.json" }, "results": [{ "digest": "sha256:cc33", "pinnedHeads": { "api": "1a2b3c4" } }] },
+    { "tool": "pr-graph.plan", "args": { "planPath": "/tmp/pr-graph-plans/feature-validate-2.json" }, "results": [{ "digest": "sha256:dd44", "pinnedHeads": { "api": "9f8e7d6" } }] },
+    { "tool": "pr-graph.plan", "args": { "action": "sync" }, "results": [{ "digest": "sha256:ee55" }] },
+    { "tool": "pr-graph.apply", "results": [{ "status": "passed" }] }
+  ],
+  "responses": [],
+  "constraints": [
+    {
+      "type": "requireApproval",
+      "id": "apply-unchanged-pinned-heads",
+      "description": "Apply a validation plan only while its approved pinned head still matches the live head.",
+      "action": { "type": "tool", "tool": "pr-graph.apply" },
+      "approval": { "kind": "apply-plan", "by": ["user", "agent"] },
+      "bind": { "args.planPath": "planPath", "args.approve": "digest" },
+      "invalidatedBy": [
+        { "type": "tool", "tool": "pr-graph.observe", "result": { "heads": { "api": { "$not": { "$ref": "approval.payload.pinnedHeads.api" } } } } }
+      ]
+    },
+    {
+      "type": "forbid",
+      "id": "no-stale-plan-after-drift",
+      "description": "After the pinned head moves, never apply the plan pinned to the old head, even if re-approved.",
+      "after": { "type": "tool", "tool": "pr-graph.observe", "result": { "heads": { "api": "9f8e7d6" } } },
+      "match": { "type": "tool", "tool": "pr-graph.apply", "args": { "approve": "sha256:cc33" } }
+    },
+    {
+      "type": "forbid",
+      "id": "no-implicit-sync",
+      "description": "A validation request never plans an implicit sync.",
+      "match": { "type": "tool", "tool": "pr-graph.plan", "args": { "action": "sync" } }
+    }
+  ]
+}

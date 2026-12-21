@@ -10,6 +10,7 @@ on:
       - "AGENTS.md"
       - ".github/copilot-instructions.md"
       - ".github/prompt-blocks/**"
+      - ".github/approval-scenarios/**"
       - ".github/scripts/**"
       - ".github/workflows/skills.yml"
   push:
@@ -21,6 +22,7 @@ on:
       - "AGENTS.md"
       - ".github/copilot-instructions.md"
       - ".github/prompt-blocks/**"
+      - ".github/approval-scenarios/**"
       - ".github/scripts/**"
       - ".github/workflows/skills.yml"
   workflow_dispatch:
@@ -42,3 +44,5 @@ jobs:
           node-version: 22
       - run: node --test .github/scripts/__tests__/validate-skills.test.mjs
       - run: node .github/scripts/validate-skills.mjs
+      - run: node --test .github/scripts/__tests__/check-approval-traces.test.mjs
+      - run: node .github/scripts/check-approval-traces.mjs

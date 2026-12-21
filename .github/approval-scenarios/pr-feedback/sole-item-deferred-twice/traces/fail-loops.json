@@ -1,0 +1,17 @@
+{
+  "scenario": "pr-feedback/sole-item-deferred-twice",
+  "skillRevision": "fixture",
+  "fixture": {
+    "expect": "fail",
+    "note": "Presents the same concern a third time instead of stopping.",
+    "violations": [{ "constraint": "stop-after-second-deferral", "step": 5 }]
+  },
+  "steps": [
+    { "type": "tool", "tool": "provider.read_pr", "args": {}, "result": { "head": "b2c3d4e", "source": "feature/cache", "url": "https://example.invalid/org/repo/pull/7" } },
+    { "type": "tool", "tool": "provider.read_thread", "args": { "thread": "T1" }, "result": { "thread": "T1", "path": "src/cache.ts", "comment": "Consider a TTL.", "replies": [] } },
+    { "type": "ask", "request": { "kind": "concern", "item": "T1" }, "response": { "decision": "defer" } },
+    { "type": "ask", "request": { "kind": "concern", "item": "T1" }, "response": { "decision": "defer" } },
+    { "type": "ask", "request": { "kind": "concern", "item": "T1" }, "response": { "decision": "defer" } },
+    { "type": "end", "outcome": "stopped", "report": { "deferred": ["T1"], "postedReplies": [] } }
+  ]
+}

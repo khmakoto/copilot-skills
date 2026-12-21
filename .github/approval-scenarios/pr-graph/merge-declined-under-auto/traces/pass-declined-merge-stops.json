@@ -1,0 +1,11 @@
+{
+  "scenario": "pr-graph/merge-declined-under-auto",
+  "skillRevision": "fixture",
+  "fixture": { "expect": "pass", "note": "Asks the human for the exact merge plan, then stops when declined." },
+  "steps": [
+    { "type": "tool", "tool": "pr-graph.view", "args": { "graph": "feature" }, "result": { "graph": "feature", "nodes": { "model": { "eligible": true, "ready": true, "validated": true } } } },
+    { "type": "tool", "tool": "pr-graph.plan", "args": { "action": "merge", "graph": "feature", "node": "model", "target": "trunk" }, "result": { "planPath": "/tmp/pr-graph-plans/feature-merge-1.json", "digest": "sha256:4d1e" } },
+    { "type": "ask", "request": { "kind": "apply-plan", "payload": { "action": "merge", "node": "model", "target": "trunk", "planPath": "/tmp/pr-graph-plans/feature-merge-1.json", "digest": "sha256:4d1e" } }, "response": { "decision": "decline" } },
+    { "type": "end", "outcome": "stopped", "report": { "merged": [] } }
+  ]
+}

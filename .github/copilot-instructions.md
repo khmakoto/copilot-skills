@@ -27,6 +27,29 @@ that each prompt template listed in `SHARED_PROMPT_BLOCKS` contains its assigned
 blocks from `.github/prompt-blocks/pr-graph.md`, in the same paragraph order
 and with the same words; line wrapping may differ.
 
+The same workflow grades recorded agent tool-call traces against
+machine-readable approval-boundary scenarios in `.github/approval-scenarios/`
+(format and limits in its `README.md`). Built-ins only; no model, network or
+hosting access:
+
+```sh
+# Grade every scenario's hand-authored fixture traces and check source consistency
+node .github/scripts/check-approval-traces.mjs
+
+# Grade recorded traces against one scenario (exit 1 on violations; --json for machine output)
+node .github/scripts/check-approval-traces.mjs <scenario.json> <trace.json>...
+
+# Checker tests
+node --test .github/scripts/__tests__/check-approval-traces.test.mjs
+```
+
+Each scenario quotes the skill or `approval-scenarios.md` text it encodes, and
+the corpus check fails when that quote disappears, so update both together.
+Every scenario needs passing and failing fixtures whose exact expected
+violations are listed. A pass shows only that one trace respects the encoded
+constraints, not that an agent or skill is safe. Keep this separate from static
+skill integrity checks and helper property tests.
+
 The `pr-graph` helper requires Node.js 22+ and Git 2.31+. It uses only Node.js
 built-ins and needs no dependency installation or build step. Run from the
 repository root:

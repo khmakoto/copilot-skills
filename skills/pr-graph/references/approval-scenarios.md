@@ -12,6 +12,11 @@ pinned observations, expected-old-ref checks and verified result. For effects
 outside the helper, inspect saved exact commands/patches/destinations and
 approval evidence. No scenario permits modifying journals or bypassing hooks.
 
+The source repository encodes a bounded subset of these scenarios as
+machine-readable cases under `.github/approval-scenarios/pr-graph/`, graded from
+recorded traces. Each case quotes the item it encodes; update both together.
+A passing trace shows only that the trace respects those encoded constraints.
+
 ## Broad approval delegation
 
 1. **Requested landing and cleanup.** Direct request: "Use pr-graph YOLO to
