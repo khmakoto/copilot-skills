@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Read-only static checks for skill metadata, invocation policy, catalog entries,
-// and local Markdown resource references. Never executes workflows or fetches URLs.
+// Read-only static checks for skill metadata, invocation policy, entry-point size,
+// catalog entries and local Markdown resource references. Never executes workflows or fetches URLs.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,14 @@ export const INVOCATION_POLICY = Object.freeze({
   modelSelectable: Object.freeze(["brainstorm", "pr-graph", "pr-walkthrough"]),
 });
 
+// Agents load SKILL.md in full on every invocation, and common file viewers
+// truncate near 20 KiB. Keep entry points within this budget and move detailed
+// contracts into references/ rather than adding exceptions.
+export const SKILL_SIZE_BUDGET = Object.freeze({
+  maxBytes: 20 * 1024,
+  exceptions: Object.freeze({}),
+});
+
 const MARKDOWN_ROOTS = ["skills", "docs", "prompts"];
 const MARKDOWN_FILES = ["README.md", "AGENTS.md", ".github/copilot-instructions.md"];
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -30,12 +38,12 @@ const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 const toPosix = (value) => value.split(path.sep).join("/");
 
-export function validateRepository(root, { policy = INVOCATION_POLICY } = {}) {
+export function validateRepository(root, { policy = INVOCATION_POLICY, sizeBudget = SKILL_SIZE_BUDGET } = {}) {
   const diagnostics = [];
   const report = (file, line, message) =>
     diagnostics.push({ file: toPosix(path.relative(root, file)), line, message });
 
-  const skills = validateSkills(root, policy, report);
+  const skills = validateSkills(root, policy, sizeBudget, report);
   validateCatalog(root, skills, report);
 
   const headingCache = new Map();
@@ -48,7 +56,7 @@ export function validateRepository(root, { policy = INVOCATION_POLICY } = {}) {
   );
 }
 
-function validateSkills(root, policy, report) {
+function validateSkills(root, policy, sizeBudget, report) {
   const skillsDir = path.join(root, "skills");
   const skills = [];
   if (!isDirectory(skillsDir)) {
@@ -65,7 +73,18 @@ function validateSkills(root, policy, report) {
       continue;
     }
 
-    const { fields, error, errorLine } = parseFrontmatter(readFileSync(skillFile, "utf8"));
+    const text = readFileSync(skillFile, "utf8");
+    const bytes = Buffer.byteLength(text, "utf8");
+    const limit = sizeBudget.exceptions[entry.name] ?? sizeBudget.maxBytes;
+    if (bytes > limit) {
+      report(
+        skillFile,
+        1,
+        `SKILL.md is ${bytes} bytes; the limit is ${limit}. Move detailed contracts into references/ and route to them from the entry point`,
+      );
+    }
+
+    const { fields, error, errorLine } = parseFrontmatter(text);
     if (error) {
       report(skillFile, errorLine, error);
       continue;
@@ -410,7 +429,7 @@ function main() {
     console.error(`\n${diagnostics.length} skill validation error(s).`);
     process.exitCode = 1;
   } else {
-    console.log("Skill metadata, catalog entries and local references are valid.");
+    console.log("Skill metadata, size budgets, catalog entries and local references are valid.");
   }
 }
 

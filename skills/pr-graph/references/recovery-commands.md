@@ -361,7 +361,7 @@ No further extension can follow it. Neither ordinary auto nor YOLO alone
 requests this exception; retain the bounded default unless no expiration was
 explicitly requested. It never renews graph-wide freshness or permits merge grace.
 A standing session request, as defined in
-[freshness grace](../SKILL.md#explicit-per-node-freshness-and-mainmaster-grace),
+[freshness grace](freshness-preflight.md#explicit-per-node-freshness-and-mainmaster-grace),
 supplies that explicit request for each later interrupted operation in the
 session. It never replaces the separate plan, approval or receipt per operation.
 
