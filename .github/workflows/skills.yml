@@ -9,6 +9,7 @@ on:
       - "README.md"
       - "AGENTS.md"
       - ".github/copilot-instructions.md"
+      - ".github/prompt-blocks/**"
       - ".github/scripts/**"
       - ".github/workflows/skills.yml"
   push:
@@ -19,6 +20,7 @@ on:
       - "README.md"
       - "AGENTS.md"
       - ".github/copilot-instructions.md"
+      - ".github/prompt-blocks/**"
       - ".github/scripts/**"
       - ".github/workflows/skills.yml"
   workflow_dispatch:
