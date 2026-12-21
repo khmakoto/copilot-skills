@@ -49,6 +49,8 @@ Even an attempted write whose outcome was reconciled is not eligible. Hosted
 effects require their own compensating plan, never undo.
 
 Undo is newest-first: a later operation must be undone before an earlier one.
+Read-only `operations --graph <id>` lists retained operations in revision order
+with the same eligibility checks and blocking reasons; it does not plan undo.
 The helper follows verified undo pairs so an earlier operation becomes eligible
 after its successors are undone. No-op successors still count. Undo itself is a
 new operation and can be undone to restore its exact preceding snapshot.

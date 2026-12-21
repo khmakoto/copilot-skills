@@ -58,7 +58,7 @@ Use `view --graph <id> --operation <operation-digest> --side before|after`
 to inspect the complete graph at one exact retained operation. Select the full
 operation digest and one side explicitly. Output defaults to text. Use
 `--format json` for the complete recorded graph, snapshot identity and evidence
-report. Ordinary `view --graph <id>` continues to inspect live state.
+report. Ordinary `view --graph <id>` inspects live state.
 
 The historical view shows dependencies, titles, recorded branches and pull request
 metadata. It includes retired nodes, landings and records of splits and folds.
@@ -127,7 +127,9 @@ See the [complete diagnostic contract](../../skills/pr-graph/references/divergen
 
 Use `operation-diff --graph <id> --operation <operation-digest>` to inspect what
 a sync, reshape or other retained operation changed. Get the exact operation
-digest from `status`, `history` or an `apply` result. The command defaults to JSON.
+digest from `operations`, `status`, `history` or an `apply` result. `operations`
+lists a graph's retained operations, newest first, and shows whether each can be undone.
+The `operation-diff` command defaults to JSON.
 Use `--format text` to group graph changes and node comparisons with patches.
 
 The report separates authored patch changes from changes to realized bases and

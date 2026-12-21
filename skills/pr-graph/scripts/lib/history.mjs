@@ -67,7 +67,7 @@ export function history(ctx, graphId, nodeId, archive) {
   return git.withObjectView(ctx, (run, objects) => readHistory(ctx, graphId, nodeId, objects));
 }
 
-function retainedHistory(ctx, graphId) {
+export function retainedHistory(ctx, graphId) {
   const cache = new Map();
   const digests = new WeakMap();
   const snapshotDigest = (graph) => {

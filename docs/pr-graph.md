@@ -44,7 +44,7 @@ failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements in this guide apply to interactive mode and

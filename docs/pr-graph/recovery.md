@@ -32,9 +32,9 @@ validation status. For integration branches named `main` or `master`, the helper
 allows a 3-hour freshness grace for verified forward movement. This avoids
 repeated source rewrites during review. The grace does not apply to merging.
 
-The grace period starts when the latest successful fetch of the current tip
-began, as recorded by the helper. It does not start at fetch completion or plan
-application. Merge always requires the current integration tip. Other
+The helper records when the latest successful fetch of the current tip began.
+The grace period starts at that time. It does not start at fetch completion or
+plan application. Merge always requires the current integration tip. Other
 integration branch names have no grace.
 
 The helper checks exact commit ancestry through GitHub, GitHub Enterprise Server,
@@ -88,6 +88,8 @@ It also refuses undo when evidence is incomplete or append-only policy applies.
 Changes to policy, pull requests or landing evidence also block undo.
 It never rewrites an occupied branch.
 Undo later operations first. You may also undo an undo.
+To find an operation digest, run read-only `operations --graph feature`. It lists
+operations newest first with current undo eligibility or the blocking reason.
 The helper removes node and helper branch references that the original operation
 created, with exact leases. It retains history, commits, retention references
 and worktrees.

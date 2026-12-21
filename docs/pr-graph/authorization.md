@@ -61,7 +61,7 @@ adoption, graph import, checkpoint, new conflict fixes, new installations, and
 fixes for failed checks or hooks also require human approval. State-location
 changes and reconciliation of incomplete state publication require separate exact
 human approval in auto mode. Selecting a shared store discloses retained data.
-It is not an ordinary sync prerequisite.
+Selecting a shared store is not an ordinary sync prerequisite.
 Undoing a completed local operation and aborting an interrupted undo both need
 exact human approval. The conditional local-abort allowance does not cover them.
 If readback leaves a remote outcome unknown, the agent pauses instead of
