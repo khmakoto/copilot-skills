@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Read-only static checks for skill metadata, invocation policy, entry-point size,
-// catalog entries and local Markdown resource references. Never executes workflows or fetches URLs.
+// catalog entries, shared prompt blocks and local Markdown resource references.
+// Never executes workflows or fetches URLs.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +29,30 @@ export const SKILL_SIZE_BUDGET = Object.freeze({
   exceptions: Object.freeze({}),
 });
 
+// Prompt templates are pasted into an agent on their own, so shared guidance is
+// copied rather than linked. Each listed template must contain its blocks from
+// the canonical source verbatim (paragraph order and words; wrapping may vary).
+export const SHARED_PROMPT_BLOCKS = Object.freeze({
+  source: ".github/prompt-blocks/pr-graph.md",
+  blocks: Object.freeze({
+    "yolo-authorization": Object.freeze([
+      "prompts/check-dag-for-changes.md",
+      "prompts/commit-and-push.md",
+      "prompts/update-pr-graph.md",
+    ]),
+    "divergence-and-conflicts": Object.freeze([
+      "prompts/check-dag-for-changes.md",
+      "prompts/commit-and-push.md",
+      "prompts/update-pr-graph.md",
+    ]),
+    "validation-workers": Object.freeze([
+      "prompts/check-dag-for-changes.md",
+      "prompts/commit-and-push.md",
+      "prompts/update-pr-graph.md",
+    ]),
+  }),
+});
+
 const MARKDOWN_ROOTS = ["skills", "docs", "prompts"];
 const MARKDOWN_FILES = ["README.md", "AGENTS.md", ".github/copilot-instructions.md"];
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -38,13 +63,17 @@ const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 const toPosix = (value) => value.split(path.sep).join("/");
 
-export function validateRepository(root, { policy = INVOCATION_POLICY, sizeBudget = SKILL_SIZE_BUDGET } = {}) {
+export function validateRepository(
+  root,
+  { policy = INVOCATION_POLICY, sizeBudget = SKILL_SIZE_BUDGET, promptBlocks = SHARED_PROMPT_BLOCKS } = {},
+) {
   const diagnostics = [];
   const report = (file, line, message) =>
     diagnostics.push({ file: toPosix(path.relative(root, file)), line, message });
 
   const skills = validateSkills(root, policy, sizeBudget, report);
   validateCatalog(root, skills, report);
+  validatePromptBlocks(root, promptBlocks, report);
 
   const headingCache = new Map();
   for (const file of markdownFiles(root)) {
@@ -209,6 +238,108 @@ function validateCatalog(root, skills, report) {
       report(file, 1, `'${name}' has no '## \`${name}\`' section in docs/skills.md`);
     }
   }
+}
+
+function validatePromptBlocks(root, config, report) {
+  const assigned = Object.entries(config?.blocks ?? {});
+  if (!assigned.length) return;
+  const self = fileURLToPath(import.meta.url);
+  const source = path.join(root, config.source);
+  if (!existsSync(source)) {
+    report(self, 1, `SHARED_PROMPT_BLOCKS source ${config.source} is missing`);
+    return;
+  }
+
+  const blocks = parsePromptBlocks(readFileSync(source, "utf8"), source, report);
+  for (const [name, { line }] of blocks) {
+    if (!Object.hasOwn(config.blocks, name)) {
+      report(source, line, `block '${name}' is not assigned to any template in SHARED_PROMPT_BLOCKS`);
+    }
+  }
+
+  for (const [name, templates] of assigned) {
+    const block = blocks.get(name);
+    if (!block) {
+      report(source, 1, `SHARED_PROMPT_BLOCKS lists block '${name}', but this file has no '## ${name}' section`);
+      continue;
+    }
+    if (!block.paragraphs.length) {
+      report(source, block.line, `block '${name}' is empty`);
+      continue;
+    }
+    const expected = block.paragraphs;
+    for (const template of templates) {
+      const file = path.join(root, template);
+      if (!existsSync(file)) {
+        report(self, 1, `SHARED_PROMPT_BLOCKS assigns '${name}' to ${template}, which is missing`);
+        continue;
+      }
+      const actual = paragraphs(readFileSync(file, "utf8"));
+      const texts = actual.map((paragraph) => paragraph.text);
+      if (texts.some((_, start) => expected.every((paragraph, offset) => texts[start + offset] === paragraph.text))) {
+        continue;
+      }
+
+      // Align on the first canonical paragraph that is present, then report the
+      // first paragraph of the copy that diverges.
+      let start = null;
+      for (let offset = 0; offset < expected.length && start === null; offset += 1) {
+        const index = texts.indexOf(expected[offset].text);
+        if (index !== -1) start = index - offset;
+      }
+      if (start === null) {
+        report(file, 1, `missing shared block '${name}' from ${config.source}:${block.line}; copy it verbatim`);
+        continue;
+      }
+      const offset = expected.findIndex((paragraph, index) => texts[start + index] !== paragraph.text);
+      const line = actual[start + offset]?.line ?? actual[Math.max(0, Math.min(start + offset, actual.length - 1))]?.line ?? 1;
+      report(
+        file,
+        line,
+        `paragraph ${offset + 1} of shared block '${name}' does not match ${config.source}:${expected[offset].line}; update the canonical block and every copy together`,
+      );
+    }
+  }
+}
+
+// Reads `## <name>` sections; text before the first section is ignored.
+function parsePromptBlocks(text, file, report) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const blocks = new Map();
+  let current = null;
+  const flush = (end) => {
+    if (!current) return;
+    current.paragraphs = paragraphs(lines.slice(current.start, end).join("\n"), current.start + 1);
+    if (blocks.has(current.name)) report(file, current.line, `duplicate block '${current.name}'`);
+    else blocks.set(current.name, current);
+  };
+  lines.forEach((line, index) => {
+    const match = /^## (\S.*?)\s*$/.exec(line);
+    if (!match) return;
+    flush(index);
+    current = { name: match[1], line: index + 1, start: index + 1 };
+  });
+  flush(lines.length);
+  return blocks;
+}
+
+// Splits text into blank-line-separated paragraphs with whitespace collapsed,
+// so rewrapping a copy does not change its comparison text.
+function paragraphs(text, firstLine = 1) {
+  const result = [];
+  let current = null;
+  text.replace(/\r\n/g, "\n").split("\n").forEach((raw, index) => {
+    if (!raw.trim()) {
+      current = null;
+      return;
+    }
+    if (!current) {
+      current = { line: firstLine + index, parts: [] };
+      result.push(current);
+    }
+    current.parts.push(raw.trim());
+  });
+  return result.map(({ line, parts }) => ({ line, text: parts.join(" ").replace(/\s+/g, " ") }));
 }
 
 function markdownFiles(root) {
@@ -429,7 +560,7 @@ function main() {
     console.error(`\n${diagnostics.length} skill validation error(s).`);
     process.exitCode = 1;
   } else {
-    console.log("Skill metadata, size budgets, catalog entries and local references are valid.");
+    console.log("Skill metadata, size budgets, catalog entries, shared prompt blocks and local references are valid.");
   }
 }
 

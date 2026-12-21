@@ -10,12 +10,12 @@ threads that the pushed changes address. Handle each thread as follows:
 5. Explain the resolution effect and request separate approval. Resolve the
    thread only after its reply is confirmed, then read back its status.
 
-Approval to commit or push does not authorize replies or resolution. If reply
-approval is declined, posting fails or the reply cannot be confirmed, leave the
-thread unresolved. If a reply or resolution write fails or its outcome is
-uncertain, re-read the exact thread before any retry. Do not repeat confirmed
-effects. Pause if the outcome cannot be established. Any changed text, thread or
-effect requires new approval.
+Approval to commit or push does not authorize replies or resolution, and neither
+does the `pr-graph` YOLO authorization below. If reply approval is declined,
+posting fails or the reply cannot be confirmed, leave the thread unresolved. If
+a reply or resolution write fails or its outcome is uncertain, re-read the exact
+thread before any retry. Do not repeat confirmed effects. Pause if the outcome
+cannot be established. Any changed text, thread or effect requires new approval.
 
 Then update the DAG to reflect the branch or PR changes. Keep landed PRs in the
 diagrams even if they are no longer in the internal DAG model.
@@ -37,8 +37,8 @@ Preserve prerequisite evidence, plans, digests, freshness, validation, hooks,
 provider policies and user work. Do not bypass correctness failures or unknown
 outcomes. Stop if intent or destinations are missing or ambiguous, or if remote
 effects remain unresolved. Authorization ends with this task and invocation.
-It does not approve other skills' actions, including review-thread replies or
-resolution, or override tool or environment permissions.
+It does not approve other skills' actions or override tool or environment
+permissions.
 
 For fork graphs, preserve the distinct upstream and fork destinations. Keep
 blocked nodes local. Sync and publish them only after their prerequisites land

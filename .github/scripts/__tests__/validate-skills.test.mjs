@@ -6,6 +6,10 @@ import { after, test } from "node:test";
 import { isEntryPoint, validateRepository } from "../validate-skills.mjs";
 
 const policy = { explicitOnly: ["alpha"], modelSelectable: ["beta"] };
+const promptBlocks = {
+  source: ".github/prompt-blocks/shared.md",
+  blocks: { auth: ["prompts/one.md", "prompts/two.md"] },
+};
 const roots = [];
 after(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })));
 
@@ -42,6 +46,10 @@ function fixture(overrides = {}) {
       "# Guide\n\n## Setup\n\n## Notes\n\n## Notes\n\n## Step `two`: done\n\nSetext title\n============\n\n## `<name>` option\n\n<a id=\"legacy-anchor\"></a>\n\nBack to [the skill](../SKILL.md).\n",
     "skills/beta/SKILL.md":
       "---\nname: beta\ndescription: Model-selectable skill.\n---\n\nSee [legacy](../alpha/../beta/SKILL.md).\n",
+    ".github/prompt-blocks/shared.md":
+      "# Shared blocks\n\nIntro text is not part of any block.\n\n## auth\n\nUse YOLO mode for this task.\nFollow its contract.\n\nIt does not approve other skills' actions.\n",
+    "prompts/one.md": "Do the task.\n\nUse YOLO mode for this task. Follow its contract.\n\nIt does not approve other skills' actions.\n\nPrompt-specific addition.\n",
+    "prompts/two.md": "Use YOLO mode\nfor this task. Follow its\ncontract.\n\nIt does not approve other skills'\nactions.\n",
     ...overrides,
   };
   const root = mkdtempSync(path.join(tmpdir(), "validate-skills-"));
@@ -54,7 +62,7 @@ function fixture(overrides = {}) {
   return root;
 }
 
-const run = (root) => validateRepository(root, { policy });
+const run = (root) => validateRepository(root, { policy, promptBlocks });
 
 test("accepts valid metadata, relative links, anchors and resource references", () => {
   assert.deepEqual(run(fixture()), []);
@@ -115,12 +123,35 @@ test("enforces SKILL.md size budgets with per-skill legacy ceilings", () => {
   const root = fixture({
     "skills/beta/SKILL.md": `---\nname: beta\ndescription: Model-selectable skill.\n---\n\n${"x".repeat(200)}\n`,
   });
-  const budget = (exceptions) => validateRepository(root, { policy, sizeBudget: { maxBytes: 150, exceptions: { alpha: 10_000, ...exceptions } } });
+  const budget = (exceptions) =>
+    validateRepository(root, { policy, promptBlocks, sizeBudget: { maxBytes: 150, exceptions: { alpha: 10_000, ...exceptions } } });
   assert.deepEqual(budget({}), [
     { file: "skills/beta/SKILL.md", line: 1, message: "SKILL.md is 258 bytes; the limit is 150. Move detailed contracts into references/ and route to them from the entry point" },
   ]);
   assert.deepEqual(budget({ beta: 300 }), []);
   assert.equal(budget({ beta: 255 })[0].message.startsWith("SKILL.md is 258 bytes; the limit is 255."), true);
+});
+
+test("reports shared prompt block copies that drift from the canonical source", () => {
+  const root = fixture({
+    "prompts/one.md":
+      "Do the task.\n\nUse YOLO mode for this task. Follow its contract.\n\nIt does not approve other skills' actions,\nincluding thread replies.\n",
+    "prompts/two.md": "Do something else.\n",
+  });
+  assert.deepEqual(run(root), [
+    { file: "prompts/one.md", line: 5, message: "paragraph 2 of shared block 'auth' does not match .github/prompt-blocks/shared.md:10; update the canonical block and every copy together" },
+    { file: "prompts/two.md", line: 1, message: "missing shared block 'auth' from .github/prompt-blocks/shared.md:5; copy it verbatim" },
+  ]);
+});
+
+test("reports shared prompt blocks that are unassigned or missing from the source", () => {
+  const root = fixture({
+    ".github/prompt-blocks/shared.md": "# Shared blocks\n\n## extra\n\nUnassigned text.\n",
+  });
+  assert.deepEqual(run(root), [
+    { file: ".github/prompt-blocks/shared.md", line: 1, message: "SHARED_PROMPT_BLOCKS lists block 'auth', but this file has no '## auth' section" },
+    { file: ".github/prompt-blocks/shared.md", line: 3, message: "block 'extra' is not assigned to any template in SHARED_PROMPT_BLOCKS" },
+  ]);
 });
 
 test("detects direct execution despite Windows drive-letter case differences", () => {

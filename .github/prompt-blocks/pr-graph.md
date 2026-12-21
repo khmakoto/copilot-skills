@@ -1,0 +1,82 @@
+# Shared pr-graph prompt blocks
+
+Each `##` section below is the canonical text of a block that is copied into the
+pr-graph prompt templates. Users paste templates into an agent on their own, so
+every template must stay self-contained and cannot link here.
+
+To change a block, edit it here and update every listed copy to match.
+`node .github/scripts/validate-skills.mjs` checks that each template contains
+every block assigned to it in `SHARED_PROMPT_BLOCKS`. Paragraphs must appear in
+order with identical wording; line wrapping may differ. Keep prompt-specific
+additions in separate paragraphs outside the shared blocks.
+
+## yolo-authorization
+
+Use the `pr-graph` skill's YOLO mode for this task and invocation. Follow its
+full YOLO contract. The agent reviews and approves every pr-graph action that
+needs human approval for this task. Do not repeat approval prompts for those
+actions.
+
+This covers merging, deletion, recovery, new setup and fixes, exclusion release
+and history transfer within the task. It does not add goals or authorize
+unrelated cleanup. Before the first mutation, state the task's scope and any
+risks of irreversible changes or disclosure. Before disclosing content, establish
+the exact source, destination, access and retained-data scope.
+Review and save exact plans, then apply them with
+`--yes --approve <digest>`.
+
+Preserve prerequisite evidence, plans, digests, freshness, validation, hooks,
+provider policies and user work. Do not bypass correctness failures or unknown
+outcomes. Stop if intent or destinations are missing or ambiguous, or if remote
+effects remain unresolved. Authorization ends with this task and invocation.
+It does not approve other skills' actions or override tool or environment
+permissions.
+
+For fork graphs, preserve the distinct upstream and fork destinations. Keep
+blocked nodes local. Sync and publish them only after their prerequisites land
+upstream. Whole-graph fork backups remain a separate disclosure scope.
+
+## divergence-and-conflicts
+
+If retained, local or hosted node heads disagree, use the read-only `divergence`
+diagnostic with an explicit retained baseline before choosing recovery.
+Preserve competing versions. Diagnosis does not authorize adoption, undo or
+overwriting refs.
+
+This prompt requests independent progress during reconstruction conflicts.
+Pin `--continue-on-conflict` in supported allocation, reshape, sync or retarget
+plans. Retain all conflicts and block descendants. Let independent nodes
+reconstruct, prove and validate. Inspect `conflicts` and, when needed,
+`status --offline`. Resolve each conflict in its named owned worktree with a
+fresh exact `plan resolve --operation <digest> --node <id>` after applying any
+previous recovery. Aggregate conflicts have no node and use ordinary `resolve`.
+Resume the original approved operation only under its normal recovery gates.
+New fixes remain subject to the skill's YOLO scope and correctness checks.
+Do not write product or helper refs or publish until all conflicts and final
+whole-graph gates pass. Stop on other failures and uncertain execution.
+Do not combine this mode with `--reuse-worktree` or transfer its worktrees.
+Cleanup remains separate and clean-only.
+
+## validation-workers
+
+Prefer warm workers when safe, supported reuse is possible. This prompt
+requests warm worker and artifact reuse for necessary validation within this
+task. Review and approve the exact `--validation-environment <json>` policy
+under the skill's YOLO contract. Verify cache semantics and complete input
+identity, set worker and cache-byte limits, and select compatible healthy
+workers from their latest owners. Use fresh workers when reuse cannot be
+verified or when the user requests clean execution. Preserve rejected workers
+and their output. Do not bypass pending recovery or retry uncertain commands.
+Always rerun checks. Do not add checks or extra validation runs just to warm a
+cache. Cache presence does not authorize setup replay, installation, fixes or
+cleanup. This worker policy does not apply to reconstruction validation.
+
+Prefer bounded parallel standalone checks when multiple nodes have checks and
+command, hook and shared-resource safety is verified under the YOLO contract.
+This needs no separate parallel request. Normally use a limit of 2 within node
+and resource budgets. Fall back to serial execution for unknown safety,
+insufficient resources, one executable node or a serial request. The helper
+remains serial without a policy. An exact `--validation-concurrency <json>`
+plan must pin the limit and the command, hook and shared-resource assumptions.
+Warm reuse alone does not authorize concurrent effects. Preserve each in-flight
+command's evidence and never retry uncertain execution.
