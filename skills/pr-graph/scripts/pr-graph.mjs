@@ -67,7 +67,7 @@ Prepare a concrete execution/mutation plan:
   --failed-checks <json>     Diagnostic-only rerun of named prior failures; no graph validation receipt
   --execution-limits <json>  Opt-in readMs/writeMs/validationMs; plan pins limits for apply/continue
   --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate
-  --validation-concurrency <json>  Opt-in maxParallel (1..4) and reviewed concurrency safety for plan validate
+  --validation-concurrency <json>  Opt-in maxParallel (1..4), optional rolling/waves scheduling and reviewed concurrency safety for plan validate
   --await-freshness-extension  Pause plan validate until its separate operation-only extension is approved
   --pause-before-checks      Pause each validation worktree for separately approved prerequisite setup
   --defer-validation         Explicit allocation/sync/publish plan: retain checks, publish validation pending

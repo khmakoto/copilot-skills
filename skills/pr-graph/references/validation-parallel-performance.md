@@ -6,9 +6,11 @@ The helper supports an exact-plan opt-in concurrency policy and remains serial
 without one. The skill prefers bounded parallel standalone checks when verified
 safe, falling back to serial when safety or scope/resources are insufficient or
 the user requests serial execution. Reconstruction, publication and merging do
-not use this scheduler. One coordinator prepares bounded dependency-ordered node
-waves and runs one command per lane in ordered rounds, with separate writable
-worktrees/caches. Each command has its own execution thread, process supervisor,
+not use this scheduler. One coordinator runs at most one command per node within the
+limit, with separate writable worktrees/caches. Saved plans without
+`scheduling` use dependency-ordered node waves and ordered command rounds;
+`rolling` plans refill each freed slot from the same node or the next eligible
+queued node. Each command has its own execution thread, process supervisor,
 intent/output directory and pending journal entry. This adds overhead and does
 not promise a speedup for small, CPU-bound or resource-contended commands.
 
@@ -53,6 +55,20 @@ CI prints actual elapsed time, command/supervisor counts, retained worktrees and
 output bytes, without asserting timing ratios. CPU/memory consumption and child
 processes launched by repository checks are not OS-limited by this policy.
 
+### Uneven durations: waves versus rolling dispatch
+
+A second fixture runs one 1600ms and three 400ms waiting checks at limit 2 with
+serial, wave and rolling plans and requires identical receipts. Ideal waiting
+time is 2000ms for waves (the long check holds its wave) and 1600ms for rolling
+(the short checks share the other slot). One run on a heavily loaded shared
+Linux/Node.js 22 host measured 9.0s serial, 13.9s waves and 11.4s rolling apply
+time. Supervised command time rose from 3.5s to about 9s under load, so both
+parallel modes were slower than serial there. Rolling reduced idle capacity
+relative to waves, but per-command live verification, worktree inspection and
+supervisor startup dominate short checks. Expect benefit only when check
+durations are long and uneven relative to that fixed per-command overhead; CI
+prints these diagnostics without thresholds.
+
 ## Correctness and resource checks
 
 Separate barrier-based checks require simultaneous commands and enforce the
@@ -64,7 +80,9 @@ Warm fixtures use two retained workers for four heads: initial commands use
 different caches, later waves reuse compatible healthy artifacts, and a new run
 requires exact latest-owner transfer. Quarantining one worker does not mark a
 node unavailable merely because the other healthy worker is busy; that node
-waits for a later wave. Clean failures and contamination remain node-local.
+waits for a later wave or, with rolling dispatch, for that worker's release while
+other queued nodes may proceed. Rolling barrier fixtures require a node's next
+command and a queued node to finish while a slower command stays active. Clean failures and contamination remain node-local.
 
 Interruption fixtures cover per-command deadlines/cancellation, all retained
 outputs, ref drift before receipt updates, prerequisite pauses without unstarted

@@ -46,8 +46,8 @@ failures together; dirty output skips that node's remaining checks while other
 nodes can run. Identity/input drift and uncertain execution stop for recovery.
 Prefer bounded parallel standalone validation by default when two or more selected
 nodes have checks and concurrency safety is verified; no separate parallel request
-is needed. Prepare and review `--validation-concurrency <json>` with `maxParallel`
-normally 2, bounded by executable-node count and approved worker/resource budgets.
+is needed. Prepare and review `--validation-concurrency <json>` with `"scheduling": "rolling"`
+and `maxParallel` normally 2, bounded by executable-node count and approved worker/resource budgets.
 Honor requested limits within 1..4. Pin a task-specific verified safety declaration
 covering commands, checkout hooks and shared writable resources. Worktree separation,
 semantic independence, warm reuse and auto/YOLO alone are not safety evidence.
@@ -58,7 +58,8 @@ serial runs. Normal exact-plan approval applies in interactive, auto and YOLO mo
 never add concurrency to an already approved plan without a new exact approval.
 This preference does not authorize extra checks, pooling, setup or cleanup. The
 helper preserves command order per node, uses separate workers/caches, bounds
-concurrent command rounds and retains each in-flight intent/output. Uncertain
+active commands (rolling dispatch refills freed slots; saved plans without
+`scheduling` keep wave rounds) and retains each in-flight intent/output. Uncertain
 outcomes cancel other active checks and block blind continuation; inspect every
 command's termination before separately approved abort/replan or cleanup.
 This does not parallelize reconstruction, publication or merging.

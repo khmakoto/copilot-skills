@@ -311,11 +311,14 @@ Only `plan validate` accepts `--validation-concurrency "<concurrency.json>"`:
 ```json
 {
   "maxParallel": 2,
+  "scheduling": "rolling",
   "safety": "Reviewed checks and checkout hooks use only their own worktree and per-worker caches; they do not mutate shared refs/configuration, external files, services or other shared writable resources."
 }
 ```
 
-`maxParallel` is an integer from 1 to 4. `safety` is a required, nonempty,
+`maxParallel` is an integer from 1 to 4. Optional `scheduling` is `rolling` or
+`waves`; omitting it keeps wave scheduling, so saved plans keep their approved
+behavior. The skill prefers `rolling` for new plans. `safety` is a required, nonempty,
 task-specific declaration of verified concurrency assumptions for exact commands,
 checkout hooks and shared writable resources. It is not a purity detector.
 Worktrees are not sandboxes: separate node ownership, disjoint files, passing
@@ -335,18 +338,25 @@ The policy is invocation/run-scoped, included in the full plan approval digest,
 and never persisted as a graph default. Apply/continue cannot override it.
 No reconstruction, publication or merge validation is parallelized.
 
-The coordinator prepares dependency-ordered waves of at most `maxParallel` nodes,
-then runs at most one command per node concurrently. Commands stay ordered within
-each node; each command round drains before later checks, worker checkouts or the
-next wave. This deliberately favors predictable recovery and cache locality over
-an always-full dynamic queue. It is not a declaration that prerequisites must
-pass before dependent pinned-head checks can run. All normal live graph/ref/PR,
+Both schedules run at most `maxParallel` commands, at most one per node, and keep
+commands ordered within each node. With `waves`, the coordinator prepares
+dependency-ordered waves of at most `maxParallel` nodes; each command round drains
+before later checks, worker checkouts or the next wave. With `rolling`, a
+completed command advances only its own node, and a completed node releases its
+slot and worker to the next eligible selected node in dependency order, without
+waiting for slower unrelated commands. A node whose compatible warm workers are
+all busy keeps its queue position and waits for a release instead of becoming
+unavailable. A prerequisite pause starts only when no command is in flight. Any
+validation error (drift, dirty pre-launch state, uncertain outcome) stops further
+dispatch: already started commands finish, or are cancelled for uncertain
+execution, and keep their pending evidence. Neither schedule declares that
+prerequisites must pass before dependent pinned-head checks can run. All normal live graph/ref/PR,
 policy, object, freshness, command and managed-input checks remain mandatory
 before launch, after checks and before final evidence updates.
 
 With a managed environment, `maxParallel` cannot exceed `maxWorkers`. Busy workers
 cannot be reused by another lane. Healthy compatible warm workers are reused in
-later waves or transferred from their latest owner; clean mode never inherits
+later waves, by later rolling nodes after release, or transferred from their latest owner; clean mode never inherits
 artifacts. Different keys, quarantined workers and exhausted retention budgets
 still produce explicit unavailability rather than cleanup or extra workers.
 Without a managed environment, one retained worktree per node with checks remains
@@ -382,10 +392,11 @@ Replay correctness and workload-specific measurements with:
 node --test skills/pr-graph/scripts/__tests__/validation-parallel.test.mjs
 ```
 
-The fixtures assert barrier-based overlap, concurrency bounds, exact heads and
-node command order, serial/parallel result equivalence, interruption/recovery,
+The fixtures assert barrier-based overlap, rolling slot release while a slower
+command stays active, concurrency bounds, exact heads and node command order,
+serial/wave/rolling result equivalence, interruption/recovery,
 failure isolation and warm-cache ownership. Timing/resource diagnostics compare
-four SHA-256 checks with bounded blocking waits; CI has no timing thresholds.
+four SHA-256 checks with bounded blocking waits, uniform and uneven; CI has no timing thresholds.
 See [measurements and limitations](validation-parallel-performance.md). Small or
 CPU/memory-contended workloads may regress; no general speedup is promised.
 
