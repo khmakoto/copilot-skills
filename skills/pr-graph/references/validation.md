@@ -306,7 +306,8 @@ artifacts are reused. The helper never reuses another operation's test results.
 
 ## Opt-in bounded parallel standalone validation
 
-Only `plan validate` accepts `--validation-concurrency "<concurrency.json>"`:
+`plan validate` accepts `--validation-concurrency "<concurrency.json>"`. Reconstruction
+plans accept the same policy under the [separate contract below](#opt-in-parallel-reconstruction-validation):
 
 ```json
 {
@@ -317,8 +318,8 @@ Only `plan validate` accepts `--validation-concurrency "<concurrency.json>"`:
 ```
 
 `maxParallel` is an integer from 1 to 4. Optional `scheduling` is `rolling` or
-`waves`; omitting it keeps wave scheduling, so saved plans keep their approved
-behavior. The skill prefers `rolling` for new plans. `safety` is a required, nonempty,
+`waves`; new plans pin `rolling` when it is omitted. Plans saved without the field
+keep the wave scheduling they were approved with. `safety` is a required, nonempty,
 task-specific declaration of verified concurrency assumptions for exact commands,
 checkout hooks and shared writable resources. It is not a purity detector.
 Worktrees are not sandboxes: separate node ownership, disjoint files, passing
@@ -336,7 +337,7 @@ Omit the policy or set `maxParallel: 1` for serial execution. The helper's defau
 is unchanged; an existing approved plan must not be retroactively parallelized.
 The policy is invocation/run-scoped, included in the full plan approval digest,
 and never persisted as a graph default. Apply/continue cannot override it.
-No reconstruction, publication or merge validation is parallelized.
+Reconstruction, hosted writes and merging themselves are never parallelized.
 
 Both schedules run at most `maxParallel` commands, at most one per node, and keep
 commands ordered within each node. With `waves`, the coordinator prepares
@@ -399,6 +400,57 @@ failure isolation and warm-cache ownership. Timing/resource diagnostics compare
 four SHA-256 checks with bounded blocking waits, uniform and uneven; CI has no timing thresholds.
 See [measurements and limitations](validation-parallel-performance.md). Small or
 CPU/memory-contended workloads may regress; no general speedup is promised.
+
+## Opt-in parallel reconstruction validation
+
+Allocation and reshape plans, `sync`, `publish` and `retarget` accept the policy
+above:
+
+```sh
+node "<helper>" plan sync --repo "<repo>" --graph feature --validation-concurrency "<concurrency.json>" --out "<new-plan.json>"
+```
+
+Omit the policy, or set `maxParallel: 1`, to run checks serially in the operation
+worktree. Saved plans without it keep that behavior. The same limit, scheduling
+and `safety` rules apply, and the exact plan needs normal approval. Use a parallel
+policy only when safety is verified for the exact commands, checkout hooks and
+shared writable resources, two or more nodes need checks, and the checks are long
+enough to outweigh one worktree checkout per node. Otherwise keep the serial default.
+
+| Combination | Behavior |
+| --- | --- |
+| `--defer-validation` | Rejected: no checks would run. |
+| `--continue-on-conflict` | Rejected: its per-node checks run before the whole-graph proof. |
+| Local-only `sourceRepairs` | Rejected: validate the repaired graph serially. |
+| `--validation-environment` | Standalone `validate` only; reconstruction does not reuse warm workers. |
+| Append-only `sync` | Supported; policy, freezes and history proofs are unchanged. |
+| `merge`, `localize`, `transform` and other actions | Rejected. |
+
+Every node is reconstructed and every required full-tree proof succeeds before
+the first check. Nodes with reusable receipts or no-check reasons need no worker.
+Each other node gets its own detached worktree at its exact realized head, with
+normal checkout hooks. Setup performed only in the operation worktree is not
+visible there. Before every command the helper checks live observations, worktree
+identity, exact head and clean status. It checks the worktree again after each
+command and after all nodes finish.
+
+Local refs, graph receipts and publication wait until every required check
+succeeds. A nonzero exit, dirty worktree or observation drift stops new launches;
+commands already started finish and their results stay in `validationResults`.
+After a clean failure, continuing reruns the checks at the same heads. An
+uncertain command cancels its siblings, stays in `pendingValidations` and blocks
+continuation, conflict resolution and reconciliation. A failed or interrupted
+worktree checkout stays in `pendingValidationWorktree` and does the same. After
+every child is verified stopped, only a separately approved abort can proceed.
+
+Validation worktrees remain until a separately approved worktree cleanup, which
+removes them with the operation worktree and refuses changed ones. An operation
+that created them cannot transfer its worktree through `--reuse-worktree`.
+Inspection and storage inventory list them.
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/reconstruction-parallel.test.mjs
+```
 
 ## Managed worker transfers, clean mode and measurements
 

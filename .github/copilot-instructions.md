@@ -196,16 +196,18 @@ fresh-per-node setup with shared setup on chains, diamonds and wide graphs,
 counting Git work rather than elapsed-time thresholds. See
 [measurements and boundaries](../skills/pr-graph/references/diagnostic-performance.md).
 
-To replay opt-in parallel standalone-validation overlap, workload measurements,
+To replay opt-in parallel validation overlap, workload measurements,
 worker ownership and interruption/recovery checks:
 
 ```sh
-node --test skills/pr-graph/scripts/__tests__/validation-parallel.test.mjs
+node --test skills/pr-graph/scripts/__tests__/validation-parallel.test.mjs skills/pr-graph/scripts/__tests__/reconstruction-parallel.test.mjs
 ```
 
 The skill prefers bounded parallel standalone validation when verified safe,
 with serial fallback for unknown safety, insufficient scope/resources or a serial
-request. The helper remains serial without a policy. Exact plans pin concurrency
+request. Reconstruction validation stays serial unless an exact plan pins a policy;
+parallel checks then run in per-node worktrees after all full-tree proofs and before
+ref writes. The helper remains serial without a policy. Exact plans pin concurrency
 and verified safety assumptions for commands, checkout hooks and shared writable resources. Separate
 worktrees are not sandboxes. Keep one journal/lock coordinator and durable intent
 for every in-flight command; unknown execution cancels siblings and requires

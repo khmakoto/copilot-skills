@@ -1,14 +1,15 @@
-# Bounded standalone-validation concurrency measurements
+# Bounded validation concurrency measurements
 
 ## Decision and boundary
 
 The helper supports an exact-plan opt-in concurrency policy and remains serial
 without one. The skill prefers bounded parallel standalone checks when verified
 safe, falling back to serial when safety or scope/resources are insufficient or
-the user requests serial execution. Reconstruction, publication and merging do
-not use this scheduler. One coordinator runs at most one command per node within the
-limit, with separate writable worktrees/caches. Saved plans without
-`scheduling` use dependency-ordered node waves and ordered command rounds;
+the user requests serial execution. Reconstruction plans can opt in for their
+validation phase only, as [measured below](#reconstruction-validation); composition,
+hosted writes and merging do not use this scheduler. One coordinator runs at most one command per node within the
+limit, with separate writable worktrees/caches. New plans
+default to `rolling`. Older saved plans without `scheduling`, and `waves` plans, use dependency-ordered node waves and ordered command rounds;
 `rolling` plans refill each freed slot from the same node or the next eligible
 queued node. Each command has its own execution thread, process supervisor,
 intent/output directory and pending journal entry. This adds overhead and does
@@ -68,6 +69,30 @@ relative to waves, but per-command live verification, worktree inspection and
 supervisor startup dominate short checks. Expect benefit only when check
 durations are long and uneven relative to that fixed per-command overhead; CI
 prints these diagnostics without thresholds.
+
+### Reconstruction validation
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/reconstruction-parallel.test.mjs
+```
+
+This fixture applies the same four-node split with serial, wave and rolling plans
+at limit 2. Three nodes run checks that wait 1600ms, 400ms and 400ms; one has a
+no-check reason. Receipts must be equal. Times cover the whole apply, including
+reconstruction, proofs, worktree creation and final writes. Two runs on a loaded
+shared Linux/Node.js 22 host measured:
+
+| Run | Serial | Waves | Rolling |
+| --- | ---: | ---: | ---: |
+| 1 | 6.3s | 7.4s | 6.1s |
+| 2 | 8.2s | 8.9s | 6.3s |
+| Ideal waiting time only | 2.4s | 2.0s | 1.6s |
+
+Waves were slower than serial in both runs. Rolling was faster in both, but by
+only 3% in the first. Serial reconstruction reuses the operation worktree, while
+parallel plans create one worktree per checked node and supervise each command.
+Short checks may not recover that cost, so reconstruction stays serial unless the
+plan pins a policy. CI prints these times without thresholds.
 
 ## Correctness and resource checks
 

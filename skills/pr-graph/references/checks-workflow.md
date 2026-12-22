@@ -58,11 +58,16 @@ serial runs. Normal exact-plan approval applies in interactive, auto and YOLO mo
 never add concurrency to an already approved plan without a new exact approval.
 This preference does not authorize extra checks, pooling, setup or cleanup. The
 helper preserves command order per node, uses separate workers/caches, bounds
-active commands (rolling dispatch refills freed slots; saved plans without
-`scheduling` keep wave rounds) and retains each in-flight intent/output. Uncertain
+active commands (rolling dispatch, the default for new plans, refills freed
+slots; older saved plans without `scheduling` keep wave rounds) and retains each in-flight intent/output. Uncertain
 outcomes cancel other active checks and block blind continuation; inspect every
 command's termination before separately approved abort/replan or cleanup.
-This does not parallelize reconstruction, publication or merging.
+Allocation, reshape, `sync`, `publish` and `retarget` plans may pin the same policy
+for their validation phase. Keep them serial unless safety is verified and checks
+are long enough to outweigh per-node worktrees. Follow the
+[reconstruction contract](validation.md#opt-in-parallel-reconstruction-validation)
+for rejected combinations, setup visibility and recovery. Composition, hosted
+writes and merging stay serial.
 Report executed checks, retained same-operation receipts, no-check rationales,
 stale/unavailable inputs and skipped checks separately. Passing checks alone do
 not establish dependency eligibility or permission to ready/merge.

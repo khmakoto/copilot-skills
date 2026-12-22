@@ -48,7 +48,10 @@ and its references for:
   Default to a reviewed limit of 2 within node and resource budgets. Unknown
   safety, insufficient resources, a single executable node or a serial request
   requires serial execution. Auto does not establish safety or authorize extra
-  checks, setup, pooling or cleanup.
+  checks, setup, pooling or cleanup. Reconstruction plans stay serial by default;
+  auto may approve a policy pinned there under the
+  [reconstruction contract](validation.md#opt-in-parallel-reconstruction-validation)
+  with the same safety evidence.
   Retargeting still requires the user to choose the intended target.
 - Exact `localize` plans for an explicitly requested regression investigation:
   review the fixed dependency-closed candidates, explicit baseline, diagnostic

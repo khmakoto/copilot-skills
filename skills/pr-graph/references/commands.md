@@ -58,6 +58,7 @@ node "<helper>" check --repo "<repo>" --graph feature
 node "<helper>" select --repo "<repo>" --graph feature --select "dependents:model"
 node "<helper>" plan validate --repo "<repo>" --graph feature --select "dependents:model" --out "<new-plan.json>"
 node "<helper>" plan validate --repo "<repo>" --graph feature --select "unpublished" --validation-concurrency "<concurrency.json>" --out "<new-plan.json>"
+node "<helper>" plan sync --repo "<repo>" --graph feature --validation-concurrency "<concurrency.json>" --out "<new-plan.json>"
 node "<helper>" plan localize --repo "<repo>" --graph feature --spec "<diagnostics.json>" --out "<new-plan.json>"
 node "<helper>" plan transform --repo "<repo>" --graph feature --spec "<transform.json>" --out "<new-plan.json>"
 node "<helper>" absorb --repo "<repo>" --graph feature --base "<old-combined>" --head "<follow-up>"

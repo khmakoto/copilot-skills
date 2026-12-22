@@ -25,9 +25,9 @@ namespaces. See [graph lock recovery](pr-graph/recovery.md#graph-locks-and-concu
 
 The skill splits changes within a file and reshapes the graph. It supports
 merge, squash, and rebase strategies. Recovering committed snapshots on another
-machine requires approval. Footer refreshes leave completed Azure DevOps
-pull request descriptions unchanged. The skill labels those diagrams as
-historical snapshots.
+machine requires approval. Footer refreshes leave completed Azure DevOps pull
+request descriptions unchanged. The skill labels the diagrams in those
+descriptions as historical snapshots.
 
 Set subprocess deadlines with the helper's `--execution-limits <json>` option.
 Approved plans record separate `readMs`, `writeMs` and `validationMs` limits.

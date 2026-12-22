@@ -106,6 +106,7 @@ export function storageInventory(ctx) {
     const locations = [
       value.pendingChange?.worktree, value.pendingHistoryMerge?.worktree,
       ...Object.values(value.nodeWorktrees ?? {}),
+      ...Object.values(value.validationWorktrees ?? {}).map((item) => item?.path),
       ...(Array.isArray(value.conflicts) ? value.conflicts : []).map((item) => item?.worktree),
       value.pendingValidationWorktree?.worktree, value.pendingValidation?.worktree,
       value.plan?.reuseWorktree?.path,

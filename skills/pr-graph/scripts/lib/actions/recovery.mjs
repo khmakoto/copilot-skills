@@ -8,6 +8,7 @@ import { executionStopped } from "../execution.mjs";
 import { executionFingerprint, recordReconstruction, verifyReconstructionReceipt } from "../reconstruction.mjs";
 import { step } from "../progress.mjs";
 import { validationRecoveryPlan, applyValidationRecovery } from "../validation.mjs";
+import { assertValidationRecovery, validationWorktreePath } from "../reconstruction-validation.mjs";
 import { operationFreshness } from "../freshness.mjs";
 import { outboundScope, checkOutbound } from "../publication.mjs";
 import { defineAction, noRecovery, PENDING_CHANGE_REFUSAL } from "./contracts.mjs";
@@ -126,6 +127,7 @@ export function createRecoveryActions(io) {
     const recovery = recoverySupport(journal, action);
     if (recovery.kind === "validation") return seal(validationRecoveryPlan(ctx, action, options, journal));
     if (recovery.kind === "undo") return seal(io.undoRecoveryPlan(ctx, action, options, journal));
+    assertValidationRecovery(journal, action);
     const graph = state.load(ctx, journal.plan.graph?.id ?? options.graph, true);
     const cwd = action === "resolve" && !options.spec?.reopenRejectedSource
       ? conflictWorktree(ctx, journal, selectPending(journal, options.node), worktreePath(ctx, journal))
@@ -147,6 +149,7 @@ export function createRecoveryActions(io) {
       return applyValidationRecovery(ctx, plan, journal);
     }
     if (recovery.kind === "undo") return io.applyUndoRecovery(ctx, plan, journal);
+    assertValidationRecovery(journal, plan.action);
     const cwd = plan.action === "resolve" && !plan.reopenRejectedSource
       ? conflictWorktree(ctx, journal, selectPending(journal, plan.node), worktreePath(ctx, journal))
       : worktreePath(ctx, journal);
@@ -264,6 +267,17 @@ export function createRecoveryActions(io) {
       effects: ["Restore changed pre-existing local refs if still unoccupied and unchanged; retain new refs, snapshots, and worktree for separate cleanup."] });
   }
 
+  function validationWorktree(ctx, journal, node, location) {
+    const owned = journal.validationWorktrees?.[node];
+    requireValue(owned?.path === location && location === validationWorktreePath(ctx, journal, node),
+      "Validation worktree ownership changed.");
+    const info = git.operationWorktreeInfo(ctx, location);
+    requireValue(owned.gitDir === undefined || info.gitDir === owned.gitDir, "Validation worktree identity changed.");
+    requireValue(!git.out(location, ["status", "--porcelain", "--untracked-files=all"]),
+      `Validation worktree has changes; preserve and handle them explicitly: ${location}`);
+    return info;
+  }
+
   function planCleanup(ctx, action, options, journal, graph, cwd) {
     const { getProvider, requireWorktreeOwner, seal } = io;
     if (journal.plan.graph?.repository.headRemote) {
@@ -282,6 +296,9 @@ export function createRecoveryActions(io) {
           `Node worktree has changes; preserve and handle them explicitly: ${location}`);
         return { node, ...info };
       }).filter(Boolean) : [];
+    const validationWorktrees = options.spec.worktree ? Object.entries(journal.validationWorktrees ?? {})
+      .filter(([, owned]) => fs.existsSync(owned.path))
+      .map(([node, owned]) => ({ node, ...validationWorktree(ctx, journal, node, owned.path) })) : [];
     const branches = options.spec.branches;
     const remoteBranches = options.spec.remoteBranches ?? [];
     const closeRetired = options.spec.closeRetired ?? [];
@@ -310,11 +327,13 @@ export function createRecoveryActions(io) {
       closeRetired: prs, graphId: graph?.id ?? null,
       worktree: options.spec.worktree === true && fs.existsSync(cwd),
       ...(nodeWorktrees.length ? { nodeWorktrees } : {}),
+      ...(validationWorktrees.length ? { validationWorktrees } : {}),
       effects: [...branches.map((b) => `Delete local obsolete branch ${b}; remote branches/PRs remain untouched.`),
         ...remoteBranches.map((b) => `Delete remote obsolete branch ${git.graphRemote(graph, b)}/${b}, guarded by its exact observed SHA.`),
         ...Object.values(prs).map((p) => `Close/abandon superseded PR ${p.url}; do not merge it.`),
         ...(options.spec.worktree ? [`Remove clean tool-owned worktree ${cwd}; never force removal.`,
-          ...nodeWorktrees.map((info) => `Remove clean node worktree ${info.node}: ${info.path}; never force removal.`)] : [])] });
+          ...nodeWorktrees.map((info) => `Remove clean node worktree ${info.node}: ${info.path}; never force removal.`),
+          ...validationWorktrees.map((info) => `Remove clean validation worktree ${info.node}: ${info.path}; never force removal.`)] : [])] });
   }
 
   function applyReconcile(ctx, plan, journal, cwd) {
@@ -568,6 +587,10 @@ export function createRecoveryActions(io) {
         }) && !git.out(info.path, ["status", "--porcelain", "--untracked-files=all"]),
       "Node worktree changed after cleanup approval.");
     }
+    for (const { node, ...info } of plan.validationWorktrees ?? []) {
+      requireValue(digest(validationWorktree(ctx, journal, node, info.path)) === digest(info),
+        "Validation worktree changed after cleanup approval.");
+    }
     for (const [branch, expected] of Object.entries(plan.branches)) {
       requireValue(!git.occupied(ctx.root, branch), `Branch became occupied: ${branch}`);
       requireValue(git.refId(ctx.root, `refs/heads/${branch}`) === expected, `Cleanup branch changed: ${branch}`);
@@ -598,7 +621,7 @@ export function createRecoveryActions(io) {
         "Cleanup worktree identity mismatch.");
       git.out(ctx.root, ["worktree", "remove", cwd]);
     }
-    for (const info of plan.nodeWorktrees ?? []) git.out(ctx.root, ["worktree", "remove", info.path]);
+    for (const info of [...plan.nodeWorktrees ?? [], ...plan.validationWorktrees ?? []]) git.out(ctx.root, ["worktree", "remove", info.path]);
     return { cleaned: plan.effects };
   }
 

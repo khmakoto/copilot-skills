@@ -123,7 +123,7 @@ Human/auto/YOLO approval rules, complete-tree reconstruction, hooks, validation,
 leases, freshness, recovery and separate publication/readiness/merge gates are
 unchanged. Neither analyst agreement nor the coordinator's proposed ownership
 inventory replaces helper proofs. Concurrent reasoning does not authorize
-concurrent helper operations or parallel standalone validation; the latter has
+concurrent helper operations or parallel validation; the latter has
 its own separately pinned safety contract.
 
 ## Evaluation and limitations

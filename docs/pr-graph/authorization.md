@@ -56,18 +56,18 @@ and inputs. A matching command or lockfile alone is not enough. New or failed
 setup, changed inputs, and unverifiable evidence require approval.
 
 Outside the documented exceptions, the user must approve merges, source removal,
-Git reference or worktree cleanup, and pull request closure. Undo, restore, general
-adoption, graph import, checkpoint, new conflict fixes, new installations, and
-fixes for failed checks or hooks also require human approval. State-location
-changes and reconciliation of incomplete state publication require separate exact
-human approval in auto mode. Selecting a shared store discloses retained data.
-Selecting a shared store is not an ordinary sync prerequisite.
-Undoing a completed local operation and aborting an interrupted undo both need
-exact human approval. The conditional local-abort allowance does not cover them.
-If readback leaves a remote outcome unknown, the agent pauses instead of
-retrying the write. History transfer requires separate permission for the current
-invocation. The helper still requires plan digests, freshness checks, leases,
-and validation. It has no `--auto` flag.
+Git reference or worktree cleanup, and pull request closure. Undo, restore,
+general adoption, graph import, checkpoint, new conflict fixes, new
+installations, and fixes for failed checks or hooks also require human approval.
+State-location changes and reconciliation of incomplete state publication
+require separate exact human approval in auto mode. Selecting a shared store
+discloses retained data. It is not a prerequisite for ordinary sync. Undoing a
+completed local operation and aborting an interrupted undo both need exact human
+approval. The conditional local-abort allowance does not cover them. If readback
+leaves a remote outcome unknown, the agent pauses instead of retrying the write.
+History transfer requires separate permission for the current invocation. The
+helper still requires plan digests, freshness checks, leases, and validation. It
+has no `--auto` flag.
 
 An unambiguous instruction such as "Split this branch using auto mode" enables
 auto mode for the current task. The instruction also applies when the agent

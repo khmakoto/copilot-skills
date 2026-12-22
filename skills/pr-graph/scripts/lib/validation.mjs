@@ -7,7 +7,7 @@ import * as state from "./state.mjs";
 import { loadPolicy } from "./publication.mjs";
 import { beginStep, nodeDetails, step } from "./progress.mjs";
 import { planWorkers, fingerprints, prepareWorker, inspectWorker } from "./validation-workers.mjs";
-import { checkScheduler, concurrencyPolicy, parallelStopped, runConcurrentChecks } from "./validation-parallel.mjs";
+import { checkScheduler, concurrencyPolicy, parallelStopped, plannedConcurrency, runConcurrentChecks } from "./validation-parallel.mjs";
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
 const integrationStale = (input) => input.status === "stale" &&
@@ -142,7 +142,7 @@ export function createValidationPlan(ctx, options, io) {
   const validationEnvironment = options.validationEnvironment === undefined ? undefined :
     planWorkers(ctx, options.validationEnvironment, validationInputs, graph);
   const validationConcurrency = options.validationConcurrency === undefined ? undefined :
-    concurrencyPolicy(options.validationConcurrency);
+    plannedConcurrency(options.validationConcurrency);
   requireValue(!validationEnvironment || !validationConcurrency ||
     validationConcurrency.maxParallel <= validationEnvironment.config.maxWorkers,
   "Validation concurrency exceeds the approved managed worker budget.");
