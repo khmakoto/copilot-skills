@@ -12,10 +12,9 @@ actions.
 This covers merging, deletion, recovery, new setup and fixes, exclusion release
 and history transfer within the task. It does not add goals or authorize
 unrelated cleanup. Before the first mutation, state the task's scope and any
-risks of irreversible changes or disclosure. Before disclosing content, establish
-the exact source, destination, access and retained-data scope.
-Review and save exact plans, then apply them with
-`--yes --approve <digest>`.
+risks of irreversible changes or disclosure. Before disclosing content,
+establish the exact source, destination, access and retained-data scope. Review
+and save exact plans, then apply them with `--yes --approve <digest>`.
 
 Preserve prerequisite evidence, plans, digests, freshness, validation, hooks,
 provider policies and user work. Do not bypass correctness failures or unknown
@@ -88,16 +87,19 @@ cache. Cache presence does not authorize setup replay, installation, fixes or
 cleanup. This worker policy does not apply to reconstruction validation.
 
 Prefer bounded parallel standalone checks when multiple nodes have checks and
-command, hook and shared-resource safety is verified under the YOLO contract.
-This needs no separate parallel request. Normally use a limit of 2 within node
-and resource budgets. Fall back to serial execution for unknown safety,
-insufficient resources, one executable node or a serial request. The helper
-remains serial without a policy. An exact `--validation-concurrency <json>`
-plan must pin the limit and the command, hook and shared-resource assumptions.
-Warm reuse alone does not authorize concurrent effects. Preserve each in-flight
-command's evidence and never retry uncertain execution.
+the agent verifies command, hook and shared-resource safety under the YOLO
+contract. This needs no separate parallel request. Normally use a limit of 2
+within node and resource budgets. Fall back to serial execution for unknown
+safety, insufficient resources, one executable node or a serial request. The
+helper remains serial without a policy. An exact
+`--validation-concurrency <json>` plan must pin the limit and the command, hook
+and shared-resource assumptions. Use `"scheduling": "rolling"` so a finished
+check frees its slot for queued work. Plans without `scheduling` run nodes in
+waves. Warm reuse alone does not authorize concurrent effects. Preserve each
+in-flight command's evidence and never retry uncertain commands.
 
-Use read-only `operation-diff` with each relevant exact retained operation digest
-to explain the result. Separate authored allocations, descendant reconstruction,
-validation and readiness changes, and interrupted candidates. Report missing
-evidence. Inspection does not renew freshness or authorize recovery or undo.
+Use read-only `operation-diff` with each relevant exact retained operation
+digest to explain the result. Separate authored allocations, descendant
+reconstruction, validation and readiness changes, and interrupted candidates.
+Report missing evidence. Inspection does not renew freshness or authorize
+recovery or undo.

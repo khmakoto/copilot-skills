@@ -384,3 +384,168 @@ test("coordinator death terminates every owned parallel command before unlock an
   assert.equal(journal(f, plan).status, "aborted");
   assert.ok(pending.every((p) => fs.readFileSync(path.join(p.execution.directory, "stdout"), "utf8").includes(p.node + " retained")));
 });
+
+const rolling = { ...policy, scheduling: "rolling" };
+const waitFor = (file) => `while(!require('node:fs').existsSync(${JSON.stringify(file)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);`;
+const mark = (file) => `require('node:fs').writeFileSync(${JSON.stringify(file)},'done');`;
+
+test("rolling dispatch pins its scheduling policy and rejects unknown scheduling", (t) => {
+  const f = setup(t, ["a"]);
+  configure(f, { a: [command("console.log('checked')")] });
+  assert.throws(() => planFor(f, { validationConcurrency: { ...policy, scheduling: "eager" } }), /concurrency requires/);
+  const plan = planFor(f, { validationConcurrency: rolling });
+  assert.deepEqual(plan.validationConcurrency, rolling);
+  assert.match(plan.effects.join("\n"), /Rolling dispatch/);
+  assert.match(planFor(f).effects.join("\n"), /Wave dispatch/);
+  assert.equal(planFor(f).validationConcurrency.scheduling, undefined);
+});
+
+test("rolling dispatch advances other commands and nodes while a slower command stays active", (t) => {
+  const f = setup(t, ["a", "b", "c"]);
+  const dir = path.join(f.dir, "rolling");
+  fs.mkdirSync(dir);
+  const at = (name) => path.join(dir, name);
+  const slot = (body) => command(`const fs = require('node:fs'), path = require('node:path'); let slot;
+    for (let n = 0; n < 2; n++) try { fs.mkdirSync(path.join(${JSON.stringify(dir)}, 'slot-' + n)); slot = n; break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    if (slot === undefined) throw Error('concurrency limit exceeded');
+    try { ${body} } finally { fs.rmdirSync(path.join(${JSON.stringify(dir)}, 'slot-' + slot)); }`);
+  configure(f, {
+    // a can finish only after b's second command and c's command ran beside it.
+    a: [slot(`${mark(at("a-started"))} ${waitFor(at("b-1"))} ${waitFor(at("c-0"))} console.log('a');`)],
+    b: [slot(`${waitFor(at("a-started"))} ${mark(at("b-0"))} console.log('b0');`),
+      slot(`if (!fs.existsSync(${JSON.stringify(at("b-0"))})) throw Error('command order'); ${mark(at("b-1"))} console.log('b1');`)],
+    c: [slot(`if (fs.existsSync(${JSON.stringify(at("a-done"))})) throw Error('waited for a'); ${mark(at("c-0"))} console.log('c');`)],
+  });
+  const before = product(f);
+  // The deadline bounds a regression to wave barriers; it is not a timing assertion.
+  const plan = planFor(f, { validationConcurrency: rolling, executionLimits: { validationMs: 60000 } });
+  const result = apply(f, plan);
+  assert.equal(result.validation.success, true, JSON.stringify(result.validation.results.map((r) =>
+    r.checks.map((c) => ({ status: c.status, stderr: c.stderr })))));
+  assert.deepEqual(result.validation.results.map((r) => r.checks.map((c) => c.stdout.trim())), [["a"], ["b0", "b1"], ["c"]]);
+  assert.ok(result.validation.results.flatMap((r) => r.checks).every((c) => executionStopped(c.execution)));
+  assert.deepEqual(journal(f, plan).pendingValidations, {});
+  assert.deepEqual(product(f), before);
+  assert.equal(apply(f, plan).alreadyDone, true);
+});
+
+test("rolling warm dispatch hands released workers to queued nodes and waits for busy compatible workers", (t) => {
+  const f = setup(t);
+  fs.appendFileSync(path.join(f.ctx.common, "info", "exclude"), "\n.build/\n");
+  const dir = path.join(f.dir, "warm");
+  fs.mkdirSync(dir);
+  const at = (name) => path.join(dir, name);
+  // Warm reuse needs one shared command key; stacked node heads end at their own `X=1` line.
+  const node = "const id = [...require('node:fs').readFileSync('shared.txt','utf8').matchAll(/^(\\w+)=1$/gm)].at(-1)[1];";
+  const cache = command(`${node} const fs = require('node:fs'); fs.mkdirSync('.build', {recursive:true});
+    const reused = fs.existsSync('.build/cache'); fs.writeFileSync('.build/cache', id);
+    if (id === 'a') { ${waitFor(at("d"))} } if (id === 'd') { ${mark(at("d"))} }
+    console.log(JSON.stringify({reused}));`);
+  const environment = { mode: "warm", maxWorkers: 2, maxCacheBytes: 10000, identity: "rolling-fixture",
+    inputPaths: [], caches: [".build"], reuse: [] };
+  configure(f, Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, [cache]])));
+  const result = apply(f, planFor(f, { validationConcurrency: rolling, validationEnvironment: environment, executionLimits: { validationMs: 60000 } }));
+  assert.equal(result.validation.success, true);
+  assert.deepEqual(result.validation.results.map((r) => r.worker), [0, 1, 1, 1]);
+  assert.deepEqual(result.validation.results.map((r) => JSON.parse(r.checks[0].stdout).reused), [false, false, true, true]);
+
+  // b quarantines worker 1 while a holds worker 0; c and d wait for a instead of exhausting the budget.
+  const g = setup(t);
+  const gate = path.join(g.dir, "b-failed");
+  const contention = command(`${node} if (id === 'a') { ${waitFor(gate)} } if (id === 'b') { ${mark(gate)} process.exit(7); }`);
+  configure(g, Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, [contention]])));
+  const contended = apply(g, planFor(g, { validationConcurrency: rolling, executionLimits: { validationMs: 60000 }, validationEnvironment: { ...environment,
+    caches: [], maxCacheBytes: 0, identity: "rolling-contention" } }));
+  assert.deepEqual(contended.validation.results.map((r) => r.status), ["passed", "failed", "passed", "passed"]);
+  assert.deepEqual(contended.validation.results.map((r) => r.worker), [0, 1, 0, 0]);
+  assert.equal(contended.validation.workers[1].quarantined, true);
+});
+
+test("rolling dispatch stops further dispatch on drift while started commands finish with retained output", (t) => {
+  const f = setup(t, ["a", "b", "c"]);
+  const marker = path.join(f.dir, "b-started"), later = path.join(f.dir, "must-not-run");
+  const graph = state.load(f.ctx, "example");
+  const never = command(mark(later));
+  configure(f, { a: [command(`${waitFor(marker)}
+    require('node:child_process').execFileSync('git',['update-ref',${JSON.stringify("refs/heads/" + graph.nodes[0].branch)},${JSON.stringify(f.base)}]);
+    console.log('a observed output');`), never],
+  b: [command(`${mark(marker)} Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500); console.log('b observed output');`), never],
+  c: [never] });
+  const original = state.load(f.ctx, "example");
+  const plan = planFor(f, { validationConcurrency: rolling, executionLimits: { validationMs: 60000 } });
+  assert.throws(() => apply(f, plan), /observations changed/);
+  const retained = journal(f, plan);
+  assert.deepEqual(Object.keys(retained.pendingValidations).sort(), ["a", "b"]);
+  assert.ok(retained.validationResults.slice(0, 2).every((r) => r.checks.length === 1 &&
+    r.checks[0].stdout.includes(r.id + " observed output") && executionStopped(r.checks[0].execution)));
+  assert.equal(retained.validationResults[2].checks.length, 0);
+  assert.equal(fs.existsSync(later), false);
+  assert.deepEqual(state.load(f.ctx, "example"), original);
+  assert.throws(() => apply(f, plan), /Parallel validation commands|observations changed/);
+  f.apply("abort", { operation: plan.approval });
+});
+
+test("rolling timeout cancels in-flight siblings and never dispatches queued nodes", (t) => {
+  const f = setup(t, ["a", "b", "c"]);
+  const later = path.join(f.dir, "must-not-run");
+  const hang = (id) => command(`console.log(${JSON.stringify(id + " retained output")}); setInterval(() => {}, 1000);`);
+  configure(f, { a: [hang("a")], b: [hang("b")], c: [command(mark(later))] });
+  const plan = planFor(f, { validationConcurrency: rolling, executionLimits: { validationMs: 1500 } });
+  assert.throws(() => apply(f, plan), /retained|deadline|cancelled/);
+  const retained = journal(f, plan);
+  assert.deepEqual(Object.keys(retained.pendingValidations).sort(), ["a", "b"]);
+  assert.ok(Object.values(retained.pendingValidations).every((p) => p.execution.termination.confirmed &&
+    ["ETIMEDOUT", "ECANCELED"].includes(p.execution.code)));
+  assert.equal(retained.validationResults[2].checks.length, 0);
+  assert.equal(fs.existsSync(later), false);
+  assert.equal(fs.existsSync(state.mutationLockFile(f.ctx, "example")), false);
+  assert.throws(() => apply(f, plan), /Parallel validation commands/);
+  f.apply("abort", { operation: plan.approval });
+});
+
+test("rolling prerequisite pauses wait for in-flight commands and never record unstarted checks", (t) => {
+  const f = setup(t, ["a", "b", "c"]);
+  configure(f, { a: [command("console.log('a')")], b: [command("console.log('b')")], c: [command("console.log('c')")] });
+  const plan = planFor(f, { validationConcurrency: rolling, pauseBeforeChecks: true });
+  for (const id of ["a", "b"]) {
+    assert.throws(() => apply(f, plan), new RegExp(`checkpoint: ${id}`));
+    assert.ok(journal(f, plan).validationResults.every((r) => !r.checks.length));
+  }
+  // c's checkpoint waits until a and b have no command in flight; c records nothing.
+  assert.throws(() => apply(f, plan), /checkpoint: c/);
+  const paused = journal(f, plan);
+  assert.deepEqual(paused.pendingValidations, {});
+  assert.deepEqual(paused.validationResults.map((r) => r.checks.map((c) => c.status)), [["passed"], ["passed"], []]);
+  assert.ok(paused.validationResults.flatMap((r) => r.checks).every((c) => executionStopped(c.execution)));
+  const result = apply(f, plan);
+  assert.equal(result.validation.success, true);
+  assert.deepEqual(result.validation.results.map((r) => r.checks[0].source), ["retained-operation", "retained-operation", "executed"]);
+});
+
+test("serial, wave and rolling validation agree on an uneven workload and report its measurement", (t) => {
+  const f = setup(t);
+  const check = (ms) => command(`const fs = require('node:fs'), crypto = require('node:crypto');
+    const source = fs.readFileSync('shared.txt'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms});
+    console.log(crypto.createHash('sha256').update(source).digest('hex'));`);
+  configure(f, { a: [check(1600)], b: [check(400)], c: [check(400)], d: [check(400)] });
+  const before = product(f);
+  const run = (validationConcurrency) => {
+    const start = performance.now();
+    const result = apply(f, planFor(f, { validationConcurrency }));
+    return { result, ms: performance.now() - start };
+  };
+  const serial = run(undefined), waves = run(policy), roll = run(rolling);
+  const outcomes = (result) => result.validation.results.map((r) => ({ id: r.id, head: r.head, status: r.status,
+    checks: r.checks.map((c) => ({ stdout: c.stdout, stderr: c.stderr, status: c.status, exitCode: c.exitCode })) }));
+  assert.deepEqual(outcomes(waves.result), outcomes(serial.result));
+  assert.deepEqual(outcomes(roll.result), outcomes(serial.result));
+  assert.deepEqual(product(f), before);
+  const commandMs = (result) => result.validation.results.reduce((n, r) =>
+    n + r.checks.reduce((m, c) => m + (c.execution ? c.execution.completedAt - c.execution.startedAt : c.completedAt - c.startedAt), 0), 0);
+  t.diagnostic(JSON.stringify({ workload: "exact-head SHA-256 checks waiting 1600/400/400/400ms; concurrency 2",
+    serialMs: serial.ms, waveMs: waves.ms, rollingMs: roll.ms,
+    commandMs: { serial: commandMs(serial.result), waves: commandMs(waves.result), rolling: commandMs(roll.result) },
+    idealParallelMs: { waves: 2000, rolling: 1600 },
+    supervisorExecutions: roll.result.validation.results.reduce((n, r) => n + r.checks.length, 0),
+    retainedWorktrees: new Set(roll.result.validation.results.map((r) => r.worktree)).size }));
+});

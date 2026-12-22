@@ -89,14 +89,17 @@ See the validation contract for the policy schema and metrics.
 
 The skill records standalone-check concurrency settings in an exact
 `--validation-concurrency <json>` policy. For example:
-`{"maxParallel":2,"safety":"Reviewed commands and checkout hooks use only separate worktrees/caches and no shared writable resources."}`.
+`{"maxParallel":2,"scheduling":"rolling","safety":"Reviewed commands and checkout hooks use only separate worktrees/caches and no shared writable resources."}`.
 
 The plan sets a limit of one to four concurrent checks. The usual limit is two,
 subject to the number of nodes with checks and the resource budgets. The agent
 reviews the concurrency assumptions and records them in the plan. Normal exact-plan
 approval applies. Worktree isolation or independent nodes alone do not prove
 safety. The helper preserves command order within each node. It limits the number
-of active nodes and runs their commands in rounds. Concurrent checks never share
+of active commands. The skill prefers `"scheduling": "rolling"`. With rolling
+scheduling, a finished command or node frees its slot for queued work without
+waiting for slower checks. Plans without `scheduling` run nodes in waves.
+Concurrent checks never share
 writable workers or caches. Managed concurrency cannot exceed `maxWorkers`.
 Checks during reconstruction, publication and merging remain serial.
 Never add concurrency to an already approved plan.

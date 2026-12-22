@@ -302,7 +302,10 @@ safety or resources are insufficient, only one node has checks, or the user
 requests it. The helper remains serial without an approved policy.
 Exact `--validation-concurrency <json>` plans limit execution to one to four
 concurrent checks. They record reviewed safety assumptions. Concurrent checks
-do not share writable workers or caches. The helper preserves command order
+do not share writable workers or caches. The skill prefers rolling scheduling.
+With rolling scheduling, a finished check frees its slot for queued work without
+waiting for slower checks. Plans without it run nodes in waves.
+The helper preserves command order
 within each node. It records each command's intent before execution.
 If an execution outcome is uncertain, the helper cancels other active checks.
 Recovery requires verified child-process termination.

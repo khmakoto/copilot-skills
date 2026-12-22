@@ -7,7 +7,7 @@ import * as state from "./state.mjs";
 import { loadPolicy } from "./publication.mjs";
 import { beginStep, nodeDetails, step } from "./progress.mjs";
 import { planWorkers, fingerprints, prepareWorker, inspectWorker } from "./validation-workers.mjs";
-import { concurrencyPolicy, parallelStopped, runConcurrentChecks } from "./validation-parallel.mjs";
+import { checkScheduler, concurrencyPolicy, parallelStopped, runConcurrentChecks } from "./validation-parallel.mjs";
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
 const integrationStale = (input) => input.status === "stale" &&
@@ -160,7 +160,9 @@ export function createValidationPlan(ctx, options, io) {
       ...(options.awaitFreshnessExtension ? ["Pause before worktree creation or checks until a separate operation-scoped freshness extension is approved. Retain the original integration clock and all pinned heads/commands; no receipt transfers or default renewal."] : []),
       ...(options.pauseBeforeChecks ? ["Pause once per owned node worktree before its first configured check for separately approved prerequisite inspection/setup. Continuation rechecks all identities and freshness; this flag never installs dependencies, executes setup or marks checks successful."] : []),
       diagnostics ? "Run only the pinned prior failure commands at current pinned heads, in existing node/command order. Unselected commands and nodes are not executed. Historical passes are not reused as current evidence." :
-        validationConcurrency ? `Rerun the exact configured commands with at most ${validationConcurrency.maxParallel} concurrent checks at selected pinned realized heads, preserving command order per node, even if prior validation succeeded; do not reconstruct nodes.` :
+        validationConcurrency ? `Rerun the exact configured commands with at most ${validationConcurrency.maxParallel} concurrent checks at selected pinned realized heads, preserving command order per node, even if prior validation succeeded; do not reconstruct nodes. ${validationConcurrency.scheduling === "rolling" ?
+          "Rolling dispatch: a completed command advances only its own node and a completed node releases its slot and worker to the next eligible selected node; validation errors or uncertain outcomes stop further dispatch while started commands finish or are cancelled." :
+          "Wave dispatch: each round waits for every in-flight command and the next node wave starts only after the current wave completes."}` :
           "Rerun the exact configured commands serially at each selected pinned realized head, even if prior validation succeeded; do not reconstruct nodes.",
       ...(validationConcurrency ? [`Concurrency safety reviewed for commands, checkout hooks and shared writable resources: ${validationConcurrency.safety}. Separate worktrees are not sandboxes; node independence does not authorize concurrent effects.`] : []),
       validationEnvironment ? "Use only the exact approved managed worker/cache policy and ownership transfers. Stay within concurrency, worker and cache-byte budgets; never share writable worktrees or caches between simultaneous checks. Quarantine contamination and retain output. Never reuse test success or replay setup. Clean mode never reuses workers or artifacts."
@@ -341,6 +343,65 @@ function* validationNode(ctx, plan, journal, io, result, busy) {
   save(ctx, journal);
 }
 
+// Rolling scheduling: each completion advances only its own node, and a finished node
+// releases its slot (and worker) to the next eligible selected node. Validation errors
+// stop further dispatch while already started commands finish and keep their evidence.
+function rollingValidation(ctx, plan, journal, io, queue, width, concurrentIo) {
+  const scheduler = checkScheduler(ctx, plan, concurrentIo);
+  const lanes = [], busy = new Set();
+  let failure;
+  const advance = (lane, response) => {
+    let next;
+    try { next = lane.iterator.next(response); } catch (error) { failure ??= error; return; }
+    if (!next.done) {
+      lane.request = next.value;
+      lane.launched = false;
+      return;
+    }
+    lanes.splice(lanes.indexOf(lane), 1);
+    if (lane.result.worker !== undefined) busy.delete(lane.result.worker);
+  };
+  const fill = () => {
+    for (let position = 0; !failure && lanes.length < width && position < queue.length;) {
+      const result = queue[position];
+      // A prerequisite checkpoint stops the run, so it waits until no command is in flight.
+      if (plan.pauseBeforeChecks && !journal.preparedValidationNodes?.includes(result.id) && scheduler.active) return;
+      const iterator = validationNode(ctx, plan, journal, io, result, busy);
+      let next;
+      try { next = iterator.next(); } catch (error) { failure ??= error; return; }
+      if (next.done && result.status === "pending") {
+        // Every compatible warm worker is busy; keep queue order and retry after a release.
+        position++;
+        continue;
+      }
+      queue.splice(position, 1);
+      if (next.done) continue;
+      if (result.worker !== undefined) busy.add(result.worker);
+      lanes.push({ result, iterator, request: next.value, launched: false });
+    }
+  };
+  try {
+    fill();
+    requireValue(failure || lanes.length || !queue.length, "Validation scheduling made no progress; inspect worker ownership.");
+    while (scheduler.active || (!failure && lanes.length)) {
+      if (!failure) for (const lane of lanes.filter((item) => !item.launched)) {
+        scheduler.launch(lane.request);
+        lane.launched = true;
+      }
+      for (const item of scheduler.next()) {
+        const lane = lanes.find((candidate) => candidate.request === item.request);
+        if (!failure) advance(lane, item.response);
+      }
+      fill();
+      requireValue(failure || lanes.length || !queue.length, "Validation scheduling made no progress; inspect worker ownership.");
+    }
+  } catch (error) {
+    scheduler.stop();
+    throw error;
+  }
+  if (failure) throw failure;
+}
+
 export function applyValidationPlan(ctx, plan, io, journals) {
   if (plan.validationConcurrency) {
     requireValue(digest(concurrencyPolicy(plan.validationConcurrency)) === digest(plan.validationConcurrency),
@@ -387,6 +448,38 @@ export function applyValidationPlan(ctx, plan, io, journals) {
       "Parallel validation commands have interrupted or unverified outcomes. Inspect every retained command and explicitly abort; do not blindly retry.");
     const width = plan.validationConcurrency?.maxParallel ?? 1;
     const results = journal.validationResults.filter((result) => result.status === "pending");
+    const start = (request, execution) => {
+      verifyInputs(ctx, plan, io);
+      requireValue(!inspectWorktree(ctx, journal, request.result).dirty, "Validation worktree changed before the next check.");
+      const { result, index, command } = request;
+      const pending = { node: result.id, index, command, worktree: result.worktree,
+        ...(execution ? { execution } : {}) };
+      if (width > 1) {
+        journal.pendingValidations ??= {};
+        journal.pendingValidations[result.id] = pending;
+      } else journal.pendingValidation = pending;
+      request.check = { index, ...command, source: "executed", startedAt: now(ctx) };
+      result.checks.push(request.check);
+      executed.add(`${result.id}:${index}`);
+      save(ctx, journal);
+    };
+    const concurrentIo = {
+      start(request, execution) {
+        start(request, execution);
+        request.finishProgress = beginStep(`Validation ${JSON.stringify([request.command.command, ...request.command.args])}`,
+          { ...request.details, success: "passed" });
+      },
+      complete(request, execution, response) {
+        Object.assign(request.check, response.value, { execution, completedAt: now(ctx),
+          exitCode: response.value.status, status: "uncertain", ...(response.error ? { error: response.error.message } : {}) });
+        journal.pendingValidations[request.result.id].execution = execution;
+        save(ctx, journal);
+        request.finishProgress?.(response.error || response.value.status !== 0);
+      },
+    };
+    if (width > 1 && plan.validationConcurrency.scheduling === "rolling") {
+      rollingValidation(ctx, plan, journal, io, results, width, concurrentIo);
+    }
     while (results.length) {
       const busy = new Set();
       const lanes = results.splice(0, width).map((result) => {
@@ -398,38 +491,9 @@ export function applyValidationPlan(ctx, plan, io, journals) {
       });
       while (lanes.some((lane) => !lane.next.done)) {
         const ready = lanes.filter((lane) => !lane.next.done);
-        const start = (request, execution) => {
-          verifyInputs(ctx, plan, io);
-          requireValue(!inspectWorktree(ctx, journal, request.result).dirty, "Validation worktree changed before the next check.");
-          const { result, index, command } = request;
-          const pending = { node: result.id, index, command, worktree: result.worktree,
-            ...(execution ? { execution } : {}) };
-          if (width > 1) {
-            journal.pendingValidations ??= {};
-            journal.pendingValidations[result.id] = pending;
-          } else journal.pendingValidation = pending;
-          request.check = { index, ...command, source: "executed", startedAt: now(ctx) };
-          result.checks.push(request.check);
-          executed.add(`${result.id}:${index}`);
-          save(ctx, journal);
-        };
         let responses;
         if (width > 1) {
-          responses = runConcurrentChecks(ctx, plan,
-            ready.map((lane) => lane.next.value), {
-              start(request, execution) {
-                start(request, execution);
-                request.finishProgress = beginStep(`Validation ${JSON.stringify([request.command.command, ...request.command.args])}`,
-                  { ...request.details, success: "passed" });
-              },
-              complete(request, execution, response) {
-                Object.assign(request.check, response.value, { execution, completedAt: now(ctx),
-                  exitCode: response.value.status, status: "uncertain", ...(response.error ? { error: response.error.message } : {}) });
-                journal.pendingValidations[request.result.id].execution = execution;
-                save(ctx, journal);
-                request.finishProgress?.(response.error || response.value.status !== 0);
-              },
-            });
+          responses = runConcurrentChecks(ctx, plan, ready.map((lane) => lane.next.value), concurrentIo);
         } else {
           const request = ready[0].next.value;
           start(request);

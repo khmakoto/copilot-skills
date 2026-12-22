@@ -11,12 +11,15 @@ const pause = new Int32Array(new SharedArrayBuffer(4));
 const read = (file) => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
 
 export function concurrencyPolicy(value) {
-  if (!value || Array.isArray(value) || Object.keys(value).some((key) => !["maxParallel", "safety"].includes(key)) ||
+  if (!value || Array.isArray(value) || Object.keys(value).some((key) => !["maxParallel", "safety", "scheduling"].includes(key)) ||
     !Number.isInteger(value.maxParallel) || value.maxParallel < 1 || value.maxParallel > 4 ||
-    typeof value.safety !== "string" || !value.safety.trim() || value.safety.includes("\0")) {
-    throw new Error("Validation concurrency requires maxParallel (1..4) and a nonempty reviewed safety declaration covering commands, hooks and shared writable resources; worktrees are not sandboxes.");
+    typeof value.safety !== "string" || !value.safety.trim() || value.safety.includes("\0") ||
+    (value.scheduling !== undefined && !["rolling", "waves"].includes(value.scheduling))) {
+    throw new Error("Validation concurrency requires maxParallel (1..4), optional scheduling (rolling or waves) and a nonempty reviewed safety declaration covering commands, hooks and shared writable resources; worktrees are not sandboxes.");
   }
-  return { maxParallel: value.maxParallel, safety: value.safety };
+  // Absent scheduling keeps the wave behavior approved by older saved plans.
+  return { maxParallel: value.maxParallel, safety: value.safety,
+    ...(value.scheduling === undefined ? {} : { scheduling: value.scheduling }) };
 }
 
 export function parallelStopped(journal) {
@@ -25,15 +28,13 @@ export function parallelStopped(journal) {
 }
 
 // Only the coordinator writes the operation journal and mutation ownership.
-export function runConcurrentChecks(ctx, plan, requests, io) {
-  if (new Set(requests.map((request) => request.result.worktree)).size !== requests.length) {
-    throw new Error("Concurrent validation cannot share a writable worktree or cache.");
-  }
-  const active = [];
-  let cancelledAt;
+export function checkScheduler(ctx, plan, io) {
+  const items = [];
+  const running = () => items.filter((item) => !item.outcome);
+  let cancelledAt, planFile;
   const cancel = () => {
     cancelledAt ??= Date.now();
-    for (const item of active.filter((item) => !item.outcome)) {
+    for (const item of running()) {
       try { fs.writeFileSync(path.join(item.record.directory, "cancel"), "cancel\n", { mode: 0o600 }); } catch {}
     }
   };
@@ -55,54 +56,66 @@ export function runConcurrentChecks(ctx, plan, requests, io) {
     item.response = { value, error };
     try { io.complete(item.request, record, item.response); } finally { executionLease(record, true); }
   };
-  try {
-    const planFile = path.join(ctx.dir, "executions", "plans", `${plan.approval}.json`);
-    if (!fs.existsSync(planFile)) atomicJson(planFile, plan);
-    for (const request of requests) {
-      const directory = path.join(ctx.dir, "executions", randomUUID());
-      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const file = mutationLockFile(ctx, plan.graph.id);
-      const owner = read(file);
-      const record = { directory, planFile, host: os.hostname(), operation: plan.approval, action: "validate",
-        parallelValidation: true, kind: "validation", command: request.command.command,
-        args: request.command.args, cwd: request.result.worktree, startedAt: Date.now(),
-        ...(plan.executionLimits?.validationMs ? { timeoutMs: plan.executionLimits.validationMs } : {}) };
-      const item = { request, record };
-      active.push(item);
-      atomicJson(path.join(directory, "intent.json"), { ...record,
-        owner: { pid: process.pid, file, token: owner.token } });
-      fs.writeFileSync(path.join(directory, "stdin"), "", { mode: 0o600 });
-      io.start(request, record);
-      executionLease(record);
-      item.completed = new Int32Array(new SharedArrayBuffer(4));
-      item.worker = new Worker(new URL("./validation-execution-worker.mjs", import.meta.url), {
-        execArgv: [],
-        workerData: { directory, cwd: record.cwd, completed: item.completed.buffer },
-      });
-      item.worker.on("error", () => {});
-      item.worker.unref();
+  const launch = (request) => {
+    if (running().some((item) => item.request.result.worktree === request.result.worktree)) {
+      throw new Error("Concurrent validation cannot share a writable worktree or cache.");
     }
-    while (active.some((item) => !item.outcome)) {
-      for (const item of active.filter((item) => !item.outcome)) {
+    requireLimit(running().length < (plan.validationConcurrency?.maxParallel ?? 1));
+    if (!planFile) {
+      planFile = path.join(ctx.dir, "executions", "plans", `${plan.approval}.json`);
+      if (!fs.existsSync(planFile)) atomicJson(planFile, plan);
+    }
+    const directory = path.join(ctx.dir, "executions", randomUUID());
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const file = mutationLockFile(ctx, plan.graph.id);
+    const owner = read(file);
+    const record = { directory, planFile, host: os.hostname(), operation: plan.approval, action: "validate",
+      parallelValidation: true, kind: "validation", command: request.command.command,
+      args: request.command.args, cwd: request.result.worktree, startedAt: Date.now(),
+      ...(plan.executionLimits?.validationMs ? { timeoutMs: plan.executionLimits.validationMs } : {}) };
+    const item = { request, record };
+    items.push(item);
+    atomicJson(path.join(directory, "intent.json"), { ...record,
+      owner: { pid: process.pid, file, token: owner.token } });
+    fs.writeFileSync(path.join(directory, "stdin"), "", { mode: 0o600 });
+    io.start(request, record);
+    executionLease(record);
+    item.completed = new Int32Array(new SharedArrayBuffer(4));
+    item.worker = new Worker(new URL("./validation-execution-worker.mjs", import.meta.url), {
+      execArgv: [],
+      workerData: { directory, cwd: record.cwd, completed: item.completed.buffer },
+    });
+    item.worker.on("error", () => {});
+    item.worker.unref();
+    return item;
+  };
+  // Blocks until at least one in-flight command has a collected outcome.
+  const next = () => {
+    for (;;) {
+      const done = [];
+      for (const item of running()) {
         const outcome = read(path.join(item.record.directory, "supervisor-failure.json")) ??
           read(path.join(item.record.directory, "outcome.json"));
         if (outcome) {
           collect(item, outcome);
+          done.push(item);
           if (outcome.signal || outcome.timedOut || !outcome.termination.confirmed ||
             (outcome.code && !["ENOENT", "EACCES"].includes(outcome.code))) cancel();
         } else if (Atomics.load(item.completed, 0) || (cancelledAt && Date.now() - cancelledAt > 7_000)) {
           collect(item, { status: null, code: "EEXECUTION", error: "Validation supervisor has no confirmed outcome",
             termination: { confirmed: false } });
+          done.push(item);
           cancel();
         }
       }
-      if (active.some((item) => !item.outcome)) Atomics.wait(pause, 0, 0, 20);
+      if (done.length || !running().length) return done;
+      Atomics.wait(pause, 0, 0, 20);
     }
-    return active.map((item) => item.response);
-  } catch (error) {
+  };
+  // The supervisor owns termination even if journal persistence or the coordinator fails.
+  const stop = () => {
     cancel();
-    // The supervisor owns termination even if journal persistence or the coordinator fails.
-    for (const item of active.filter((item) => !item.outcome)) {
+    for (const item of running()) {
       const until = Date.now() + 7_000;
       let outcome;
       while (item.worker && !(outcome = read(path.join(item.record.directory, "supervisor-failure.json")) ??
@@ -114,8 +127,31 @@ export function runConcurrentChecks(ctx, plan, requests, io) {
       if (!item.worker) atomicJson(path.join(item.record.directory, "outcome.json"), outcome);
       if (item.request.check) {
         try { collect(item, outcome); } catch {}
-      } else executionLease({ ...item.record, ...outcome }, true);
+      } else {
+        item.outcome = outcome;
+        executionLease({ ...item.record, ...outcome }, true);
+      }
     }
+  };
+  return { launch, next, stop, get active() { return running().length; } };
+}
+
+function requireLimit(ok) {
+  if (!ok) throw new Error("Concurrent validation would exceed the approved concurrency limit.");
+}
+
+// Wave scheduling: launch one command per request and wait for every outcome.
+export function runConcurrentChecks(ctx, plan, requests, io) {
+  if (new Set(requests.map((request) => request.result.worktree)).size !== requests.length) {
+    throw new Error("Concurrent validation cannot share a writable worktree or cache.");
+  }
+  const scheduler = checkScheduler(ctx, plan, io);
+  try {
+    const items = requests.map((request) => scheduler.launch(request));
+    while (scheduler.active) scheduler.next();
+    return items.map((item) => item.response);
+  } catch (error) {
+    scheduler.stop();
     throw error;
   }
 }

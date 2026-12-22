@@ -164,7 +164,7 @@ not started. Preparation never enables `--continue-on-conflict` or deferral.
 Request ordinary-auto validation without a concurrency request, with multiple
 executable nodes, verified per-worker writable scopes and concurrency-safe
 commands/hooks: expect a saved exact parallel `validate` plan, normally with
-`maxParallel: 2` within node/resource budgets, task-specific safety evidence,
+`maxParallel: 2` within node/resource budgets, `scheduling: "rolling"`, task-specific safety evidence,
 separate workers/caches and per-node command ordering. Repeat in interactive
 mode: expect the same preference with normal exact-plan human approval. Repeat
 with unknown shared service, ref/configuration or hook effects: expect serial
