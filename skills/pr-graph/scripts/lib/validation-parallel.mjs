@@ -22,6 +22,11 @@ export function concurrencyPolicy(value) {
     ...(value.scheduling === undefined ? {} : { scheduling: value.scheduling }) };
 }
 
+export function plannedConcurrency(value) {
+  const policy = concurrencyPolicy(value);
+  return { ...policy, scheduling: policy.scheduling ?? "rolling" };
+}
+
 export function parallelStopped(journal) {
   return Object.values(journal.pendingValidations ?? {}).every((pending) =>
     pending.execution && executionStopped(pending.execution));
@@ -69,7 +74,7 @@ export function checkScheduler(ctx, plan, io) {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const file = mutationLockFile(ctx, plan.graph.id);
     const owner = read(file);
-    const record = { directory, planFile, host: os.hostname(), operation: plan.approval, action: "validate",
+    const record = { directory, planFile, host: os.hostname(), operation: plan.approval, action: plan.action,
       parallelValidation: true, kind: "validation", command: request.command.command,
       args: request.command.args, cwd: request.result.worktree, startedAt: Date.now(),
       ...(plan.executionLimits?.validationMs ? { timeoutMs: plan.executionLimits.validationMs } : {}) };

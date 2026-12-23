@@ -291,33 +291,45 @@ Prepare `plan validate --select <selector>` and approve its exact digest to
 rerun configured checks at the exact recorded heads. The helper does not
 reconstruct or publish nodes. By default, it runs checks in a separate worktree
 for each node.
-An approved environment policy lets the helper reuse validation workers and build
-artifacts. The policy limits worker counts and cache bytes. Clean mode starts
-each node in a fresh worker. Neither mode reuses test results or replays setup.
+
+An approved environment policy lets the helper reuse validation workers and
+build artifacts. The policy limits worker counts and cache bytes. Clean mode
+starts each node in a fresh worker. Neither mode reuses test results or replays
+setup.
+
 When multiple nodes have checks, the skill prefers parallel execution after
 verifying that commands, checkout hooks and shared writable resources are safe
 to use concurrently. The usual limit is two checks, subject to resource budgets.
-No separate parallel request is required. The skill uses serial execution when
-safety or resources are insufficient, only one node has checks, or the user
-requests it. The helper remains serial without an approved policy.
+The user does not need to request parallel execution. The skill uses serial
+execution when safety or resources are insufficient, only one node has checks,
+or the user requests it. The helper remains serial without an approved policy.
+
 Exact `--validation-concurrency <json>` plans limit execution to one to four
-concurrent checks. They record reviewed safety assumptions. Concurrent checks
-do not share writable workers or caches. The skill prefers rolling scheduling.
-With rolling scheduling, a finished check frees its slot for queued work without
-waiting for slower checks. Plans without it run nodes in waves.
-The helper preserves command order
-within each node. It records each command's intent before execution.
-If an execution outcome is uncertain, the helper cancels other active checks.
-Recovery requires verified child-process termination.
-Never retry a command with an uncertain outcome.
-Reconstruction, publication and merging remain serial.
+concurrent checks. They record reviewed safety assumptions. Concurrent checks do
+not share writable workers or caches. New plans use rolling scheduling by
+default. With rolling scheduling, a finished check frees its slot for queued
+work without waiting for slower checks. Older saved plans without a `scheduling`
+setting run nodes in waves.
+
+The helper preserves command order within each node. It records each command's
+intent before execution. If an execution outcome is uncertain, the helper
+cancels other active checks. Recovery requires verified child-process
+termination. Never retry a command with an uncertain outcome.
+
+Reconstruction plans also check nodes serially by default. They can use the same
+policy to overlap checks after the helper rebuilds and verifies every node. The
+helper publishes nothing until every required check passes. Merging remains
+serial.
+
 The helper records each check's result. It distinguishes reasons for running no
 checks from stale or unavailable inputs. It preserves source checkouts, Git
 references and pull requests.
+
 Explicit `--failed-checks <json>` diagnostic plans rerun named prior failures
 without changing graph validation receipts, readiness or historical outcomes.
 They do not establish full validation. Failed checks do not authorize fixes or
-setup. See [standalone validation](pr-graph/validation.md#standalone-validation).
+setup. See [standalone
+validation](pr-graph/validation.md#standalone-validation).
 
 To preview formatter or fixer edits across nodes, approve a separate
 `plan transform --graph <id> --spec <json>`. The helper previews each node's edits
@@ -437,14 +449,14 @@ tasks in the session. The user creates one by explicitly requesting the mode for
 operations in this session. The grant lasts until the user revokes it.
 
 The agent identifies the exact source and destination from the task and verified
-repository evidence. It records access permissions and limits on retained
-data. The agent stops the operation if intent or destinations are missing or
-ambiguous. It also stops if remote effects remain unresolved.
-The helper still requires exact plans, approval digests, freshness, validation,
-hooks and provider policies. `--yolo` is not a helper flag.
-Without a session-wide grant, its permission ends with this task and invocation.
-It never applies to other skills. Ordinary `--auto` remains unchanged. See the
-[complete matrix](../skills/pr-graph/references/yolo-mode.md) and
+repository evidence. It records access permissions and limits on retained data.
+The agent stops the operation if intent or destinations are missing or
+ambiguous. It also stops if remote effects remain unresolved. The helper still
+requires exact plans, approval digests, freshness, validation, hooks and
+provider policies. `--yolo` is not a helper flag. Without a session-wide grant,
+its permission ends with this task and invocation. It never applies to other
+skills. YOLO mode does not broaden ordinary `--auto`. See the [complete
+matrix](../skills/pr-graph/references/yolo-mode.md) and
 [examples](pr-graph/authorization.md#yolo-mode).
 
 ```text
@@ -463,12 +475,11 @@ objects or change state. It does not require branch freshness checks, renew
 freshness or authorize mutations. See the
 [interface and exit codes](../skills/pr-graph/references/commands.md#environment-preflight).
 
-When hosting is unavailable, use the helper's `status --graph <id> --offline`
-to inspect retained recovery diagnostics. It needs no freshness fetches or
-hosting calls and changes no state. Graph and journal fields contain retained
-evidence, not verified remote facts, freshness, validation or readiness. The
-report does not authorize recovery. Online checks and later approvals remain
-unchanged. See
+When hosting is unavailable, use the helper's `status --graph <id> --offline` to
+inspect retained recovery diagnostics. It needs no freshness fetches or hosting
+calls and changes no state. Graph and journal fields contain retained evidence,
+not verified remote facts, freshness, validation or readiness. The report does
+not authorize recovery. Online checks and later approvals still apply. See
 [offline diagnostics](pr-graph/recovery.md#offline-recovery-diagnostics).
 
 During reconstruction, the helper reuses verified sequences of previously

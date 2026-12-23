@@ -1,4 +1,5 @@
 import { digest, requireValue, selectNodes } from "../graph.mjs";
+import { reconstructionConcurrency } from "../reconstruction-validation.mjs";
 
 export function createActionSchemas(io) {
   function preparePlan(ctx, action, options = {}) {
@@ -29,8 +30,10 @@ export function createActionSchemas(io) {
       "Conflict continuation uses separate node worktrees; retained-worktree reuse is not supported.");
     requireValue(options.validationEnvironment === undefined || action === "validate",
       "Validation environments are supported only for standalone validate plans.");
-    requireValue(options.validationConcurrency === undefined || action === "validate",
-      "Validation concurrency is supported only for standalone validate plans.");
+    if (action !== "validate") reconstructionConcurrency(action, options.validationConcurrency, {
+      deferValidation: options.deferValidation, continueOnConflict: options.continueOnConflict,
+      sourceRepairs: options.spec?.sourceRepairs,
+    });
     requireValue(options.failedChecks === undefined || action === "validate",
       "Failed-check diagnostics support only plan validate.");
     for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(options[key] === undefined ||
@@ -80,7 +83,8 @@ export function createActionSchemas(io) {
     "Invalid approved validation deferral.");
     requireValue(plan.failedChecks === undefined || plan.action === "validate",
       "Invalid approved failed-check diagnostics.");
-    requireValue(plan.validationConcurrency === undefined || plan.action === "validate",
+    if (plan.action !== "validate" && plan.validationConcurrency !== undefined) requireValue(
+      digest(reconstructionConcurrency(plan.action, plan.validationConcurrency, plan)) === digest(plan.validationConcurrency),
       "Invalid approved validation concurrency.");
     for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(plan[key] === undefined ||
       (plan.action === "validate" && plan[key] === true), "Invalid approved validation preparation flag.");

@@ -18,6 +18,7 @@ import { checkFreezePlan, assertFreezes, assertFrozenObservations, freezeReport,
 import { operationFreshness, freshnessReader } from "./freshness.mjs";
 import { loadPolicy, effectivePolicy, outboundScope, assertOutbound, checkOutbound, mergePolicies } from "./publication.mjs";
 import { createActionRegistry } from "./actions/index.mjs";
+import { assertValidationResumable } from "./reconstruction-validation.mjs";
 import { SHAPE, DEFER_VALIDATION, FORWARD_TARGET, PENDING_CHANGE_REFUSAL } from "./actions/contracts.mjs";
 import { locationBinding, assertLocationCurrent, assertJournalOwnership, ownsJournal, assertSharedReady, withSharedWrite } from "./shared-store.mjs";
 import { assertShareable } from "./state-location.mjs";
@@ -238,6 +239,8 @@ function reusableOperation(ctx, operation, graphId) {
     source.plan.graph?.id === graphId, "Reuse source belongs to another repository or graph.");
   requireValue(!source.plan.continueOnConflict,
     "Conflict-continuation operations retain multiple worktrees and cannot transfer worktree ownership.");
+  requireValue(!source.validationWorktrees,
+    "Operations with parallel validation worktrees cannot transfer worktree ownership; clean them up separately.");
   requireValue(["done", "aborted"].includes(source.status) && !source.pendingChange &&
     !source.conflicts?.length && !source.pendingHistoryMerge,
     "Reuse requires a completed or explicitly aborted operation without a pending change.");
@@ -613,7 +616,12 @@ function operationDiagnostics(ctx, id, offline = false) {
         ...(j.pendingValidations ? { pendingValidations: j.pendingValidations } : {}),
         ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
         pendingValidationWorktree: j.pendingValidationWorktree ?? null,
-      } : { worktree: owned ? worktreePath(ctx, j) : null }),
+      } : { worktree: owned ? worktreePath(ctx, j) : null,
+        ...(j.validationWorktrees ? {
+          validationWorktrees: Object.values(j.validationWorktrees).map((item) => item.path),
+          validationResults: j.validationResults ?? [], pendingValidations: j.pendingValidations ?? {},
+          pendingValidationWorktree: j.pendingValidationWorktree ?? null,
+        } : {}) }),
       ...(j.reconstruction ? { reconstruction: j.reconstruction } : {}),
       ...(j.resolutionReceipts ? { resolutionReceipts: j.resolutionReceipts.length } : {}),
       ...(j.worktreeReusedBy ? { worktreeReusedBy: j.worktreeReusedBy } : {}),
@@ -728,6 +736,7 @@ function applyGraph(ctx, plan, execute = executeGraph) {
 }
 
 function executeGraph(ctx, plan, journal) {
+  assertValidationResumable(journal);
   const handler = actionHandler(plan.action);
   const graph = structuredClone(journal.candidate ?? plan.graph);
   const provider = getProvider(ctx, graph);

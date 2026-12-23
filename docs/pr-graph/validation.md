@@ -93,16 +93,29 @@ The skill records standalone-check concurrency settings in an exact
 
 The plan sets a limit of one to four concurrent checks. The usual limit is two,
 subject to the number of nodes with checks and the resource budgets. The agent
-reviews the concurrency assumptions and records them in the plan. Normal exact-plan
-approval applies. Worktree isolation or independent nodes alone do not prove
-safety. The helper preserves command order within each node. It limits the number
-of active commands. The skill prefers `"scheduling": "rolling"`. With rolling
-scheduling, a finished command or node frees its slot for queued work without
-waiting for slower checks. Plans without `scheduling` run nodes in waves.
-Concurrent checks never share
-writable workers or caches. Managed concurrency cannot exceed `maxWorkers`.
-Checks during reconstruction, publication and merging remain serial.
-Never add concurrency to an already approved plan.
+reviews the concurrency assumptions and records them in the plan. Normal
+exact-plan approval applies. Worktree isolation or independent nodes alone do
+not prove safety. The helper preserves command order within each node. It limits
+the number of active commands. New plans use `"scheduling": "rolling"` by
+default. With rolling scheduling, a finished command or node frees its slot for
+queued work without waiting for slower checks. Set `"scheduling": "waves"` to
+run nodes in batches. Older saved plans without `scheduling` also run in
+batches.
+
+Concurrent checks never share writable workers or caches. Managed concurrency
+cannot exceed `maxWorkers`. Never add concurrency to an already approved plan.
+
+Plans that split, reshape, sync, publish or retarget a graph can use the same
+policy for their checks. They stay serial by default. Parallel checks start only
+after the helper rebuilds every node and verifies the complete trees. Each
+checked node gets its own worktree. Its checks cannot use setup that exists only
+in the operation worktree. The helper does not update or publish any branch
+until every required check passes. The helper rejects plans that combine the
+policy with deferred validation, conflict continuation or source repairs. Short
+checks may run slower in parallel because each node needs a new worktree. See
+[the reconstruction
+contract](../../skills/pr-graph/references/validation.md#opt-in-parallel-reconstruction-validation).
+Merging remains serial.
 
 One coordinator records each command before execution.
 If the execution outcome is uncertain, the helper cancels other active checks

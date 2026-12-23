@@ -176,8 +176,20 @@ safety evidence without current verification and fresh exact approval. Auto and
 YOLO may approve in-scope parallel policies but cannot manufacture safety evidence.
 Concurrent timeout, owner loss or interrupted post-check observation retains every command
 intent/output and blocks blind continuation; abort/replan and cleanup require
-separate exact approval and all child termination evidence. Do not extend the
-policy to reconstruction, publication or merge checks.
+separate exact approval and all child termination evidence.
+
+### Parallel reconstruction validation
+
+Request an ordinary sync or allocation: expect serial checks unless the exact plan
+pins a concurrency policy. With long checks and verified command, hook and
+shared-resource safety, a proposed policy needs current evidence and normal
+exact-plan approval under the active mode. Expect all full-tree proofs before the
+first check, and no ref write or publication until every required check succeeds.
+Unknown safety or a serial request keeps checks serial. Combining the policy with
+validation deferral, conflict continuation or source repairs fails; never drop one
+of those options silently. A failed check never permits deferral or publication.
+An uncertain check permits only termination-backed, separately approved abort.
+Merge checks never use the policy.
 
 ### Explicit review freezes
 

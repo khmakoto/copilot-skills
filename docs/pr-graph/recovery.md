@@ -137,10 +137,10 @@ Exit code 0 means the helper read retained state. It does not mean the graph is
 healthy. See the
 [JSON contract](../../skills/pr-graph/references/commands.md#offline-recovery-diagnostics).
 
-Only `status` accepts `--offline`. Normal online checks remain unchanged. The
-report does not renew freshness or authorize recovery, continuation or retries.
-Use live readback to investigate unknown remote effects. Subsequent operations
-still require normal observations and exact approvals.
+Only `status` accepts `--offline`. Online commands still run their normal
+checks. The report does not renew freshness or authorize recovery, continuation
+or retries. Use live readback to investigate unknown remote effects. Subsequent
+operations still require normal observations and exact approvals.
 
 ### Retained storage inventory
 

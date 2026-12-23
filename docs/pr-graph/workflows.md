@@ -59,13 +59,12 @@ not run the tool.
 
 Output reuse is off by default. To enable it, verify and declare that the tool
 produces the same output for the same listed inputs. The input list must be
-complete, and the output must not depend on the worktree's location.
-The helper compares file bytes and mode, relative path, exact tool and arguments,
-declared context, external tool files, environment and configuration.
-It reuses outputs only within the current operation.
-Identical Git blobs alone are insufficient. Unknown or nondeterministic inputs
-require independent runs. Worktrees are not sandboxes. Review tool and hook
-effects outside the worktree before approval.
+complete, and the output must not depend on the worktree's location. The helper
+compares file bytes and mode, relative path, exact tool and arguments, declared
+context, external tool files, environment and configuration. It reuses outputs
+only within the current operation. Identical Git blobs alone are not enough.
+Unknown or nondeterministic inputs require independent runs. Worktrees are not
+sandboxes. Review tool and hook effects outside the worktree before approval.
 
 Review each node's preview alongside the aggregate inventory. A descendant's
 preview can contain edits owned by its prerequisites. Do not treat the whole
@@ -112,12 +111,13 @@ before preparing any helper plan. Changed inputs invalidate affected conclusions
 Disjoint paths, clean application and passing checks do not prove semantic
 independence.
 
-Exact-plan approval, reconstruction and validation remain unchanged. Parallel
-analysis does not authorize parallel helper mutations or parallel standalone
-validation.
-See the [complete protocol](../../skills/pr-graph/references/dag-analysis.md) and
-[behavioral scenarios and evaluation](../../skills/pr-graph/references/dag-analysis-scenarios.md).
-The evaluation uses bounded synthetic examples. It does not show a production
+The usual exact-plan approval, reconstruction and validation requirements still
+apply. Parallel analysis does not authorize parallel helper mutations or
+parallel validation. See the [complete
+protocol](../../skills/pr-graph/references/dag-analysis.md) and [behavioral
+scenarios and
+evaluation](../../skills/pr-graph/references/dag-analysis-scenarios.md). The
+evaluation uses bounded synthetic examples. It does not show a production
 speedup.
 
 ## Sync, publish and prepare for review

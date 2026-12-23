@@ -32,31 +32,32 @@ diagnostic with an explicit retained baseline before choosing recovery.
 Preserve competing versions. Diagnosis does not authorize adoption, undo or
 overwriting refs.
 
-This prompt requests independent progress during reconstruction conflicts.
-Pin `--continue-on-conflict` in supported allocation, reshape, sync or retarget
-plans. Retain all conflicts and block descendants. Let independent nodes
-reconstruct, prove and validate. Inspect `conflicts` and, when needed,
-`status --offline`. Resolve each conflict in its named owned worktree with a
-fresh exact `plan resolve --operation <digest> --node <id>` after applying any
-previous recovery. Aggregate conflicts have no node and use ordinary `resolve`.
-Resume the original approved operation only under its normal recovery gates.
-New fixes remain subject to the skill's YOLO scope and correctness checks.
-Do not write product or helper refs or publish until all conflicts and final
-whole-graph gates pass. Stop on other failures and uncertain execution.
-Do not combine this mode with `--reuse-worktree` or transfer its worktrees.
-Cleanup remains separate and clean-only.
+This prompt requests that independent nodes continue during reconstruction
+conflicts. Include `--continue-on-conflict` in supported allocation, reshape,
+sync or retarget plans. Retain all conflicts and block descendants. Let the
+helper reconstruct, prove and validate independent nodes. Inspect `conflicts`
+and, when needed, `status --offline`. Resolve each conflict in its named owned
+worktree with a fresh exact `plan resolve --operation <digest> --node <id>`
+after applying any previous recovery. Aggregate conflicts have no node and use
+ordinary `resolve`. Resume the original approved operation only under its normal
+recovery requirements. New fixes remain subject to the skill's YOLO scope and
+correctness checks. Do not write product or helper refs or publish until all
+conflicts and final whole-graph checks pass. Stop on other failures and
+uncertain execution. Do not combine this mode with `--reuse-worktree` or
+transfer its worktrees. Cleanup is a separate step and may remove only clean
+worktrees.
 
 Preserve explicit review freezes during allocation and dependent reconstruction.
 If one blocks this task, use the skill's separate exact unfreeze contract under
 YOLO only when in scope and not contrary to a preserve-review instruction, then
 replan. Never bypass a freeze or freshness check.
 
-Use the skill's absorb workflow. Explicitly select and pin the committed delta.
-Do not stage or commit dirty work implicitly. Use retained own patches and
-dependency context to determine each hunk's owner. Check provenance for
-cross-node changes, binary changes, new or shared files, and inactive owners.
-Leave ambiguous ownership unassigned for the user to decide. Never assign edits
-to an inactive owner.
+Use the skill's absorb workflow. Select the exact committed delta and record it
+in the plan. Do not stage or commit dirty work implicitly. Use retained own
+patches and dependency context to determine each hunk's owner. Check provenance
+for cross-node changes, binary changes, new or shared files, and inactive
+owners. Leave ambiguous ownership unassigned for the user to decide. Never
+assign edits to an inactive owner.
 
 Review and save the complete exact plan. It must include amended ownership,
 preserved identities, descendant reconstruction, validations and the expected
@@ -70,7 +71,7 @@ merely because YOLO delegates approvals.
 For checks that do not require reconstruction, use a separately approved
 `plan validate --select <selector>`. Preview the intended active nodes with
 `select --select "<expression>"`. Unions of `dependents:<id>` can cover changed
-owners and their shared descendants once. Pin the exact selected checks and
+owners and their shared descendants once. Record the exact selected checks and
 exclusions in the validation plan. Do not attach selectors to absorb, sync or
 recovery, or reduce required whole-graph reconstruction, proof or validation.
 
@@ -88,15 +89,21 @@ cleanup. This worker policy does not apply to reconstruction validation.
 
 Prefer bounded parallel standalone checks when multiple nodes have checks and
 the agent verifies command, hook and shared-resource safety under the YOLO
-contract. This needs no separate parallel request. Normally use a limit of 2
-within node and resource budgets. Fall back to serial execution for unknown
+contract. The user does not need to request parallel execution. Normally use a
+limit of 2 within node and resource budgets. Use serial execution for unknown
 safety, insufficient resources, one executable node or a serial request. The
 helper remains serial without a policy. An exact
-`--validation-concurrency <json>` plan must pin the limit and the command, hook
-and shared-resource assumptions. Use `"scheduling": "rolling"` so a finished
-check frees its slot for queued work. Plans without `scheduling` run nodes in
-waves. Warm reuse alone does not authorize concurrent effects. Preserve each
-in-flight command's evidence and never retry uncertain commands.
+`--validation-concurrency <json>` plan must record the limit and the command,
+hook and shared-resource assumptions. New plans use rolling scheduling by
+default, so a finished check frees its slot for queued work. Older saved plans
+without `scheduling` run nodes in waves. Warm reuse alone does not authorize
+concurrent effects. Preserve each in-flight command's evidence and never retry
+uncertain commands.
+
+Reconstruction plans check nodes serially by default. Add the same policy there
+only after verifying safety, and only when the checks take long enough to
+outweigh creating a worktree for each node. Do not combine it with validation
+deferral, conflict continuation or source repairs.
 
 Use read-only `operation-diff` with each relevant exact retained operation
 digest to explain the result. Separate authored allocations, descendant

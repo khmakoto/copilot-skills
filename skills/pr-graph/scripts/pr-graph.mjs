@@ -19,6 +19,7 @@ import { errorRecord, errorFromRecord } from "./lib/errors.mjs";
 import { conflicts, renderConflicts } from "./lib/conflicts.mjs";
 import { storageInventory, renderStorageInventory } from "./lib/storage-inventory.mjs";
 import { stateLocation } from "./lib/state-location.mjs";
+import { RECONSTRUCTION_VALIDATION } from "./lib/actions/contracts.mjs";
 import { operationLog, renderOperationLog } from "./lib/operation-log.mjs";
 
 const HELP = `pr-graph (Node.js 22+, Git 2.31+)
@@ -67,7 +68,8 @@ Prepare a concrete execution/mutation plan:
   --failed-checks <json>     Diagnostic-only rerun of named prior failures; no graph validation receipt
   --execution-limits <json>  Opt-in readMs/writeMs/validationMs; plan pins limits for apply/continue
   --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate
-  --validation-concurrency <json>  Opt-in maxParallel (1..4), optional rolling/waves scheduling and reviewed concurrency safety for plan validate
+  --validation-concurrency <json>  Opt-in maxParallel (1..4), optional rolling (default)/waves scheduling and reviewed concurrency safety for
+                             plan validate or reconstruction checks (allocation/reshape/sync/publish/retarget)
   --await-freshness-extension  Pause plan validate until its separate operation-only extension is approved
   --pause-before-checks      Pause each validation worktree for separately approved prerequisite setup
   --defer-validation         Explicit allocation/sync/publish plan: retain checks, publish validation pending
@@ -219,8 +221,9 @@ function execute(flags, command, action) {
   "Use --continue-on-conflict only when planning allocation, reshape, sync, or retarget; continuation uses the approved plan.");
   requireValue(flags["validation-environment"] === undefined || (command === "plan" && action === "validate"),
     "Use --validation-environment only with plan validate.");
-  requireValue(flags["validation-concurrency"] === undefined || (command === "plan" && action === "validate"),
-    "Use --validation-concurrency only with plan validate.");
+  requireValue(flags["validation-concurrency"] === undefined || (command === "plan" &&
+    (action === "validate" || RECONSTRUCTION_VALIDATION.has(action))),
+  "Use --validation-concurrency only when planning validate, allocation, reshape, sync, publish, or retarget; apply and continue use the approved plan.");
   requireValue(flags["failed-checks"] === undefined || (command === "plan" && action === "validate"),
     "Use --failed-checks only with plan validate.");
   const historical = ["history", "interdiff"].includes(command);

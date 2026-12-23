@@ -7,10 +7,11 @@ import { spawn } from "node:child_process";
 import { fixture, git, cli } from "./fixtures.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
+import { digest } from "../lib/graph.mjs";
 import { executionStopped } from "../lib/execution.mjs";
 
 const command = (script) => ({ command: process.execPath, args: ["-e", script] });
-const policy = { maxParallel: 2, safety: "Fixture commands use separate worktrees and owned files; atomic fixture coordination is concurrency-safe. Checkout hooks do not write shared resources." };
+const policy = { maxParallel: 2, scheduling: "waves", safety: "Fixture commands use separate worktrees and owned files; atomic fixture coordination is concurrency-safe. Checkout hooks do not write shared resources." };
 const apply = (f, plan) => applyPlan(f.ctx, plan, plan.approval, true);
 const journal = (f, plan) => state.readJson(state.journalFile(f.ctx, plan.approval));
 const planFor = (f, extra = {}) => createPlan(f.ctx, "validate", {
@@ -48,7 +49,7 @@ test("parallel validation pins safety and bounds in saved CLI plans and rejects 
     { ...policy, safety: " " }, { ...policy, extra: true }]) {
     assert.throws(() => planFor(f, { validationConcurrency: invalid }), /concurrency requires/);
   }
-  assert.throws(() => createPlan(f.ctx, "sync", { graph: "example", validationConcurrency: policy }), /standalone validate/);
+  assert.throws(() => createPlan(f.ctx, "backup", { graph: "example", validationConcurrency: policy }), /supported only for/);
   const config = path.join(f.dir, "concurrency policy.json"), file = path.join(f.dir, "plan.json");
   fs.writeFileSync(config, JSON.stringify(policy));
   const planned = cli(f.root, "plan", "validate", "--graph", "example", "--select", "unpublished",
@@ -60,7 +61,7 @@ test("parallel validation pins safety and bounds in saved CLI plans and rejects 
   const tampered = structuredClone(plan);
   tampered.validationConcurrency.maxParallel = 3;
   assert.throws(() => apply(f, tampered), /approval/);
-  for (const args of [["plan", "sync", "--graph", "example"], ["inspect", "--graph", "example"],
+  for (const args of [["plan", "backup", "--graph", "example"], ["inspect", "--graph", "example"],
     ["apply", "--plan", file, "--yes", "--approve", plan.approval]]) {
     assert.equal(cli(f.root, ...args, "--validation-concurrency", config).status, 1);
   }
@@ -397,7 +398,22 @@ test("rolling dispatch pins its scheduling policy and rejects unknown scheduling
   assert.deepEqual(plan.validationConcurrency, rolling);
   assert.match(plan.effects.join("\n"), /Rolling dispatch/);
   assert.match(planFor(f).effects.join("\n"), /Wave dispatch/);
-  assert.equal(planFor(f).validationConcurrency.scheduling, undefined);
+  const { scheduling, ...omitted } = policy;
+  assert.deepEqual(planFor(f, { validationConcurrency: omitted }).validationConcurrency, { ...omitted, scheduling: "rolling" });
+});
+
+test("a saved plan without scheduling keeps its approved wave dispatch", (t) => {
+  const f = setup(t, ["a", "b", "c"]);
+  const done = path.join(f.dir, "a-done");
+  configure(f, {
+    a: [command(`Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1500); ${mark(done)}`)],
+    b: [command("console.log('quick')")],
+    c: [command(`process.exit(require('node:fs').existsSync(${JSON.stringify(done)}) ? 0 : 3)`)],
+  });
+  const { approval, ...saved } = planFor(f);
+  delete saved.validationConcurrency.scheduling;
+  const result = apply(f, { ...saved, approval: digest(saved) });
+  assert.deepEqual(result.validation.results.map((r) => r.status), ["passed", "passed", "passed"]);
 });
 
 test("rolling dispatch advances other commands and nodes while a slower command stays active", (t) => {

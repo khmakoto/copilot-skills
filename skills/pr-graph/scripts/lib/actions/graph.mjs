@@ -14,6 +14,8 @@ import { assertFreezes } from "../freezes.mjs";
 import { outboundScope, checkOutbound } from "../publication.mjs";
 import { defineAction, SHAPE, graphRecovery } from "./contracts.mjs";
 import { nodeWorktreeId, nodeWorktreePath } from "../node-conflicts.mjs";
+import { plannedConcurrency } from "../validation-parallel.mjs";
+import { concurrencyEffects, reconstructionConcurrency, validateConcurrently } from "../reconstruction-validation.mjs";
 
 export function createGraphActions(io) {
   function normalizeSpec(ctx, spec, previous) {
@@ -196,6 +198,9 @@ export function createGraphActions(io) {
     validateGraph(graph);
     const sourceRepairs = action === "sync" && options.spec?.sourceRepairs !== undefined
       ? planSourceRepairs(ctx, graph, options.spec.sourceRepairs, localOnly) : null;
+    const requestedConcurrency = reconstructionConcurrency(action, options.validationConcurrency,
+      { deferValidation: options.deferValidation, continueOnConflict: options.continueOnConflict, sourceRepairs });
+    const validationConcurrency = requestedConcurrency && plannedConcurrency(requestedConcurrency);
     const provider = getProvider(ctx, graph);
     const facts = observe(ctx, graph, provider, options.selector !== undefined);
     let selection;
@@ -342,6 +347,7 @@ export function createGraphActions(io) {
       ...(localOnly ? { localOnly: true } : {}),
       ...(options.deferValidation === true ? { deferValidation: true } : {}),
       ...(options.continueOnConflict === true ? { continueOnConflict: true } : {}),
+      ...(validationConcurrency ? { validationConcurrency } : {}),
       ...(options.commitTrailers ? { commitTrailers: [...options.commitTrailers] } : {}),
       ...(reuseWorktree ? { reuseWorktree } : {}),
       ...(options.publishNodes ? { publishNodes: [...options.publishNodes].sort() } : {}),
@@ -378,6 +384,7 @@ export function createGraphActions(io) {
           "Explicitly defer automated validation for every active unlanded node, retaining all configured commands and no-check reasons. Clear existing validation and readiness receipts, including unselected nodes; publication is validation pending, not review-ready.",
           "Run hooks, ownership and worktree checks, full-tree composition, leases, freshness and provider checks normally. Validate the exact resulting heads later through a separately approved plan validate; do not extend freshness or authorize merging.",
         ] : []),
+        ...concurrencyEffects(validationConcurrency),
         ...(graph.repository.remote ? [action === "retarget"
           ? `Fetch configured remote ${graph.repository.remote} and verify its integration branch still contains the approved snapshot before writes.`
           : selection
@@ -611,8 +618,16 @@ export function createGraphActions(io) {
     saveJournal(ctx, journal);
   }
 
-  function validateNodes(ctx, graph, journal, cwd, nodes = graph.nodes) {
-    const { saveJournal } = io;
+  function validateNodes(ctx, graph, journal, cwd, nodes = graph.nodes, verify = () => {}) {
+    const { saveJournal, now } = io;
+    const concurrent = (journal.plan.validationConcurrency?.maxParallel ?? 1) > 1 ? [] : null;
+    const record = (node) => {
+      node.validation = { head: node.head, commands: digest(node.validations), reason: node.validationReason };
+      delete node.validationPending;
+      journal.validated ??= {};
+      journal.validated[node.id] = node.validation;
+      saveJournal(ctx, journal);
+    };
     for (const node of nodes.filter((n) => !n.landing && !n.retired)) {
       if (journal.plan.continueOnConflict) {
         const receipt = journal.validated?.[node.id];
@@ -635,6 +650,10 @@ export function createGraphActions(io) {
         step("Reusing current validation (checks not rerun)", () => {}, details);
         continue;
       }
+      if (concurrent && node.validations.length) {
+        concurrent.push(node);
+        continue;
+      }
       step(node.validations.length ? "Validating node" : `No automated validation: ${node.validationReason}`, () => {
         git.checkoutClean(cwd, node.head);
         for (const check of node.validations) {
@@ -645,13 +664,15 @@ export function createGraphActions(io) {
             requireValue(!git.out(cwd, ["status", "--porcelain"]), `Validation changed ${cwd}; inspect generated files and replan.`);
           }, { ...details, success: "passed" });
         }
-        node.validation = { head: node.head, commands: digest(node.validations), reason: node.validationReason };
-        delete node.validationPending;
-        journal.validated ??= {};
-        journal.validated[node.id] = node.validation;
-        saveJournal(ctx, journal);
+        record(node);
       }, details);
     }
+    if (!concurrent?.length) return;
+    validateConcurrently(ctx, journal, concurrent, {
+      save: () => saveJournal(ctx, journal), verify, now: () => now(ctx),
+      details: (node) => nodeDetails(graph, node),
+    });
+    for (const node of concurrent) record(node);
   }
 
   function writeLocal(ctx, graph, plan, journal) {
@@ -781,7 +802,7 @@ export function createGraphActions(io) {
         node.ready = false;
       }
     }
-    validateNodes(ctx, graph, journal, cwd);
+    validateNodes(ctx, graph, journal, cwd, graph.nodes, () => verifyFacts(ctx, plan, provider, journal));
     if (plan.publishNodes) {
       for (const node of graph.nodes.filter((n) => !plan.publishNodes.includes(n.id))) {
         const old = plan.graph.nodes.find((n) => n.id === node.id);

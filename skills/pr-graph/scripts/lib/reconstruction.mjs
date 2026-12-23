@@ -48,7 +48,7 @@ export function executionFingerprint(cwd) {
     const handlers = fs.readdirSync(path.join(import.meta.dirname, "actions"))
       .filter((name) => name.endsWith(".mjs")).sort().map((name) => `actions/${name}`);
     const implementation = ["operations.mjs", "reconstruction.mjs", "changes.mjs", "git.mjs",
-      "composition.mjs", "append-only.mjs", "node-conflicts.mjs", ...handlers]
+      "composition.mjs", "append-only.mjs", "node-conflicts.mjs", "reconstruction-validation.mjs", ...handlers]
       .map((name) => [name, digest(fs.readFileSync(path.join(import.meta.dirname, name)).toString("base64"))]);
     return digest({ config, hooks, authoring, implementation, node: process.version,
       git: git.out(cwd, ["--version"]) });
