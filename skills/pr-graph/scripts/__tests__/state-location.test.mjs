@@ -8,7 +8,8 @@ import { fixture, git, cli } from "./fixtures.mjs";
 import { context, run } from "../lib/git.mjs";
 import { createPlan, applyPlan } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
-import { retainedFiles, sharedHead, commitShared } from "../lib/shared-store.mjs";
+import { retainedFiles, sharedHead, commitShared, withSharedWrite } from "../lib/shared-store.mjs";
+import { buildMap, updateMap, loadMap, mapPages } from "../lib/shared-map.mjs";
 import { assertShareable } from "../lib/state-location.mjs";
 
 const apply = (ctx, action, options) => {
@@ -344,4 +345,147 @@ test("state-location preserves exclusions, rejects divergent stores and invalid 
   fs.mkdirSync(path.join(second.dir, "graphs"), { recursive: true });
   state.atomicJson(state.graphFile(second, "example"), { ...state.load(f.ctx, "example"), revision: 999 });
   assert.throws(() => select(second, directory), /not an exact subset/);
+});
+
+const operation = (number) => number.toString(16).padStart(64, "0");
+const journal = (id, text) => ({ id, status: "done", plan: { graph: { id: "example" } }, text });
+
+function writing(ctx, fn) {
+  return withSharedWrite(ctx, { approval: "f".repeat(64), graph: { id: "example" },
+    sharedRevision: ctx.shared.head.digest }, () => {}, fn);
+}
+
+test("shared saves read and write in proportion to the change, not to unrelated retained state", (t) => {
+  const measure = (unrelated) => {
+    const { f, directory } = setup(t);
+    for (let i = 1; i <= unrelated; i++) {
+      state.saveJournal(f.ctx, journal(operation(i), `${i}:`.padEnd(8192, "x")));
+    }
+    select(f.ctx, directory);
+    const ctx = context(f.root);
+    const counts = { reads: 0, readBytes: 0, writes: 0, writtenBytes: 0 };
+    writing(ctx, () => {
+      state.saveJournal(ctx, journal(operation(9999), "first"));
+      const { readFileSync, writeFileSync } = fs;
+      const mocks = [
+        t.mock.method(fs, "readFileSync", (...args) => {
+          const content = readFileSync(...args);
+          counts.reads++;
+          counts.readBytes += content.length;
+          return content;
+        }),
+        t.mock.method(fs, "writeFileSync", (file, content, ...rest) => {
+          counts.writes++;
+          counts.writtenBytes += content.length;
+          return writeFileSync(file, content, ...rest);
+        }),
+      ];
+      try {
+        state.saveJournal(ctx, journal(operation(9999), "changed".padEnd(8192, "y")));
+      } finally { for (const mock of mocks) mock.mock.restore(); }
+    });
+    const total = Object.values(sharedHead(directory).value.files)
+      .reduce((sum, id) => sum + fs.statSync(path.join(directory, "objects", id)).size, 0);
+    assert.deepEqual(sharedHead(directory).value.files, retainedFiles(ctx).files);
+    return { ...counts, total };
+  };
+  const small = measure(8);
+  const large = measure(160);
+  t.diagnostic(JSON.stringify({ small, large }));
+  assert.ok(large.total > small.total * 8);
+  // Unrelated state may only add the map pages between a changed entry and its root.
+  assert.ok(large.reads <= small.reads + 8);
+  assert.ok(large.writes <= small.writes + 8);
+  assert.ok(large.readBytes < small.readBytes + 64 * 1024);
+  assert.ok(large.writtenBytes < small.writtenBytes + 64 * 1024);
+});
+
+test("version 1 shared stores stay readable and upgrade on the next save without rewriting history", (t) => {
+  const { f, other, directory } = setup(t);
+  select(f.ctx, directory);
+  select(context(other), directory);
+  const { value } = sharedHead(directory);
+  fs.rmSync(path.join(directory, "revisions"), { recursive: true });
+  const legacy = commitShared({}, directory, null, { ...value, version: 1, sequence: 0, previous: null }, new Map());
+  const first = path.join(directory, "revisions", `${"0".repeat(16)}.json`);
+  const bytes = fs.readFileSync(first);
+  assert.deepEqual(JSON.parse(bytes).files, value.files);
+  for (const root of [f.root, other]) {
+    const { dir } = context(root);
+    fs.unlinkSync(path.join(dir, "shared-owners.json"));
+    state.atomicJson(path.join(dir, "shared-sync.json"),
+      { head: legacy.digest, files: value.files, revision: legacy.record });
+  }
+  assert.equal(cli(f.root, "status", "--graph", "example", "--offline", "--quiet").status, 0);
+  apply(context(f.root), "review-freeze", freezeOptions);
+  assert.deepEqual(fs.readFileSync(first), bytes);
+  const latest = sharedHead(directory);
+  assert.equal(latest.record.version, 2);
+  assert.equal(latest.record.files, undefined);
+  const second = context(other);
+  assert.equal(second.shared.dirty, false);
+  assert.ok(state.load(second, "example").reviewFreezes);
+  const owners = latest.value.journalOwners;
+  select(second, null);
+  assert.deepEqual(context(other).journalOwners, owners);
+});
+
+test("missing or corrupt shared map pages fail closed", (t) => {
+  const { f, directory } = setup(t);
+  select(f.ctx, directory);
+  const { record } = sharedHead(directory);
+  for (const id of [record.filesRoot, record.journalOwnersRoot]) {
+    const file = path.join(directory, "objects", id);
+    const bytes = fs.readFileSync(file);
+    fs.unlinkSync(file);
+    assert.throws(() => context(f.root), /missing shared-state path/);
+    fs.writeFileSync(file, "corrupt");
+    assert.throws(() => context(f.root), /Corrupt shared payload/);
+    fs.writeFileSync(file, bytes);
+  }
+  assert.ok(context(f.root).shared);
+});
+
+test("an incremental save refuses new records whose evidence is missing and keeps the published revision", (t) => {
+  const { f, directory } = setup(t);
+  select(f.ctx, directory);
+  const id = operation(1);
+  let before;
+  f.ctx.storageEvent = ({ phase, file }) => {
+    if (phase !== "after-record" || file !== state.journalFile(f.ctx, id)) return;
+    before = sharedHead(directory);
+    const known = before.value.files;
+    for (const name of fs.readdirSync(path.join(f.ctx.dir, "payloads"))) {
+      if (!known[`payloads/${name}`]) fs.unlinkSync(path.join(f.ctx.dir, "payloads", name));
+    }
+  };
+  assert.throws(() => writing(f.ctx, () => state.saveJournal(f.ctx, journal(id, "z".repeat(8192)))),
+    /Missing shared record\/payload/);
+  assert.equal(sharedHead(directory).digest, before.digest);
+  assert.equal(f.ctx.shared.dirty, true);
+});
+
+test("incrementally updated shared maps equal full rebuilds and reject non-canonical pages", () => {
+  const map = {};
+  let node = buildMap(map);
+  const store = new Map();
+  const save = () => {
+    for (const page of mapPages(node)) {
+      store.set(page.id, page.bytes);
+      page.stored = true;
+    }
+  };
+  save();
+  for (let step = 0; step < 60; step++) {
+    const changes = Array.from({ length: step % 13 }, (_, i) => [`name-${(step * 31 + i * 17) % 700}`, `${step}-${i}`]);
+    Object.assign(map, Object.fromEntries(changes));
+    node = updateMap(node, changes);
+    assert.equal(node.id, buildMap(map).id);
+    save();
+    assert.deepEqual(loadMap(node.id, (id) => store.get(id)).map, map);
+  }
+  assert.ok(node.children);
+  const split = buildMap({ a: "1" });
+  const parent = Buffer.from(JSON.stringify({ children: [["0", split.id]] }));
+  assert.throws(() => loadMap("0".repeat(64), (id) => id === split.id ? split.bytes : parent), /not canonical/);
 });

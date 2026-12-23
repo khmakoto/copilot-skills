@@ -185,7 +185,10 @@ sharing. Check the directory's access permissions. Ordinary auto mode requires
 human approval.
 
 The shared-directory backend publishes immutable objects and revisions. It uses
-compare-and-swap updates and verifies writes by reading them back.
+compare-and-swap updates and verifies writes by reading them back. The helper
+verifies the complete store when it opens or joins it. Later saves verify and
+upload only changes. Older helpers refuse stores written in the current revision
+format. Update the helper in every participating clone together.
 Before an operation has effects, the helper records durable write intent and
 permits only one writer for the store. A competing clone stops instead of
 overwriting state or taking over an interrupted operation.

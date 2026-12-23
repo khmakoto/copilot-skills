@@ -16,6 +16,7 @@ locks/repairs/<owner-digest>/<sequence>.json
 mutation.lock (legacy repository-wide owner, if present)
 state-location.json (opt-in clone-local shared-store setting)
 shared-sync.json (verified replica/import boundary, when configured)
+shared-owners.json (journal-owner replica, when configured)
 shared-pending.json (unconfirmed state publication, if present)
 executions/<execution-id>/
 trees/<operation-id>/

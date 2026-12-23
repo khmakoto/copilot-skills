@@ -51,17 +51,27 @@ Portable namespaces are `graphs/`, `operations/`, `history/`, `payloads/`,
 The shared store contains immutable SHA-256-addressed raw-file objects and an
 append-only `revisions/<sequence>.json` chain mapping portable paths to objects.
 These outer object hashes complement, not replace, the kind-aware payload
-hashes and full envelope-reference verification. A fresh verification checks
-every referenced object and envelope closure before import or publication;
+hashes and full envelope-reference verification. Opening, joining or importing
+from the store checks every map page, referenced object and envelope closure;
 a local cached copy never silently repairs missing/corrupt shared evidence.
+
+Version 2 revisions hold `filesRoot` and `journalOwnersRoot` instead of complete
+maps. Each root addresses a tree of JSON pages in `objects/`: leaves hold at most
+32 sorted entries and branches split on successive hex digits of each name's
+SHA-256. Equal maps have equal roots, and readers reject noncanonical trees.
+A revision adds only the pages between changed entries and their root. Version 1
+revisions, which embed both maps, stay readable and are never rewritten; the next
+save appends a version 2 revision. Older helpers refuse version 2 stores, so
+update the helper in every participating clone before writing with this version,
+and do not downgrade a clone afterward, even after it returns to local state.
 
 Before effects, an approved operation compares its pinned revision and publishes
 a durable write-intent revision using exclusive no-overwrite publication of the
 next sequence file. Exactly one contender can win. The intent records the clone,
 operation and same-host process owner; there is no expiring lease or automatic
 takeover by another clone. Each durable journal/graph/receipt save publishes a
-new complete revision before subsequent effects. Readback verifies the exact
-revision. Shared mode conservatively serializes the whole store, including
+new revision of the complete state before subsequent effects. Readback verifies
+the exact revision and every newly published object. Shared mode conservatively serializes the whole store, including
 independent graphs; default local per-graph concurrency is unchanged.
 
 An in-flight, interrupted or termination-uncertain operation retains shared
@@ -117,14 +127,23 @@ Changing stores likewise needs a fresh exact plan and no in-flight operation.
 Plans pin the location, clone and shared revision; switching invalidates prior
 plans rather than redirecting their writes.
 
-This backend prioritizes conservative correctness, not low-cost replication:
-it scans/verifies complete retained snapshots at write boundaries and retains
-all immutable revisions and uploaded objects, including interrupted uploads.
-There is no compaction, garbage collection, cross-clone execution handoff,
-automatic branch/object fetch, or performance claim. The two-clone fixtures in
+Each process verifies the complete store and local replica when it opens the
+repository. Its later saves read, hash and upload only changed files and map
+pages. Unchanged local files are recognized by device, inode, size and
+nanosecond modification/change times; reference checks stop at evidence already
+verified by that process. A failed publication, or a save that removes or
+replaces retained evidence, makes verification complete again. Consequently,
+damage to an unchanged shared object after opening is detected at the next open,
+not by the next save. Saves still list retained names and file metadata, and
+the first save of a new journal rewrites the clone-local `shared-owners.json`.
+
+All immutable revisions and uploaded objects are retained, including interrupted
+uploads. There is no compaction, garbage collection, cross-clone execution handoff,
+automatic branch/object fetch, or elapsed-time claim. The two-clone fixtures in
 `scripts/__tests__/state-location.test.mjs` cover CAS races, journal provenance,
 local resource isolation, interrupted/lost publication, approved reconciliation,
-missing/corrupt objects and envelope closures, exclusions and offline reports.
+missing/corrupt objects, map pages and envelope closures, version 1 upgrades,
+per-save read/write counts, exclusions and offline reports.
 
 ## Read-only inventory
 
