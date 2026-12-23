@@ -68,10 +68,10 @@ changing graph validation, readiness or historical outcomes. See the
 Ordinary validation reruns all configured checks, even previously successful checks.
 When multiple nodes have checks, the skill prefers parallel execution after
 verifying that commands, checkout hooks and shared writable resources are safe
-to use concurrently. The user does not need to request parallel execution. The skill uses
-serial execution when safety or resources are insufficient, only one node has
-checks, or the user requests it. Direct helper calls remain serial without an
-approved concurrency policy. The helper uses a separate worktree that it owns
+to use concurrently. The user does not need to request parallel execution. The
+skill uses serial execution when it cannot verify safety, resources are
+insufficient, only one node has checks, or the user requests it. Direct helper
+calls remain serial without an approved concurrency policy. The helper uses a separate worktree that it owns
 for each node unless an approved environment policy permits reusing a prepared
 worker.
 An approved `--validation-environment <json>` policy lets the helper manage one

@@ -249,9 +249,9 @@ deleting unreferenced candidates. See
 [storage inventory](pr-graph/recovery.md#retained-storage-inventory).
 
 `state-location` reports the configured state location. A separately approved
-location plan can opt into a private shared directory across clones or return
-to local state. The helper publishes immutable revisions with compare-and-swap
-updates. It detects competing writers and verifies each write by reading it back.
+location plan can share state across clones through a private directory or
+return to local state. The helper publishes immutable revisions with
+compare-and-swap updates. It detects competing writers and verifies each write by reading it back.
 Incomplete publication requires separate approval for reconciliation. Execution
 resources stay local. Journals from another clone do not authorize execution
 recovery. Active publication exclusions block sharing the complete retained
@@ -283,8 +283,8 @@ Preview node selections with `select --graph <id> --select "<expression>"`.
 Compose `node:<id>`, `dependents:<id>`, `prerequisites:<id>`, `eligible` and
 `unpublished` with union `|`, intersection `&`, difference `~` and parentheses.
 The `dependents` atom includes the named node. The `prerequisites` atom excludes it.
-The [bounded grammar](../skills/pr-graph/references/commands.md#graph-relative-node-selection)
-preserves inactive-node exclusions and exact-plan approval.
+Selections exclude inactive nodes and still require exact-plan approval. See the
+[grammar and limits](../skills/pr-graph/references/commands.md#graph-relative-node-selection).
 Only publication and standalone validation plans accept selections.
 
 Prepare `plan validate --select <selector>` and approve its exact digest to
@@ -301,15 +301,16 @@ When multiple nodes have checks, the skill prefers parallel execution after
 verifying that commands, checkout hooks and shared writable resources are safe
 to use concurrently. The usual limit is two checks, subject to resource budgets.
 The user does not need to request parallel execution. The skill uses serial
-execution when safety or resources are insufficient, only one node has checks,
-or the user requests it. The helper remains serial without an approved policy.
+execution when it cannot verify safety, resources are insufficient, only one
+node has checks, or the user requests it. The helper remains serial without an
+approved policy.
 
 Exact `--validation-concurrency <json>` plans limit execution to one to four
 concurrent checks. They record reviewed safety assumptions. Concurrent checks do
 not share writable workers or caches. New plans use rolling scheduling by
 default. With rolling scheduling, a finished check frees its slot for queued
 work without waiting for slower checks. Older saved plans without a `scheduling`
-setting run nodes in waves.
+setting run nodes in batches.
 
 The helper preserves command order within each node. It records each command's
 intent before execution. If an execution outcome is uncertain, the helper
@@ -442,11 +443,10 @@ require human approval. Permission applies only to this task and invocation.
 These actions include merging, deletion, pull request closure, recovery, new
 setup and fixes, requested local undo, restore, graph import, checkpoint,
 exclusion release, explicit review freezing and unfreezing, and history transfer.
-Actions approved in YOLO mode include irreversible resource deletion,
-setup-script execution and disclosure of unpublished or discarded source and
-metadata. A session-wide grant extends auto mode or YOLO mode to later pr-graph
-tasks in the session. The user creates one by explicitly requesting the mode for all
-operations in this session. The grant lasts until the user revokes it.
+They also include irreversible resource deletion, setup-script execution and
+disclosure of unpublished or discarded source and metadata. A session-wide grant
+extends auto mode or YOLO mode to later pr-graph tasks in the session. The user
+creates one by explicitly requesting the mode for all operations in this session. The grant lasts until the user revokes it.
 
 The agent identifies the exact source and destination from the task and verified
 repository evidence. It records access permissions and limits on retained data.
