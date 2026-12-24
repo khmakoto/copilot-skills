@@ -108,6 +108,7 @@ clean application permits automatic edge removal or weaker checks.
 | `fold`       | Complete replacement spec with `supersedes`; preserve combined tree                                                                  |
 | `remove`     | Complete remaining active-node spec; retire omitted nodes; explicitly changes combined tree                                          |
 | `absorb`     | Complete active-node spec plus pinned follow-up and per-unit allocations; preserve identities/edges and verify the approved new tree |
+| `move`       | Source, prerequisite destination and selected units/paths only; preserve both identities and the combined tree                        |
 
 Omit previously retired nodes from specs. Their snapshots and IDs remain
 reserved. Nodes omitted by split/fold/remove become retired rather than losing
@@ -140,6 +141,70 @@ To adopt a same-repository PR in `init`/`add`, supply its existing branch and
 `"adoptPr": <number>` on the node, plus an explicit own-change selection. The
 helper verifies PR identity rather than inferring a multi-parent graph from
 base branches.
+
+## Move selected changes between nodes
+
+Move reassigns content that existing nodes already own, for example a helper
+that belongs in a prerequisite. Both nodes keep their IDs, branches, PRs and
+`supersedes` lineage. Use absorb for new follow-up content, and split/fold when
+identities should change.
+
+```text
+node "<helper>" move --repo "<repo>" --graph feature --node api
+```
+
+This read-only inventory lists the source's own-change units with stable digest
+IDs, plus the active prerequisites that can receive them. Text edits are
+separate hunks. Binary content, additions, deletions, mode and type changes are
+whole-file units. The inventory selects nothing.
+
+```json
+{
+  "id": "feature",
+  "from": "api",
+  "to": "model",
+  "units": ["<unit-id>"],
+  "paths": ["src/helper.js"],
+  "reason": "The helper defines model behavior and api only consumes it.",
+  "nodes": [{ "id": "model", "validations": [{ "command": "npm", "args": ["test"] }] }]
+}
+```
+
+Supply `units`, `paths` or both, without selecting the same content twice.
+`paths` are exact changed paths, not globs or directories, and select every unit
+in the file. Unit IDs become stale when the source is rebuilt; inventory again.
+Optional `nodes` entries may name only the two endpoints and may replace only
+`title`, `description`, `dependencies`, `validations` and `validationReason`.
+Every other node keeps its recorded configuration. Review both endpoints'
+descriptions and checks, since their content changes.
+
+The destination must be a transitive prerequisite of the source in the resulting
+graph. To move content elsewhere, change the endpoints' `dependencies` in the
+same spec so the exact plan covers both effects. The source must keep some
+content; use `fold` to combine whole nodes.
+
+The plan pins the selected units, moved patch, both nodes' own changes before
+and after, any edge changes, affected nodes and expected combined tree. Planning
+composes every affected node and the full graph in isolated storage. It refuses
+a selection that the destination cannot carry, that conflicts, or that changes
+the combined tree. Select related hunks together or reshape first. Apply repeats
+the full-tree comparison on the reconstructed commits. A clean plan does not
+prove that an intermediate node builds; its validation still must pass.
+
+Move also refuses:
+
+- landed, retired or unrealized endpoints, and append-only graphs;
+- a frozen endpoint, or an exact-frozen node that the move would rebuild
+  ([review freezes](review-freezes.md));
+- content leaving a [publication exclusion](publication-exclusions.md) that does
+  not cover the destination;
+- an edge change that would block a non-draft PR. Move never writes to hosting,
+  so apply that edge with a separate `deps` plan first, which returns the PR to
+  draft.
+
+Move updates local branches and graph state only. It invalidates validation and
+readiness of rebuilt nodes. Publish afterwards with a separate approved plan,
+which updates the same PRs.
 
 ## Allocate follow-up edits with absorb
 

@@ -160,8 +160,8 @@ Use `plan export-history --graph <id> --archive <file>` to export historical
 snapshots and a self-contained Git pack. Use `plan import-history` with the same
 flags to import them. Each plan requires approval of its exact contents. The user
 may approve it directly. The agent may approve it under the separate transfer
-opt-in described below, or under YOLO authorization that covers the task and
-disclosure.
+opt-in described below, or in YOLO mode within the task's scope
+and established disclosure limits.
 
 The archive preserves version identifiers, interrupted candidate versions and
 records of splits and folds. It retains historical publication and validation

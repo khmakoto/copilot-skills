@@ -11,7 +11,7 @@ threads that the pushed changes address. Handle each thread as follows:
    thread only after its reply is confirmed, then read back its status.
 
 Approval to commit or push does not authorize replies or resolution, and neither
-does the `pr-graph` YOLO authorization below. If reply approval is declined,
+does the `pr-graph` YOLO mode below. If reply approval is declined,
 posting fails or the reply cannot be confirmed, leave the thread unresolved. If
 a reply or resolution write fails or its outcome is uncertain, re-read the exact
 thread before any retry. Do not repeat confirmed effects. Pause if the outcome
@@ -64,9 +64,9 @@ transfer its worktrees. Cleanup is a separate step and may remove only clean
 worktrees.
 
 Preserve explicit review freezes during allocation and dependent reconstruction.
-If one blocks this task, use the skill's separate exact unfreeze contract under
-YOLO only when in scope and not contrary to a preserve-review instruction, then
-replan. Never bypass a freeze or freshness check.
+If one blocks this task, YOLO mode lets the agent approve a separate exact
+unfreeze plan. Do this only when it is in scope and no instruction says to
+preserve the review, then replan. Never bypass a freeze or freshness check.
 
 Allocate follow-up edits with the skill's absorb workflow. Select the exact
 committed delta and record it in the plan. Do not stage or commit dirty work as

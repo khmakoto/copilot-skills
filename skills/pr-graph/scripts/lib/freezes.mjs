@@ -134,7 +134,7 @@ export function assertFrozenObservations(graph, facts) {
 export function checkFreezePlan(previous, plan) {
   if (!previous || !plan.graph || plan.action === "review-freeze") return [];
   assertFreezes(previous, plan.graph);
-  const reconstruct = ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb",
+  const reconstruct = ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "move",
     "sync", "publish", "retarget"].includes(plan.action);
   const reports = [];
   for (const record of previous.reviewFreezes?.records ?? []) {

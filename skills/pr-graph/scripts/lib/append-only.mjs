@@ -3,7 +3,7 @@ import { digest, requireValue } from "./graph.mjs";
 
 export function requireAppendOnlyAction(graph, action) {
   requireValue(graph?.historyPolicy !== "append-only" || ![
-    "init", "split", "add", "deps", "split-node", "fold", "remove", "absorb",
+    "init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "move",
     "restore", "retarget", "undo",
   ].includes(action),
   "Append-only history currently supports sync, ancestry-verified metadata adoption, verified local import and publication, not graph reshaping, restore, undo or retargeting.");

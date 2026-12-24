@@ -182,14 +182,22 @@ It requires human approval unless requested allocation satisfies the skill's
 [conditional auto policy](auto-mode.md#conditional-auto-approvals); see
 [the absorb contract](change-specs.md#allocate-follow-up-edits-with-absorb).
 
+Move only reassigns content already owned by the source. Its plan pins the exact
+patch, both resulting own changes, affected nodes and the unchanged combined
+tree, which apply compares again before ref writes. It uses the same
+occupied-branch, conflict and validation gates as absorb and performs no hosting
+or backup writes. A completed local move can be reverted with `undo` before
+publication. See
+[the move contract](change-specs.md#move-selected-changes-between-nodes).
+
 The skill's explicit, invocation-scoped
 [`--auto` mode](auto-mode.md) authorizes the agent to
 review and approve exact routine in-scope plans and preflight commands without
 repeated human prompts. The helper's digest and all safety checks remain
 mandatory. The [conditional allowances](auto-mode.md#conditional-auto-approvals)
 cover only verified dead-owner unlock, exact-effect reconciliation, local abort
-for replanning with no remote effects, requested unambiguous absorb and retired
-metadata removal, previously approved unchanged backup uploads, and requested
+for replanning with no remote effects, requested unambiguous absorb or
+move, retired metadata removal, previously approved unchanged backup uploads, and requested
 private-ref backup downloads. It also covers verified retained-ref aborts of
 interrupted first publication, requested helper-enforced landing-only adoption,
 and exact approved setup replay under the
@@ -223,7 +231,7 @@ authority. Index equality is not a semantic applicability proof. See the
 
 `plan sync --continue-on-conflict` opts into node-local conflict retention.
 Allocation/reshape plans (`init`, `split`, `add`, `deps`, `split-node`, `fold`,
-`remove`, `absorb`) and `retarget` also support it. The complete plan digest pins
+`remove`, `absorb`, `move`) and `retarget` also support it. The complete plan digest pins
 `continueOnConflict: true`; apply and continue cannot enable or change the mode.
 Without it, the first conflict still stops the entire operation.
 
