@@ -30,13 +30,35 @@ export function applyChange(cwd, change, title) {
   return git.commitStaged(cwd, title);
 }
 
-export function compose(cwd, base, nodes, apply = applyChange) {
+/** Pins everything a node reconstructs from; matching snapshots are reused. */
+export function changeSignature(graph, node, target) {
+  return digest({
+    target, own: node.change, deps: prerequisites(graph, node.id).filter((n) => !n.landing).map((n) => [n.id, n.change]),
+    ...(graph.historyPolicy ? { historyPolicy: graph.historyPolicy } : {}),
+  });
+}
+
+function compositionScope(active, index) {
+  const closure = new Set();
+  const visit = (node) => {
+    for (const dependency of active.filter((item) => node.dependencies?.includes(item.id))) {
+      if (closure.has(dependency.id)) continue;
+      closure.add(dependency.id);
+      visit(dependency);
+    }
+  };
+  visit(active[index]);
+  return active.slice(0, index).every((node) => closure.has(node.id)) ? "own" : "siblings";
+}
+
+export function compose(cwd, base, nodes, apply = applyChange, { source = false } = {}) {
   const active = nodes.filter((node) => !node.landing && !node.retired);
   const prefix = apply.composition?.(cwd, base, active);
   git.checkoutClean(cwd, prefix?.head ?? base);
   for (let i = prefix?.length ?? 0; i < active.length; i++) {
     const node = active[i];
-    const head = apply(cwd, node.change, node.title);
+    const head = apply(cwd, node.change, node.title,
+      { node: node.id, scope: source ? "source" : compositionScope(active, i) });
     prefix?.record(i, head);
   }
   return git.commitId(cwd, "HEAD");
@@ -50,10 +72,7 @@ export function realize(cwd, graph, target, previous, onNode, apply = applyChang
       node.integration = graph.integration ? { ...graph.integration } : { target: graph.target, sha: target };
       const deps = prerequisites(graph, node.id);
       const baseBranch = deps.some((n) => !n.landing) ? helperBranch(graph, node.id) : graph.target;
-      const signature = digest({
-        target, own: node.change, deps: deps.filter((n) => !n.landing).map((n) => [n.id, n.change]),
-        ...(graph.historyPolicy ? { historyPolicy: graph.historyPolicy } : {}),
-      });
+      const signature = changeSignature(graph, node, target);
       const old = previous?.nodes.find((n) => n.id === node.id);
       node.requiresDraft = !eligible(graph, node);
       if (old?.signature === signature && old.head && old.base) {
@@ -70,10 +89,11 @@ export function realize(cwd, graph, target, previous, onNode, apply = applyChang
         return;
       }
       if (graph.historyPolicy === "append-only" && old?.head) {
-        const oldBase = compose(cwd, old.integration?.sha ?? previous.targetSha, prerequisites(previous, node.id), apply);
+        const oldBase = compose(cwd, old.integration?.sha ?? previous.targetSha, prerequisites(previous, node.id), apply,
+          { source: true });
         requireValue(git.tree(cwd, oldBase) === git.tree(cwd, old.base),
           `Original prerequisite tree differs from the recorded append-only source: ${node.id}`);
-        const oldHead = apply(cwd, old.change, old.title);
+        const oldHead = apply(cwd, old.change, old.title, { node: node.id, scope: "source" });
         requireValue(git.tree(cwd, oldHead) === git.tree(cwd, old.head),
           `Original owned tree differs from the recorded append-only source: ${node.id}`);
       }
@@ -82,7 +102,7 @@ export function realize(cwd, graph, target, previous, onNode, apply = applyChang
         base = preserveHistory(cwd, base, old?.baseBranch === baseBranch ? old.base : null,
           `${node.id} prerequisite base`, apply);
       }
-      let head = apply(cwd, node.change, node.title);
+      let head = apply(cwd, node.change, node.title, { node: node.id, scope: "own" });
       apply.composition?.(cwd, target, [...deps.filter((n) => !n.landing && !n.retired), node],
         { recordOnly: head });
       if (graph.historyPolicy === "append-only") {

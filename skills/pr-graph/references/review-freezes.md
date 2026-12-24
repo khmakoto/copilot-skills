@@ -33,7 +33,10 @@ composition recipe would change, even if the resulting tree might match. This
 conservative preflight avoids running a rebuild to discover whether it happens
 to reproduce the same commits. Missing reconstruction signatures after recovery
 require explicit unfreezing before reconstruction. Authored mode permits that
-reconstruction, not a redefinition of its immutable-base owned delta.
+reconstruction, not a redefinition of its immutable-base owned delta. If that
+reconstruction needs a conflict resolution, the approved result completes the
+operation but is not recorded as the node's own change; the `resolve` plan
+reports the freeze as the reason. A later reconstruction can repeat the conflict.
 
 Direct edits, split/fold/retirement, moves into or out of a frozen node and
 removal of frozen identity are blocked in both modes. Indirect prerequisite changes that rebuild an exact-frozen descendant

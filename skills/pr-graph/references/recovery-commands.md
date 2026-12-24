@@ -434,6 +434,11 @@ plan. Its effect summary references that patch by field name, SHA-256 and byte
 count rather than duplicating it. Tree-bound append-only recovery instead pins
 the independently composed tree and original parent; no patch is substituted.
 
+For a conflicted patch, the plan also contains `recordedChange` with the complete
+new own change, or `keptChange` with the reason the original stays. Review this
+before approving the digest. See
+[recording a resolution](safety-and-recovery.md#recording-a-resolution-in-the-nodes-own-change).
+
 ### Backup and interrupted-operation commands
 
 See [safety and recovery](safety-and-recovery.md) for complete instructions.

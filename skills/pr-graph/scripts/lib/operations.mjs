@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { requireDomain, wrapError } from "./errors.mjs";
 import {
-  digest, requireValue, validateGraph, topological, eligible, helperBranch,
+  changeCommits, digest, requireValue, validateGraph, topological, eligible, helperBranch,
   integrationFreshness, selectNodes, withGraphQuerySnapshot,
 } from "./graph.mjs";
+import { restoreApprovedChanges, transferableResolutions } from "./resolved-changes.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { executionFile, executionLimits, withExecution } from "./execution.mjs";
@@ -249,14 +250,16 @@ function reusableOperation(ctx, operation, graphId) {
   return source;
 }
 
-function planWorktreeReuse(ctx, operation, graphId) {
-  const source = reusableOperation(ctx, operation, graphId);
+function planWorktreeReuse(ctx, operation, graph, plan) {
+  const source = reusableOperation(ctx, operation, graph.id);
+  const resolutions = transferableResolutions(source, graph, plan);
   const info = git.operationWorktreeInfo(ctx, worktreePath(ctx, source));
   requireValue(!git.out(info.path, ["status", "--porcelain", "--untracked-files=all"]),
     "Retained operation worktree has changes; preserve and handle them explicitly.");
   return { operation, journalDigest: digest(source), ...info,
     cachedReconstructions: Object.values(source.reconstructionReceipts ?? {})
-      .filter((receipt) => receipt.recipe?.execution).length };
+      .filter((receipt) => receipt.recipe?.execution).length,
+    ...(resolutions.length ? { resolutions } : {}) };
 }
 
 function requireWorktreeOwner(ctx, journal) {
@@ -521,7 +524,7 @@ function ownedApply(ctx, journal) {
 
 function graphPins(ctx, graph) {
   const commits = [...new Set([graph.targetSha, graph.combined, graph.source?.base, graph.source?.head,
-    ...graph.nodes.flatMap((n) => [n.change.base, n.change.head, n.head, n.base, n.landing?.commit]),
+    ...graph.nodes.flatMap((n) => [...changeCommits(n), n.head, n.base, n.landing?.commit]),
   ].filter(Boolean))];
   for (const sha of commits) git.pin(ctx.root, "graphs", `${graph.id}/${sha}`, sha);
 }
@@ -624,6 +627,7 @@ function operationDiagnostics(ctx, id, offline = false) {
         } : {}) }),
       ...(j.reconstruction ? { reconstruction: j.reconstruction } : {}),
       ...(j.resolutionReceipts ? { resolutionReceipts: j.resolutionReceipts.length } : {}),
+      ...(j.recordedResolutions ? { recordedResolutions: j.recordedResolutions } : {}),
       ...(j.worktreeReusedBy ? { worktreeReusedBy: j.worktreeReusedBy } : {}),
       ...(!offline && j.status === "running" ? {
         freshness: freshnessReport({ ...ctx, operationFreshness: extension }, j.candidate ?? j.plan.graph,
@@ -739,6 +743,7 @@ function executeGraph(ctx, plan, journal) {
   assertValidationResumable(journal);
   const handler = actionHandler(plan.action);
   const graph = structuredClone(journal.candidate ?? plan.graph);
+  restoreApprovedChanges(graph, journal.id);
   const provider = getProvider(ctx, graph);
   const configured = git.remoteConfig(ctx.root, graph.repository.remote);
   requireValue(configured.url === graph.repository.url, "Remote URL changed after planning.");
@@ -792,6 +797,7 @@ function executeGraph(ctx, plan, journal) {
     saveJournal(ctx, journal);
   });
   return { graph, operation: journal.id, freshness,
+    ...(journal.recordedResolutions ? { recordedResolutions: journal.recordedResolutions } : {}),
     ...(ctx.operationFreshness ? { freshnessExtension: ctx.operationFreshness } : {}),
     eligible: graph.nodes.filter((n) => eligible(graph, n)).map((n) => n.id),
     worktree: cwd, cleanup: "Retained; cleanup requires its own approved plan." };

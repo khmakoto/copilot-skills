@@ -108,7 +108,10 @@ retain conflicting nodes separately and block their descendants while independen
 nodes reconstruct, prove and validate. No product/helper refs or publication
 advance until every conflict and the whole-graph proof are complete. An approved
 resolution must preserve the intended behavior, and the final reconstruction
-gate still applies.
+gate still applies. After that gate and validation pass, the resolved diff
+becomes the node's own change when it is solely that node's edit and no freeze
+protects it. The original is retained. See
+[recording a resolution](safety-and-recovery.md#recording-a-resolution-in-the-nodes-own-change).
 
 Each node commits through normal Git hooks and signing configuration. If a hook
 changes the staged tree, the helper rejects the discrepancy and retains
@@ -199,7 +202,8 @@ Node history tracks explicit graph snapshots and split/fold lineage, rather than
 treating Git commit ancestry as logical change evolution. Interdiff reports
 authored own-change changes separately from reconstruction and compares realized
 base/head deltas on a common base. This captures reviewable resolution changes
-that need not alter the immutable authored patch. A conflict makes that
+whether the resolution was recorded in the own change or the original was kept.
+A conflict makes that
 comparison inconclusive; matching transported trees prove neither semantic
 equivalence nor current validation. See
 [history and interdiff](commands.md#node-history-and-interdiff) for baseline

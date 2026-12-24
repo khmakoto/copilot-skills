@@ -61,13 +61,12 @@ general adoption, graph import, checkpoint, new conflict fixes, new
 installations, and fixes for failed checks or hooks also require human approval.
 State-location changes and reconciliation of incomplete state publication
 require separate exact human approval in auto mode. Selecting a shared store
-discloses retained data. It is not a prerequisite for ordinary sync. Undoing a
-completed local operation and aborting an interrupted undo both need exact human
-approval. The conditional local-abort allowance does not cover them. If readback
-leaves a remote outcome unknown, the agent pauses instead of retrying the write.
-History transfer requires separate permission for the current invocation. The
-helper still requires plan digests, freshness checks, leases, and validation. It
-has no `--auto` flag.
+discloses retained data. It is not a prerequisite for ordinary sync. Aborting an
+interrupted undo also needs exact human approval. The conditional local-abort
+allowance does not cover it. If readback leaves a remote outcome unknown, the
+agent pauses instead of retrying the write. History transfer requires separate
+permission for the current invocation. The helper still requires plan digests,
+freshness checks, leases, and validation. It has no `--auto` flag.
 
 An unambiguous instruction such as "Split this branch using auto mode" enables
 auto mode for the current task. The instruction also applies when the agent

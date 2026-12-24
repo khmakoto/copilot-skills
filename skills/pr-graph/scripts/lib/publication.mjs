@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { digest, requireValue, updateFooter, helperBranch, withGraphQuerySnapshot } from "./graph.mjs";
+import { changeCommits, digest, requireValue, updateFooter, helperBranch, withGraphQuerySnapshot } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 
@@ -120,12 +120,13 @@ function collect(ctx, policy, graphs) {
       const texts = new Set(entry.texts);
       const seen = new Set();
       for (const node of graphs.flatMap((g) => g.nodes).filter((n) => members.has(n.id))) {
-        const key = digest({ change: node.change, head: node.head, base: node.base,
+        const key = digest({ change: node.change, resolved: node.resolvedChanges, head: node.head, base: node.base,
           title: node.title, description: node.description, validations: node.validations,
           reason: node.validationReason, body: node.pr?.body });
         if (seen.has(key)) continue;
         seen.add(key);
-        for (const sha of [node.change.head, node.head].filter(Boolean)) objects.add(sha);
+        const changes = [node.change, ...(node.resolvedChanges ?? []).map((item) => item.original)];
+        for (const sha of [...changes.map((change) => change.head), node.head].filter(Boolean)) objects.add(sha);
         for (const text of strings({ title: node.title, description: node.description,
           pr: node.pr?.body })) {
           if (text.trim()) texts.add(text);
@@ -134,7 +135,7 @@ function collect(ctx, policy, graphs) {
         for (const text of strings({ validations: node.validations, validationReason: node.validationReason })) {
           for (const hash of markers(text)) hashes.add(hash);
         }
-        for (const line of node.change.patch.split("\n")) {
+        for (const line of changes.flatMap((change) => change.patch.split("\n"))) {
           if (line.startsWith("+") && !line.startsWith("+++")) {
             for (const hash of markers(line.slice(1))) hashes.add(hash);
           }
@@ -245,7 +246,7 @@ function outboundQueryScope(plan, graph, queries) {
     scopes.push({ route: "backup", nodes: graph.nodes.map((n) => n.id),
       policyEvidence: true,
       roots: sorted([graph.backup.head, graph.targetSha, graph.combined, graph.source?.base, graph.source?.head,
-        ...graph.nodes.flatMap((n) => [n.change.base, n.change.head, n.head, n.base, n.landing?.commit])].filter(Boolean)),
+        ...graph.nodes.flatMap((n) => [...changeCommits(n), n.head, n.base, n.landing?.commit])].filter(Boolean)),
       metadata: [graph] });
   }
   return scopes;
