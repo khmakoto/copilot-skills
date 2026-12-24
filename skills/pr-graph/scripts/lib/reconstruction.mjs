@@ -48,7 +48,8 @@ export function executionFingerprint(cwd) {
     const handlers = fs.readdirSync(path.join(import.meta.dirname, "actions"))
       .filter((name) => name.endsWith(".mjs")).sort().map((name) => `actions/${name}`);
     const implementation = ["operations.mjs", "reconstruction.mjs", "changes.mjs", "git.mjs",
-      "composition.mjs", "append-only.mjs", "node-conflicts.mjs", "reconstruction-validation.mjs", ...handlers]
+      "composition.mjs", "append-only.mjs", "node-conflicts.mjs", "reconstruction-validation.mjs",
+      "resolved-changes.mjs", ...handlers]
       .map((name) => [name, digest(fs.readFileSync(path.join(import.meta.dirname, name)).toString("base64"))]);
     return digest({ config, hooks, authoring, implementation, node: process.version,
       git: git.out(cwd, ["--version"]) });
@@ -84,7 +85,7 @@ export function recordReconstruction(cwd, journal, sha, pending = journal.pendin
   };
 }
 
-function applyOwned(journal, { root, persist }, cwd, change, title, onApplied) {
+function applyOwned(journal, { root, persist }, cwd, change, title, ownChange, onApplied) {
   const before = git.commitId(cwd, "HEAD");
   if (change.treeSync !== undefined) {
     requireValue(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(change.treeSync) &&
@@ -122,6 +123,7 @@ function applyOwned(journal, { root, persist }, cwd, change, title, onApplied) {
   journal.reconstruction.applied++;
   journal.pendingChange = { key, before, title: message, worktree: cwd,
     ...(journal.reconstructingNode ? { node: journal.reconstructingNode } : {}),
+    ...(ownChange ? { ownChange } : {}),
     ...(recipe ? { recipe } : {}) };
   persist(journal);
   let sha;
@@ -190,7 +192,7 @@ function ownedHistoryJoin(journal, { root, persist }, cwd, other, title) {
 export function createReconstruction(journal, { root, persist, compositionPrefixes = true }) {
   const io = { root, persist };
   let lastExecution;
-  const apply = (cwd, change, title) => applyOwned(journal, io, cwd, change, title,
+  const apply = (cwd, change, title, ownChange) => applyOwned(journal, io, cwd, change, title, ownChange,
     (recipe) => { lastExecution = recipe?.execution; });
   apply.treeSync = journal.commitCacheVersion === 2;
   apply.history = (cwd, other, title) => ownedHistoryJoin(journal, io, cwd, other, title);

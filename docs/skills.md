@@ -223,6 +223,12 @@ The helper updates no product or helper Git references and makes no hosted write
 until all conflicts and final whole-graph checks pass.
 See [recovery details](pr-graph/recovery.md#retained-conflict-evidence).
 
+After an approved conflict resolution passes every final check, the helper
+records it as the node's own change, so later operations do not repeat the
+conflict. The approval plan shows the exact new change. Frozen nodes and
+conflicts between independent siblings keep their original change. See
+[recorded resolutions](pr-graph/recovery.md#recorded-conflict-resolutions).
+
 The read-only `conflicts` command decodes a retained operation's conflict inputs
 into exact paths, index stages, object identifiers and modes. By default, the
 command reads only retained state. Add `--inspect-worktree` to inspect the owned

@@ -11,6 +11,7 @@ import { resolveProvider, identity } from "../providers/index.mjs";
 import { nodeDetails, step } from "../progress.mjs";
 import { planAbsorb, verifyAbsorb } from "../absorb.mjs";
 import { moveSpec, planMove } from "../move.mjs";
+import { dropStaleResolvedChanges, recordResolvedChanges } from "../resolved-changes.mjs";
 import { assertFreezes } from "../freezes.mjs";
 import { outboundScope, checkOutbound } from "../publication.mjs";
 import { defineAction, SHAPE, graphRecovery } from "./contracts.mjs";
@@ -77,6 +78,7 @@ export function createGraphActions(io) {
         supersedes: input.supersedes ?? old?.supersedes ?? [],
         retired: false,
       };
+      dropStaleResolvedChanges(node);
       if (input.adoptPr !== undefined) {
         requireValue(!old?.pr, "Node already has a PR.");
         const p = getProvider(ctx, graph);
@@ -343,7 +345,8 @@ export function createGraphActions(io) {
       }
     }
     const reuseWorktree = options.reuseWorktree === undefined ? null :
-      planWorktreeReuse(ctx, options.reuseWorktree, graph.id);
+      planWorktreeReuse(ctx, options.reuseWorktree, graph,
+        { action, ...(options.publishNodes ? { publishNodes: options.publishNodes } : {}) });
     const plan = {
       version: VERSION, action, repository: ctx.root, common: ctx.common,
       graph, previousDigest: previous ? digest(previous) : null, landing,
@@ -406,6 +409,9 @@ export function createGraphActions(io) {
           `Transfer ownership of clean detached worktree ${reuseWorktree.path} at ${reuseWorktree.head} from stopped operation ${reuseWorktree.operation}; retain its path and hook tooling without creating a new worktree.`,
           "Record the transfer in both operation journals. The previous owner can no longer reuse or clean this worktree; all freshness, hooks, cleanliness checks, and validation remain required.",
           `Carry up to ${reuseWorktree.cachedReconstructions} pinned reconstruction receipts; reuse only exact parent, patch, message, and known execution-context matches. All composition and freshness checks remain required.`,
+          ...(reuseWorktree.resolutions ?? []).map(({ node, previous, resolution, change }) =>
+            ({ recordOwnChange: { node, previous, resolution, base: change.base, fingerprint: change.fingerprint,
+              condition: "Only if this operation reuses the resolution and every affected tree stays identical." } })),
         ] : []),
         ...(selection ? [withGraphQuerySnapshot(graph, (queries) => ({
           requested: selection.nodes,
@@ -575,6 +581,7 @@ export function createGraphActions(io) {
         "--no-textconv", "--no-renames", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", node.base]);
       requireValue(result.status === 0, result.stderr);
       node.change = normalizeChange(ctx.root, { base: node.base, patch: result.stdout });
+      dropStaleResolvedChanges(node);
       node.validation = null;
       node.ready = false;
       return { node: node.id, reason: repair.reason, change, ...preparation };
@@ -810,6 +817,7 @@ export function createGraphActions(io) {
       }
     }
     validateNodes(ctx, graph, journal, cwd, graph.nodes, () => verifyFacts(ctx, plan, provider, journal));
+    recordResolvedChanges(ctx, journal, graph);
     if (plan.publishNodes) {
       for (const node of graph.nodes.filter((n) => !plan.publishNodes.includes(n.id))) {
         const old = plan.graph.nodes.find((n) => n.id === node.id);

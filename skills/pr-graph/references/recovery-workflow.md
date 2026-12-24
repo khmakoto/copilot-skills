@@ -54,6 +54,11 @@ See [commands](commands.md#reusing-a-retained-operation-worktree).
   matching resolution only with the documented evidence checks in auto mode;
   otherwise propose and obtain approval of a new semantic fix. Stage only that
   fix there and approve the exact current `resolve` plan before resuming.
+  Present its `recordedChange` or `keptChange`: after all proofs and checks pass,
+  the resolution becomes the node's own change unless the plan or final proof
+  keeps the original. Report `recordedResolutions`, including kept reasons.
+  Never unfreeze only to record one. See
+  [recording a resolution](safety-and-recovery.md#recording-a-resolution-in-the-nodes-own-change).
 - When the user requests independent progress during conflicts, pin
   `--continue-on-conflict` in the allocation/reshape, sync or retarget plan.
   Read the [continuation contract](safety-and-recovery.md#continuing-unaffected-nodes).

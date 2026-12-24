@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
-import { digest, requireValue, eligible, helperBranch } from "./graph.mjs";
+import { changeCommits, digest, requireValue, eligible, helperBranch } from "./graph.mjs";
 import { identity, resolveProvider, providerFor } from "./providers/index.mjs";
 import { normalizeChange } from "./changes.mjs";
 import { step, nodeDetails } from "./progress.mjs";
@@ -14,7 +14,7 @@ const shaPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 function snapshots(graph) {
   return [graph.targetSha, graph.combined, graph.source?.base, graph.source?.head,
     graph.integration?.sha, ...graph.nodes.flatMap((n) =>
-      [n.head, n.base, n.change.base, n.change.head, n.integration?.sha, n.landing?.commit,
+      [n.head, n.base, ...changeCommits(n), n.integration?.sha, n.landing?.commit,
         n.pr?.head, n.pr?.base])].filter(Boolean);
 }
 

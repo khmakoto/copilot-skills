@@ -263,6 +263,24 @@ or change Git references. Neither form authorizes resolution or continuation.
 Normal exact recovery approvals still apply. JSON is the default. See the
 [report fields and observation limits](../../skills/pr-graph/references/commands.md#retained-conflict-evidence).
 
+### Recorded conflict resolutions
+
+The helper replays each node's recorded own change whenever it rebuilds a graph.
+When you approve a conflict resolution, the plan shows the complete own change
+that will replace the recorded one. The helper saves it only after the operation
+passes its checks and proves that every affected node tree and the combined tree
+stay the same. Later operations then replay the resolved change.
+
+The plan or result explains when the original stays recorded instead. Common
+reasons are a review freeze, a conflict with an independent sibling, or a
+resolution that would change another tree. The same conflict can then recur.
+Failed or aborted operations record nothing.
+
+The helper keeps the original change with the node. History and interdiff show
+the replacement, and undo of an eligible local operation restores it. New
+conflicts still need approval. See the
+[complete contract](../../skills/pr-graph/references/safety-and-recovery.md#recording-a-resolution-in-the-nodes-own-change).
+
 ### Reconstruction and retained worktrees
 
 Use a separately approved `resolve` plan to record a hook-created commit

@@ -6,6 +6,7 @@ import * as git from "../git.mjs";
 import * as state from "../state.mjs";
 import { executionStopped } from "../execution.mjs";
 import { executionFingerprint, recordReconstruction, verifyReconstructionReceipt } from "../reconstruction.mjs";
+import { resolutionRecord, resolutionRecordEffects } from "../resolved-changes.mjs";
 import { step } from "../progress.mjs";
 import { validationRecoveryPlan, applyValidationRecovery } from "../validation.mjs";
 import { assertValidationRecovery, validationWorktreePath } from "../reconstruction-validation.mjs";
@@ -228,13 +229,16 @@ export function createRecoveryActions(io) {
         existingCommit.before, existingCommit.head]).stdout;
     }
     requireValue(patch.trim(), "No staged resolution.");
+    const record = resolutionRecord(cwd, journal, pending);
     return seal({ version: VERSION, action, repository: ctx.root, common: ctx.common,
       operation: journal.id, journalDigest: digest(journal),
       ...(pending.node ? { node: pending.node } : {}),
       head: git.commitId(cwd, "HEAD"), patch,
       ...(existingCommit ? { existingCommit } : {}),
       ...(expectedSource ? { expectedSource } : {}),
+      ...record,
       effects: [existingCommit ? { recordExistingCommit: existingCommit } : resolveEffect(patch),
+        ...resolutionRecordEffects(record),
         "Record the approved resolution; then resume the original approved operation."] });
   }
 
@@ -479,6 +483,7 @@ export function createRecoveryActions(io) {
       journal.inheritedReconstructions = journal.inheritedReconstructions?.filter((key) => key !== actual.key);
       journal.pendingChange = { key: actual.key, before: actual.recipe.before, title: actual.recipe.message,
         worktree: cwd, recipe: actual.recipe, conflictInputs: actual.conflictInputs,
+        ownChange: { node: actual.node, scope: "source" },
         expectedSource: { head: actual.expectedHead, tree: actual.expectedTree } };
       saveJournal(ctx, journal);
       git.checkoutClean(cwd, actual.recipe.before);
@@ -519,6 +524,12 @@ export function createRecoveryActions(io) {
         !git.out(cwd, ["diff", "--name-only"]) &&
         !git.out(cwd, ["ls-files", "--others", "--exclude-standard"]),
       "Resolution changed after approval.");
+      const { recordedChange, keptChange } = plan;
+      // Resolutions approved by an earlier helper disclose no own-change record, so they change none.
+      requireValue((!recordedChange && !keptChange) ||
+        digest(resolutionRecord(cwd, journal, pending)) === digest({
+          ...(recordedChange ? { recordedChange } : {}), ...(keptChange ? { keptChange } : {}) }),
+      "Recorded own change differs from the approved resolution.");
       sha = git.commitStaged(cwd, pending.title);
     }
     if (expectedSource) requireValue(git.tree(cwd, sha) === expectedSource.tree,

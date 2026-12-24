@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
-import { digest, helperBranch, requireValue, validateGraph } from "./graph.mjs";
+import { changeCommits, digest, helperBranch, requireValue, validateGraph } from "./graph.mjs";
 import * as git from "./git.mjs";
 import { retainPolicy } from "./publication.mjs";
 import { assertFreezes } from "./freezes.mjs";
@@ -150,7 +150,7 @@ export function save(ctx, graph, plan) {
         const snapshots = plan.action === "remove-retired" ? [] : [before, graph];
         const commits = new Set(snapshots.filter(Boolean).flatMap((g) => [
           g.targetSha, g.combined, g.source?.base, g.source?.head,
-          ...g.nodes.flatMap((n) => [n.change.base, n.change.head, n.base, n.head,
+          ...g.nodes.flatMap((n) => [...changeCommits(n), n.base, n.head,
             n.validation?.head, n.pr?.head, n.pr?.base, n.landing?.commit]),
         ]).filter(Boolean));
         const prefix = `refs/pr-graph/history/${graph.id}/`;

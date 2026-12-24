@@ -179,6 +179,19 @@ evidence on failed publication or removal. The fixture bounds file reads, writes
 and bytes per save as unrelated state grows, not elapsed time. See
 [the storage contract](../skills/pr-graph/references/state-storage.md#opt-in-shared-directory-location).
 
+To replay recorded conflict resolutions across reshapes, freezes, siblings,
+append-only history, source repairs, interruption and worktree transfer:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/conflict-persistence.test.mjs
+```
+
+Record a resolution only as its exact `resolve` plan disclosed it, after all
+other proofs and validation. Keep the original for frozen nodes, sibling
+compositions and any result whose trees differ. Code that replaces `node.change`
+must call `dropStaleResolvedChanges`; code that retains or uploads own-change
+commits must use `changeCommits`.
+
 To replay source-repair planning/composition work counts and owner/recovery checks:
 
 ```sh
@@ -276,6 +289,9 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
 - `lib/reconstruction.mjs` owns execution fingerprints, exact reconstruction
   receipts, journal-aware patch/history application and composition-cache wiring.
   The coordinator supplies journal persistence and retains lock and recovery ownership.
+- `lib/resolved-changes.mjs` discloses the own change an approved conflict
+  resolution will record, proves the re-recording leaves every affected and
+  combined tree unchanged, and retains the replaced original.
 - `lib/transformations.mjs` runs separately approved isolated tool proposals,
   scoped complete-input output reuse and unassigned aggregate absorb inventories.
   Proposal execution never changes graph receipts or allocates own deltas.
