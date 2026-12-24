@@ -1,6 +1,6 @@
 import { requireValue } from "../graph.mjs";
 
-export const SHAPE = new Set(["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb"]);
+export const SHAPE = new Set(["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "move"]);
 export const DEFER_VALIDATION = new Set([...SHAPE, "sync", "publish"]);
 export const RECONSTRUCTION_VALIDATION = new Set([...SHAPE, "sync", "publish", "retarget"]);
 export const FORWARD_TARGET = new Set(["retarget", "describe"]);

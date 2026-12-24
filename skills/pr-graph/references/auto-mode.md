@@ -122,6 +122,12 @@ outside the helper.
   and run required validation. A path match or helper suggestion is not enough.
   Ask about ambiguous ownership or new semantic choices; do not stage or commit
   dirty input, change edges, or publish as an implicit prerequisite.
+- **`move`:** The user must request moving the identified content or correcting its
+  ownership between existing nodes. Require semantic evidence for every selected
+  unit and an unambiguous destination; an inventory entry or clean application is
+  not enough. Preserve both identities, prove the unchanged combined tree and run
+  required validation. Change edges only when the user requested that change.
+  Do not release freezes or exclusions, or publish, as an implicit prerequisite.
 - **`remove-retired`:** The user must request removal of the identified retired
   metadata. Verify no PR, landing, remote product branch, or dependents, and
   retain the previous manifest and every source ref. Do not opportunistically

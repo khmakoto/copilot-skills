@@ -43,7 +43,7 @@ node "<helper>" apply --repo "<repo>" --plan "<new-plan>" --yes --approve "<undo
 The operation must be complete, with its original digest-checked approved plan,
 matching journal and persisted before/after snapshots retained locally.
 Supported source actions are `add`, `deps`, `split-node`, `fold`, `remove`,
-`absorb`, `sync` and `undo`. The journal must show no push/provider attempt,
+`absorb`, `move`, `sync` and `undo`. The journal must show no push/provider attempt,
 remote ref or PR writes, publication receipt, backup commit or merge receipt.
 Even an attempted write whose outcome was reconciled is not eligible. Hosted
 effects require their own compensating plan, never undo.
@@ -379,7 +379,7 @@ only as separately approved retention of the old snapshot, not evidence that
 the snapshot includes current target changes.
 
 Supported originals are interrupted `init`, `split`, `add`, `deps`, `split-node`,
-`fold`, `remove`, `absorb`, `sync`, `publish`, `ready` and standalone `validate`
+`fold`, `remove`, `absorb`, `move`, `sync`, `publish`, `ready` and standalone `validate`
 operations targeting remote `main`/`master`, without publication selector semantics.
 Validation retains its exact pinned `validationSelection`, heads and commands;
 its selector is never re-resolved by an extension. An explicitly paused validation

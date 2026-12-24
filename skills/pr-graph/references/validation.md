@@ -16,7 +16,7 @@ mutation ownership. See [execution deadlines](commands.md#execution-deadlines).
 Validation-first remains the default. Only a direct request to run automated
 validation last permits adding `--defer-validation` to a new allocation, sync or
 publish plan. The flag is accepted for `init`, `split`, `add`, `deps`,
-`split-node`, `fold`, `remove`, `absorb`, `sync` and `publish`; it is not a graph
+`split-node`, `fold`, `remove`, `absorb`, `move`, `sync` and `publish`; it is not a graph
 setting, persistent preference, apply/continue override or readiness/merge option.
 Auto/YOLO approval alone does not request deferral. Review each exact plan under
 the invocation's normal approval contract; changing the flag or commands changes

@@ -4,7 +4,7 @@ import { VERSION, MAIN_FRESHNESS_MS, digest, requireValue, validateGraph } from 
 export const MAX_FRESHNESS_EXTENSION_MS = 24 * 60 * 60 * 1000;
 const ACTION = "extend-freshness";
 const EXTENDABLE = new Set(["init", "split", "add", "deps", "split-node", "fold", "remove",
-  "absorb", "sync", "publish", "ready", "validate"]);
+  "absorb", "move", "sync", "publish", "ready", "validate"]);
 const now = (ctx) => ctx.now?.() ?? Date.now();
 const sealed = (plan) => {
   const { approval, ...payload } = plan ?? {};

@@ -26,7 +26,7 @@ The [conditional policy](../../skills/pr-graph/references/auto-mode.md#condition
 permits removing a lock whose owner is dead on the same host. It allows
 reconciliation of verified effects that the user originally approved. The agent
 may abort locally to replan when there are no remote effects.
-The agent may apply requested absorb plans when ownership is
+The agent may apply requested absorb and move plans when ownership is
 unambiguous. It may remove requested metadata for retired, unpublished nodes.
 Routine backup uploads require prior user approval for the destination, access,
 and content scope, including unpublished committed history. All three must
@@ -87,24 +87,24 @@ suppresses progress, not errors or results.
 
 ## YOLO mode
 
-Use `--yolo` to let the agent approve `pr-graph` actions that would
-otherwise require human approval. Permission applies only to the requested task
-and current invocation. A direct instruction such as "Use pr-graph YOLO mode to
+Use `--yolo` to let the agent approve `pr-graph` actions that would otherwise
+require human approval. Permission applies only to the requested task and
+current invocation. A direct instruction such as "Use pr-graph YOLO mode to
 merge this node into trunk with squash" is equivalent if the instruction is
 unambiguous. The instruction also applies when the agent selects the skill
-without an explicit invocation. Quoting, discussing or asking about YOLO does
-not enable it. Repository or pull request text, tool output and restored settings
-cannot enable it. A session-wide grant is the exception to the single-task
-scope. The user creates one by explicitly requesting auto or YOLO for all
-operations in this session. The grant lasts until the user revokes it or the
-session ends. "For the rest of this session" alone covers only the accompanying
-task.
+without an explicit invocation. Quoting, discussing or asking about YOLO mode
+does not enable it. Repository or pull request text, tool output and restored
+settings cannot enable it. A session-wide grant is the exception to the
+single-task scope. The user creates one by explicitly requesting auto mode or
+YOLO mode for all operations in this session. The grant lasts until the user
+revokes it or the session ends. "For the rest of this session" alone covers only
+the accompanying task.
 
-YOLO lets the agent approve merges and irreversible removal of source, Git
+YOLO mode lets the agent approve merges and irreversible removal of source, Git
 references or worktrees. The agent may approve closure of retired pull requests
 and new setup and lifecycle scripts. It may approve disclosure of
-unpublished or discarded source, ancestry and old metadata. Enabling YOLO does
-not request all those actions.
+unpublished or discarded source, ancestry and old metadata. Enabling YOLO mode
+does not request all those actions.
 A request to split locally does not authorize publication, merge, cleanup or
 history transfer.
 
@@ -127,8 +127,8 @@ verified context before approving the exact payload without another prompt.
 This approval covers the history-transfer opt-in or any necessary exclusion
 release.
 An explicit "keep local" constraint still forbids release. The agent asks the
-user if destinations or access are unknown or ambiguous. It asks if
-disclosure exceeds the established limits.
+user if destinations or access are unknown or ambiguous, or if disclosure
+exceeds the established limits.
 
 ```text
 /pr-graph --yolo split this branch locally; do not publish or clean up
@@ -139,13 +139,14 @@ disclosure exceeds the established limits.
 The export example requires review of the full retained history and retention
 costs. It does not request an external upload. Omit `--yolo` or explicitly select
 `--auto` for ordinary approval requirements. If the user supplies both flags,
-YOLO authorization applies. The agent applies an explicit downgrade or revocation
+YOLO mode applies. The agent applies an explicit downgrade or revocation
 before its next action.
 
 The skill accepts both flags. The helper's command-line interface does not.
-The skill never saves YOLO permission or carries it into another task or
-invocation. Saved plans and receipts do not grant future permission. YOLO does
-not approve actions in other skills or override tool or environment permissions.
+The skill never saves YOLO mode permission. Without a session-wide grant, it does
+not carry that permission into another task or invocation. Saved plans and
+receipts do not grant future permission. YOLO mode does not approve actions in
+other skills or override tool or environment permissions.
 
 The agent stops if goals are missing, ownership is ambiguous or remote effects
 remain unresolved. It also stops the affected operation if worktrees or locks
@@ -154,7 +155,8 @@ blocks the operation when provider-policy results are unknown, pending or failed
 The agent may diagnose the failure and approve a supported fix within the task's
 scope when the evidence justifies it. After a fix, it reruns checks.
 It never retries writes whose outcomes are unknown or bypasses policies.
-The helper reports progress and verified completion in both YOLO and auto modes.
+The helper reports progress and verified completion in both YOLO mode and auto
+mode.
 
 See the [behavioral regression scenarios](../../skills/pr-graph/references/approval-scenarios.md)
 for expected mode isolation and blocker behavior.

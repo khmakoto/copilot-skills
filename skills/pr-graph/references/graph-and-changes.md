@@ -174,6 +174,11 @@ Identities and edges stay fixed, and final composition must equal the approved
 follow-up tree. A split/fold source override cannot authorize new content.
 See [the allocation contract](change-specs.md#allocate-follow-up-edits-with-absorb).
 
+`move` reassigns selected own content from a node to one of its prerequisites
+without changing identities. Only those two own deltas change, and the combined
+tree must stay equal. See
+[the move contract](change-specs.md#move-selected-changes-between-nodes).
+
 Tree equality is not proof of green builds or a complete semantic dependency
 graph. The agent selects concrete checks from actual repository guidance.
 Every node records either those commands or a specific no-check rationale.

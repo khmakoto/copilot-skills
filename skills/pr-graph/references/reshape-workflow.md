@@ -1,7 +1,7 @@
 # Adding and reshaping work
 
-Use this workflow for `add`, `deps`, `split-node`, `fold`, `remove`, `absorb`
-and retired-node removal.
+Use this workflow for `add`, `deps`, `split-node`, `fold`, `remove`, `absorb`,
+`move` and retired-node removal.
 
 ## Shape specs
 
@@ -40,6 +40,22 @@ it preserves identities/edges and performs no hosted,
 readiness or backup writes. Use separate approved restructuring when new nodes
 or edges are needed. Do not repurpose split/fold to add new content or discard
 unassigned edits.
+
+## Move changes between existing nodes
+
+When content belongs in a node's prerequisite, use the
+[move contract](change-specs.md#move-selected-changes-between-nodes) instead of
+split/fold, which can replace identities. Inventory with
+`move --graph <id> --node <source>`, then inspect each candidate hunk with its
+consumers. Choose related hunks together and explain why the destination owns
+that behavior; ask about ambiguous selections. Propose title, description and
+validation updates where the endpoints' content no longer matches them.
+
+Before approval, show the moved patch, both nodes' before/after own changes,
+preserved branches/PRs, affected descendants, edge changes and validation. Obtain
+human approval of that exact plan unless the
+[conditional auto-move requirements](auto-mode.md#conditional-auto-approvals) are
+satisfied. Publication remains a separate approved plan.
 
 ## Publication and cleanup after reshaping
 

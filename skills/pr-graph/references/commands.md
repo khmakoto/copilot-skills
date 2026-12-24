@@ -63,6 +63,8 @@ node "<helper>" plan localize --repo "<repo>" --graph feature --spec "<diagnosti
 node "<helper>" plan transform --repo "<repo>" --graph feature --spec "<transform.json>" --out "<new-plan.json>"
 node "<helper>" absorb --repo "<repo>" --graph feature --base "<old-combined>" --head "<follow-up>"
 node "<helper>" plan absorb --repo "<repo>" --graph feature --spec "<spec.json>" --out "<new-plan.json>"
+node "<helper>" move --repo "<repo>" --graph feature --node api
+node "<helper>" plan move --repo "<repo>" --graph feature --spec "<move.json>" --out "<new-plan.json>"
 node "<helper>" plan remove-retired --repo "<repo>" --graph feature --node staging --out "<plan.json>"
 node "<helper>" plan remove-retired --repo "<repo>" --graph feature --node superseded --detach-hosted --out "<plan.json>"
 node "<helper>" plan adopt --repo "<repo>" --graph feature --landings-only --spec "<landings.json>" --out "<plan.json>"
@@ -454,6 +456,13 @@ and explicit evidence-backed assignments for every unit. It preserves identities
 and edges and applies only after exact approval. Read the
 [allocation contract](change-specs.md#allocate-follow-up-edits-with-absorb)
 before preparing amendments. Publication/readiness remain separate.
+
+`move --graph <id> --node <source>` is a read-only inventory of the source's
+own-change units and eligible prerequisite destinations. `plan move` takes a
+small spec (`from`, `to`, `units`/`paths`, `reason`, optional endpoint `nodes`)
+instead of the complete node list. It keeps both identities, requires an
+unchanged combined tree and makes no hosted writes. See the
+[move contract](change-specs.md#move-selected-changes-between-nodes).
 
 `publication-policy` requires an existing graph and a spec containing `exclude`
 and `release` arrays of stable exclusion IDs plus a nonempty `reason`. Review
@@ -1036,7 +1045,7 @@ trailers to reconstruction commit messages, without changing PR titles or
 rereading the file. Supply the option again when planning a new operation; it
 does not alter Git configuration or persist a graph-wide commit policy.
 Supported actions are `init`, `split`, `add`, `deps`, `split-node`, `fold`,
-`remove`, `absorb`, `sync`, `publish`, `retarget`, and `record-landing`; other actions reject
+`remove`, `absorb`, `move`, `sync`, `publish`, `retarget`, and `record-landing`; other actions reject
 the option. Without it, reconstruction messages retain their existing behavior.
 
 ### Reusing a retained operation worktree

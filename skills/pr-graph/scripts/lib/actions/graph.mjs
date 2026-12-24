@@ -10,6 +10,7 @@ import { requireFastForward } from "../append-only.mjs";
 import { resolveProvider, identity } from "../providers/index.mjs";
 import { nodeDetails, step } from "../progress.mjs";
 import { planAbsorb, verifyAbsorb } from "../absorb.mjs";
+import { moveSpec, planMove } from "../move.mjs";
 import { assertFreezes } from "../freezes.mjs";
 import { outboundScope, checkOutbound } from "../publication.mjs";
 import { defineAction, SHAPE, graphRecovery } from "./contracts.mjs";
@@ -137,6 +138,7 @@ export function createGraphActions(io) {
     if (SHAPE.has(action)) {
       requireValue(options.spec, "Shape changes require --spec.");
       requireValue(["init", "split"].includes(action) ? !previous : previous, "Graph existence does not match this operation.");
+      if (action === "move") options = { ...options, move: options.spec, spec: moveSpec(previous, options.spec) };
       graph = normalizeSpec(ctx, options.spec, previous);
       const retired = graph.nodes.filter((n) => n.retired && !previous?.nodes.find((p) => p.id === n.id)?.retired);
       requireValue(!retired.length || ["split-node", "fold", "remove"].includes(action),
@@ -281,6 +283,7 @@ export function createGraphActions(io) {
     if (source) requireValue(source.base === target, "Source base must equal the pinned integration target; rebase or explicitly prepare the source first.");
     if (source) graph.source = source;
     const absorption = action === "absorb" ? planAbsorb(ctx, previous, graph, options.spec, source) : null;
+    const move = action === "move" ? planMove(ctx, previous, graph, options.move, facts.prs) : null;
     const descriptions = action === "describe" && options.spec ? options.spec.descriptions : null;
     if (action === "describe" && options.spec) {
       requireValue(options.spec.id === graph.id && !options.node && options.body === undefined &&
@@ -354,6 +357,7 @@ export function createGraphActions(io) {
       ...(selection ? { selection } : {}),
       facts, target, source, node: options.node ?? null, strategy,
       ...(absorption ? { absorption } : {}),
+      ...(move ? { move } : {}),
       ...(sourceRepairs ? { sourceRepairs } : {}),
       ...(fetched ? { fetchObservation: fetched } : {}),
       freshness: freshnessReport(ctx, graph, facts),
@@ -466,9 +470,10 @@ export function createGraphActions(io) {
         ...(!localOnly && graph.backup.enabled && ["publish", "sync", "retarget", "backup", "merge", "ready", "describe"].includes(action)
           ? [`Publish graph manifest and reachable committed snapshots to ${graph.backup.branch}.`] : []),
         ...(absorption ? [absorption] : []),
-        ...graph.nodes.filter((n) => !absorption && !localOnly && !options.publishNodes && n.retired && n.pr && n.pr.state === "open")
+        ...(move ? [move] : []),
+        ...graph.nodes.filter((n) => !absorption && !move && !localOnly && !options.publishNodes && n.retired && n.pr && n.pr.state === "open")
           .map((n) => `Mark superseded PR ${n.pr.url} as draft; retain all branches and snapshots.`),
-        ...(SHAPE.has(action) && !absorption ? ["Preserve observed draft/non-draft state for eligible existing PRs; mark blocked or superseded PRs draft."] : []),
+        ...(SHAPE.has(action) && !absorption && !move ? ["Preserve observed draft/non-draft state for eligible existing PRs; mark blocked or superseded PRs draft."] : []),
       ],
       warnings: warnings(ctx, graph, localOnly),
     };
@@ -696,7 +701,7 @@ export function createGraphActions(io) {
     }
   }
 
-  function beforeAbsorb({ ctx, graph }) {
+  function requireUnoccupied({ ctx, graph }) {
     for (const node of graph.nodes.filter((n) => !n.retired && !n.landing)) {
       for (const branch of [node.branch, helperBranch(graph, node.id)]) {
         requireValue(!git.occupied(ctx.root, branch), `Branch is checked out in a user worktree: ${branch}`);
@@ -755,7 +760,7 @@ export function createGraphActions(io) {
 
   function reconstructGraph({ ctx, plan, journal, graph, provider, target, previous, cwd, apply }) {
     const { saveJournal, verifyFacts } = io;
-    if (plan.sourceRepairs || ["deps", "split-node", "fold", "retarget", "absorb"].includes(plan.action)) {
+    if (plan.sourceRepairs || ["deps", "split-node", "fold", "retarget", "absorb", "move"].includes(plan.action)) {
       const early = plan.sourceRepairs?.find((repair) => repair.earlyChange);
       if (early) {
         prepareEarlySourceRepair(ctx, journal, cwd, previous, target, early, apply);
@@ -790,6 +795,8 @@ export function createGraphActions(io) {
     }
     graph.combined = verifyComposition(cwd, graph, target,
       plan.action === "absorb" ? plan.source.head : journal.repairedCombined ?? journal.beforeCombined ?? plan.source?.head, apply);
+    if (plan.move) requireValue(git.tree(cwd, graph.combined) === plan.move.combinedTree,
+      "Move is not lossless: reconstructed tree differs from the approved combined tree.");
     if (plan.source) requireValue(git.tree(cwd, graph.combined) === git.tree(cwd, plan.source.head),
       "Graph is not lossless: reconstructed tree differs from the approved source.");
     graph.targetSha = target;
@@ -859,14 +866,14 @@ export function createGraphActions(io) {
     ...[...SHAPE, "sync", "publish", "retarget"].map((name) => defineAction(name, {
       planSchema: { kind: "graph", required: ["graph", "facts", "target", "previousDigest"] },
       effects: { reconstruction: true, shape: SHAPE.has(name),
-        supersede: SHAPE.has(name) && name !== "absorb",
+        supersede: SHAPE.has(name) && !["absorb", "move"].includes(name),
         footers: ["sync", "publish", "retarget"].includes(name),
         backup: ["sync", "publish", "retarget"].includes(name) },
-      auto: name === "absorb" ? "conditional" : name === "remove" ? "human" : "routine",
+      auto: ["absorb", "move"].includes(name) ? "conditional" : name === "remove" ? "human" : "routine",
       recovery: graphRecovery,
       plan: prepareGraphPlan,
       apply: (ctx, plan) => io.applyGraph(ctx, plan),
-      beforeWorktree: name === "absorb" ? beforeAbsorb : undefined,
+      beforeWorktree: ["absorb", "move"].includes(name) ? requireUnoccupied : undefined,
       reconstruct: reconstructGraph,
       execute: ["sync", "publish", "retarget"].includes(name) ? ({ ctx, graph, provider, plan, journal }) => {
         if (!plan.localOnly) io.publish(ctx, graph, provider, plan, journal);

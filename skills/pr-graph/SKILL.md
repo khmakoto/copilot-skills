@@ -2,7 +2,7 @@
 name: pr-graph
 description: Split a large Git branch into small, independently reviewable changes and manage their multi-parent dependency graph. Create clean blocked draft PRs, advise on dependencies, add or reshape nodes, rerun configured checks, propose approved content transformations, localize regressions across pinned combinations, sync after prerequisites land, and explicitly ready or merge eligible changes. Supports local Git, GitHub, GitHub Enterprise Server, and Azure DevOps. Use when the user invokes /pr-graph or asks to split work into dependent PRs, simplify or validate a PR DAG, propose transformations across graph nodes, localize a regression across graph nodes, manage a PR tree or DAG, or land independent parts of a change.
 compatibility: Requires Node.js 22+ and Git 2.31+. Hosted workflows require authenticated gh or az. Scripts are portable across Linux, macOS, and Windows; no package installation or build step.
-argument-hint: "[--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | ready | merge | reshape | undo | backup | restore] [repository, graph, or constraints]"
+argument-hint: "[--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | move | sync | ready | merge | reshape | undo | backup | restore] [repository, graph, or constraints]"
 ---
 
 # Pull Request Graph
@@ -34,7 +34,7 @@ If a reference and a summary here differ, follow the stricter rule and report it
 | `dependencies`, `analyze`, DAG design, descriptions, specs, plans, trailers, execution deadlines | [Design workflow](references/design-workflow.md) |
 | Validation-last ordering, `validate`, `transform`, `localize` | [Checks workflow](references/checks-workflow.md) |
 | `publish`, PR diagrams, `sync`, append-only history, `retarget`, `ready`, `merge` | [Review workflow](references/review-workflow.md) |
-| `add`, `deps`, `split-node`, `fold`, `remove`, `absorb`, `remove-retired` | [Reshape workflow](references/reshape-workflow.md) |
+| `add`, `deps`, `split-node`, `fold`, `remove`, `absorb`, `move`, `remove-retired` | [Reshape workflow](references/reshape-workflow.md) |
 | Setup prerequisites, worktree reuse, conflicts, `resolve`, `reconcile`, `adopt`, `checkpoint`, `abort`, backup, restore, cleanup | [Recovery workflow](references/recovery-workflow.md) |
 | Progress and error reporting | [Progress output](references/progress-output.md) |
 | `--auto` or `--yolo` | [Auto mode](references/auto-mode.md) or [YOLO mode](references/yolo-mode.md) |
@@ -282,6 +282,8 @@ auto-merge, and confirm completion from server state. Follow the
 Propose the complete active-node spec. Splitting and folding preserve the
 combined tree; removal changes it and needs its own approval. Absorb assigns
 every follow-up unit with evidence and leaves ambiguous ownership unassigned.
+Move transfers selected own changes to a prerequisite, preserving both
+identities and the combined tree.
 Closing PRs and deleting obsolete branches need a separate `cleanup` plan.
 Follow the [reshape workflow](references/reshape-workflow.md).
 

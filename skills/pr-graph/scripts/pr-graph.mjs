@@ -12,6 +12,7 @@ import { history, interdiff, historicalView, operationDiff, renderHistory, rende
 import { historyArchives } from "./lib/history-archive.mjs";
 import { divergence, renderDivergence } from "./lib/divergence.mjs";
 import { inspectAbsorb } from "./lib/absorb.mjs";
+import { inspectMove } from "./lib/move.mjs";
 import { inspectDependencies } from "./lib/dependencies.mjs";
 import { preflight } from "./lib/preflight.mjs";
 import { executionLimits, setExecutionContext, withExecution } from "./lib/execution.mjs";
@@ -28,6 +29,7 @@ Read-only:
   preflight [--provider local|github|ado] [--remote <name>]  Local prerequisites; no graph or auth probes
   analyze --base <ref> --head <ref>
   absorb --graph <id> --base <ref> --head <ref>  Inventory pinned follow-up hunks; no mutations
+  move --graph <id> --node <id>  Inventory a source node's movable own-change units; no mutations
   status|view|check|doctor --graph <id>
   status --graph <id> --offline  Retained local diagnostics only; no hosting or freshness checks
   view --graph <id> --operation <digest> --side before|after [--format json|text]
@@ -51,7 +53,7 @@ Read-only:
 
 Prepare a concrete execution/mutation plan:
   plan <action> --graph <id> [--spec <json>] --out <file>
-  Actions: init, split, add, deps, split-node, fold, remove, absorb,
+  Actions: init, split, add, deps, split-node, fold, remove, absorb, move,
            publish, sync, retarget, ready, merge, describe, backup,
            fetch-backup, restore, undo, resolve, reconcile, abort, cleanup, unlock,
            record-landing, adopt, checkpoint, remove-retired, import-graph,
@@ -83,6 +85,7 @@ Prepare a concrete execution/mutation plan:
   adopt --spec <json>         Local-only adoption of verified external PR rewrites
   --landings-only             Adopt only new provider-confirmed landings; preserve source identities and refs
   absorb --spec <json>        Local-only exact allocation of pinned follow-up edits; preserves identities/edges
+  move --spec <json>          Local-only transfer of selected own changes to a prerequisite; preserves identities/combined tree
   undo --operation <digest>   Newest-first restore of completed local-only graph operations; no remote compensation
   checkpoint --spec <json>    Preserve staged source on a new local branch and release its occupied graph branch
   remove-retired --node <id>  Remove retired unpublished node metadata, preserving all Git refs and files
@@ -214,10 +217,10 @@ function execute(flags, command, action) {
   requireValue(flags["extend-by"] === undefined || (command === "plan" && action === "extend-freshness"),
     "Use --extend-by only with plan extend-freshness; apply and continue require its separate approved plan.");
   requireValue(flags["defer-validation"] === undefined || (command === "plan" &&
-    ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "sync", "publish"].includes(action)),
+    ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "move", "sync", "publish"].includes(action)),
   "Use --defer-validation only when planning allocation, sync, or publish; apply and continue use the approved plan.");
   requireValue(flags["continue-on-conflict"] === undefined || (command === "plan" &&
-    ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "sync", "retarget"].includes(action)),
+    ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "move", "sync", "retarget"].includes(action)),
   "Use --continue-on-conflict only when planning allocation, reshape, sync, or retarget; continuation uses the approved plan.");
   requireValue(flags["validation-environment"] === undefined || (command === "plan" && action === "validate"),
     "Use --validation-environment only with plan validate.");
@@ -295,6 +298,11 @@ function execute(flags, command, action) {
   } else if (command === "absorb") {
     requireValue(flags.graph && flags.base && flags.head, "Absorb requires --graph, --base and --head.");
     result = inspectAbsorb(ctx, flags.graph, flags.base, flags.head);
+  } else if (command === "move") {
+    requireValue(flags.graph && flags.node && action === undefined &&
+      Object.keys(flags).every((key) => ["repo", "graph", "node", "quiet", "execution-limits"].includes(key)),
+    "Move requires --graph and --node; accepts only --repo, --execution-limits and --quiet. Mutations use approved move plans.");
+    result = inspectMove(ctx, flags.graph, flags.node);
   } else if (command === "select") {
     requireValue(flags.graph && flags.select, "Select requires --graph and --select.");
     result = previewSelection(ctx, flags.graph, flags.select);

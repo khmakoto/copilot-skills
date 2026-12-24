@@ -6,7 +6,8 @@ An exclusion belongs to one graph and a stable node ID, not a branch name or a
 review freeze. It protects the node's retained versions, later versions of that
 identity, and replacements connected through `supersedes`/`replacedBy`. Split
 children inherit the exclusion; folding any excluded input excludes the result.
-Absorb does not release an identity. Retirement and metadata removal do not
+Absorb does not release an identity. Move refuses to take content out of an
+excluded source unless the same exclusion covers the destination. Retirement and metadata removal do not
 erase the policy or its accumulated evidence.
 
 `plan publication-policy --graph <id> --spec <json>` accepts only

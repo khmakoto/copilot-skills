@@ -279,6 +279,9 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
 - `lib/transformations.mjs` runs separately approved isolated tool proposals,
   scoped complete-input output reuse and unassigned aggregate absorb inventories.
   Proposal execution never changes graph receipts or allocates own deltas.
+- `lib/move.mjs` inventories a node's own-change units and plans identity-preserving
+  transfers to a prerequisite, proving affected compositions and the unchanged
+  combined tree in isolated object views.
 - `lib/git.mjs` handles explicit-argv subprocesses, refs, hooks, and detached
   operation worktrees. `lib/execution.mjs` scopes opt-in plan-pinned subprocess
   deadlines; `lib/execution-worker.mjs` supervises owned process groups/trees and
@@ -337,7 +340,7 @@ Fixture coverage is not live provider certification.
   It never bypasses digest checks. Its complete approval contract lives in
   `skills/pr-graph/references/auto-mode.md`. Follow its conditional allowances for
   dead-owner unlock, exact-effect reconciliation, no-remote-effect local abort
-  for replanning, requested unambiguous absorb and retired metadata removal,
+  for replanning, requested unambiguous absorb or move, retired metadata removal,
   previously approved unchanged backup uploads, and requested private-ref
   backup downloads, verified retained-ref publication aborts, requested
   helper-enforced landing-only adoption, and receipt-backed replay of unchanged

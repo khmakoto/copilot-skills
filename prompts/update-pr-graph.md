@@ -50,15 +50,15 @@ worktrees.
 
 Preserve publication exclusions across lineage and retained history. A blocked
 outbound scope is not permission to release an exclusion, disable backup, or
-rewrite approved content. Under YOLO, the agent may approve a separate exact
+rewrite approved content. In YOLO mode, the agent may approve a separate exact
 release only after establishing the requested disclosure's scope and checking
 that no keep-local constraint forbids it. Never bypass the helper's exclusion
 checks.
 
 Preserve explicit review freezes. Authored-content freezes permit reconstruction
 without changing owned deltas or node identities. Exact snapshots can block
-descendant sync. Under YOLO, review and approve a separate exact unfreeze only
-when necessary for this task and not contrary to a preserve-review instruction,
+descendant sync. In YOLO mode, review and approve a separate exact unfreeze plan
+only when this task needs it and no instruction says to preserve the review,
 then replan. Never silently relax a freeze or bypass freshness to complete the
 update.
 
@@ -66,8 +66,8 @@ Preserve any append-only history policy. Use approved local-only source repairs
 only for requested corrections to exact recorded owners, with complete-tree
 proof. Do not fall back to rewriting history for an unsupported operation.
 Freshness extensions require a specifically requested, separate exact plan.
-Never infer one from YOLO alone or from an expiring operation. They do not relax
-review freezes or permit merge grace.
+Never infer one from YOLO mode alone or from an expiring operation. They do not
+relax review freezes or permit merge grace.
 
 For checks that do not require reconstruction, use a separately approved
 `plan validate --select <selector>`. Preview the intended active nodes with

@@ -52,18 +52,18 @@ requests a separate operation-only extension. Establish recovery
 constraints for pending operations before moving Git references.
 
 When the user explicitly requests an interrupted-operation extension, prepare
-`plan extend-freshness --operation <original-digest> --extend-by 1h`.
-Approve and apply that plan separately, then continue with the original
-approval. In ordinary auto mode, the user must approve extensions. In YOLO mode,
-the agent may approve a necessary exact extension within the task.
-Bounded extensions add at most 24 hours in total to the original absolute expiry.
-Only an explicit request for no expiration permits a separately approved
-`--extend-by never` exception. Its receipt removes elapsed-time expiry for that
-exact interrupted operation. The helper still checks live ancestry and
-identities. The receipt cannot be extended again. Auto or YOLO alone never
-selects this exception. A no-expiration request covering all further operations
-in the session applies to each later interrupted operation until the user
-revokes it. Each operation still needs its own approved plan and receipt.
+`plan extend-freshness --operation <original-digest> --extend-by 1h`. Approve
+and apply that plan separately, then continue with the original approval. In
+ordinary auto mode, the user must approve extensions. In YOLO mode, the agent
+may approve a necessary exact extension within the task. Bounded extensions add
+at most 24 hours in total to the original absolute expiry. Only an explicit
+request for no expiration permits a separately approved `--extend-by never`
+exception. Its receipt removes elapsed-time expiry for that exact interrupted
+operation. The helper still checks live ancestry and identities. The receipt
+cannot be extended again. Auto mode or YOLO mode alone never selects this
+exception. A no-expiration request covering all further operations in the
+session applies to each later interrupted operation until the user revokes it.
+Each operation still needs its own approved plan and receipt.
 
 Both forms require original verified fetch-start evidence, live forward ancestry
 and unchanged recorded inputs. Both preserve the original plan, journal and
@@ -82,7 +82,7 @@ node "<installed-pr-graph-directory>/scripts/pr-graph.mjs" apply --repo "<repo>"
 
 Use undo to restore the manifest saved before a completed local operation and
 its exact node and helper branch references. Supported operations are `add`,
-`deps`, `split-node`, `fold`, `remove`, `absorb`, `sync` and `undo`.
+`deps`, `split-node`, `fold`, `remove`, `absorb`, `move`, `sync` and `undo`.
 The helper refuses undo after recorded remote writes or write attempts.
 It also refuses undo when evidence is incomplete or append-only policy applies.
 Changes to policy, pull requests or landing evidence also block undo.
@@ -267,8 +267,8 @@ Normal exact recovery approvals still apply. JSON is the default. See the
 
 Use a separately approved `resolve` plan to record a hook-created commit
 rejected by the approved-tree or worktree-cleanliness check.
-Preserve and explicitly handle any remaining worktree changes before preparing
-the plan. Recovery requires a clean worktree owned by the operation.
+Before preparing the plan, preserve any remaining worktree changes and decide
+how to handle them. Recovery requires a clean worktree owned by the operation.
 The commit must have the exact pending parent and full message.
 The plan records HEAD, the tree, and the complete
 parent-to-commit patch. The `apply` command rechecks those inputs without
@@ -310,14 +310,14 @@ It preserves the worktree's path and installed tools that Git ignores.
 The helper refuses recovery or cleanup under an earlier owner's operation.
 
 The helper transfers verified reconstruction receipts between compatible
-journals. It reuses committed results only when the parent, patch,
-full message, and execution fingerprint match exactly. Reuse avoids repeated
-patch applications and commit hooks. Changed or unknown inputs require
-reconstruction. The helper still checks validation, full-tree composition, and
-freshness. The helper does not export unverified cache entries from legacy
-journals. Inspection reports how many patches the helper applied and how many
-cached results it reused from another journal. Reuse does not change the recorded
-fetch start time.
+journals. It reuses committed results only when the parent, patch, full message,
+and execution fingerprint match exactly. Reuse avoids repeated patch
+applications and commit hooks. Changed or unknown inputs require reconstruction.
+The helper still checks validation, full-tree composition, and freshness. It
+does not export unverified cache entries from legacy journals. Inspection
+reports how many patches the helper applied and how many cached results it
+reused from another journal. Reuse does not change the recorded fetch start
+time.
 
 During reconstruction, the helper reuses the longest verified sequence of
 previously composed changes, called a composition prefix. It reuses complete

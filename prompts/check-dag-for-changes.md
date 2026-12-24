@@ -48,9 +48,9 @@ transfer its worktrees. Cleanup is a separate step and may remove only clean
 worktrees.
 
 Preserve explicit review freezes during allocation and dependent reconstruction.
-If one blocks this task, use the skill's separate exact unfreeze contract under
-YOLO only when in scope and not contrary to a preserve-review instruction, then
-replan. Never bypass a freeze or freshness check.
+If one blocks this task, YOLO mode lets the agent approve a separate exact
+unfreeze plan. Do this only when it is in scope and no instruction says to
+preserve the review, then replan. Never bypass a freeze or freshness check.
 
 Use the skill's absorb workflow. Select the exact committed delta and record it
 in the plan. Do not stage or commit dirty work implicitly. Use retained own
@@ -64,9 +64,13 @@ preserved identities, descendant reconstruction, validations and the expected
 full tree. Apply unambiguous allocations under the skill's YOLO contract
 without another approval prompt.
 
+If a change already exists in the DAG but belongs in one of its node's
+prerequisites, report the current node, the proposed owner and the evidence. Do
+not move it unless the user asks. If they do, use the skill's move workflow.
+
 Keep allocation local. If a separate integration sync is needed, use
 `plan sync --local-only`. Do not publish, merge, upload backups or clean up
-merely because YOLO delegates approvals.
+merely because YOLO mode delegates approvals.
 
 For checks that do not require reconstruction, use a separately approved
 `plan validate --select <selector>`. Preview the intended active nodes with

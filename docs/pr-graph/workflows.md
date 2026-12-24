@@ -31,6 +31,7 @@ Equal comparisons do not prove that a merge is safe.
 /pr-graph Split node api in graph feature into request parsing and response formatting. Preserve the combined changes.
 /pr-graph Fold nodes parser and formatter in graph feature into one node. Show the resulting dependencies before applying.
 /pr-graph Allocate the committed follow-up changes between <base-ref> and <head-ref> to their owners in graph feature. Ask about ambiguous hunks and leave dirty work untouched.
+/pr-graph Move the date helper from node api to its prerequisite model in graph feature. Keep both pull requests.
 ```
 
 The agent groups changes by behavior and proposes dependencies. The helper
@@ -154,8 +155,8 @@ and destinations.
 /pr-graph Prepare a restore plan for graph feature in this clone from its verified remote backup. Show the Git references and graph state the plan restores.
 ```
 
-Publication exclusions block the helper from uploading excluded content,
-including retained history. They do not retract content already published.
+Publication exclusions block the helper from uploading excluded content and its
+retained history. They do not retract content already published.
 Recovery requires evidence and a separate exact plan. Do not retry a remote
 write while its outcome is unknown. Landing-only adoption records verified
 landings without rewriting owned changes. History export transfers evidence
@@ -201,15 +202,15 @@ nodes and their prerequisite closures before and after removal. A closure
 contains all direct and transitive prerequisites. The report shows dependency eligibility
 based on recorded landing receipts.
 
-The report considers each edge removal on its own. Review multiple proposed
-edits together. The report does not recommend changes to edges with retired or
-landed endpoints. It retains those nodes as context.
+The report considers each edge removal on its own. If you propose several edits,
+review them together. The report does not recommend changes to edges with
+retired or landed endpoints. It retains those nodes as context.
 
-Analysis reuses indexes and unchanged closure facts within one saved-graph
-snapshot. The helper analyzes later edits without reusing those facts. This
-reuse reduces repeated work without reducing the required per-edge output. Reports
-for individual edge removals do not describe their combined effects. See
-the [scaling measurements and limits](../../skills/pr-graph/references/dependency-advice.md#snapshot-scoped-analysis-and-scaling).
+Within one saved-graph snapshot, the helper reuses indexes and unchanged closure
+facts. It does not reuse them after later edits. Each edge still gets its full
+report. Reports for individual edge removals do not describe their combined
+effects. See the [scaling measurements and
+limits](../../skills/pr-graph/references/dependency-advice.md#snapshot-scoped-analysis-and-scaling).
 
 The agent reviews the exact owned patches, producers, consumers and tests before
 proposing a change. It checks the reason for each edge. Edits in the same file
@@ -274,6 +275,32 @@ Absorb updates only local graph branches and state. Publication, hosted pull
 request updates, draft changes, backup uploads and readiness each need separate
 authorization. See the
 [allocation contract](../../skills/pr-graph/references/change-specs.md#allocate-follow-up-edits-with-absorb).
+
+### Move changes between existing nodes
+
+Use `/pr-graph move` when a change belongs in one of the node's prerequisites.
+Both nodes keep their branches and pull requests. Splitting or folding can
+replace them.
+
+The read-only helper `move --graph <id> --node <source>` lists the source's
+hunks, its file changes that cannot be split, and the possible destinations. The
+agent proposes a selection and explains why the destination owns that behavior.
+`plan move` accepts exact file paths, hunk identifiers or both.
+
+The destination must come before the source in the graph. The same plan may
+change the dependencies of these two nodes to make that true. The helper refuses
+a move that changes the combined tree, empties the source, or conflicts with an
+affected node. It also refuses moves blocked by a review freeze, publication
+exclusion or append-only policy. If a dependency change would block a pull
+request that is not a draft, apply that change with a separate `deps` plan first.
+
+The user must approve the exact plan. In auto mode, the agent may approve a
+requested move under the
+[conditional policy](../../skills/pr-graph/references/auto-mode.md#conditional-auto-approvals).
+The helper rebuilds affected nodes and reruns required checks. It updates only
+local graph branches and state. Publish separately to update the pull requests.
+See the
+[move contract](../../skills/pr-graph/references/change-specs.md#move-selected-changes-between-nodes).
 
 ## Publication and local sync
 
@@ -340,8 +367,8 @@ See the
 ### Local-only publication exclusions
 
 Selection does not establish a persistent "do not upload" policy. Use the helper's
-`plan publication-policy --graph <id> --spec <json> --out <new-plan.json>`,
-then approve and apply its exact digest. For example:
+`plan publication-policy --graph <id> --spec <json> --out <new-plan.json>`, then
+approve and apply its exact digest. For example:
 
 ```json
 {

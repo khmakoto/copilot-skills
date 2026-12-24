@@ -35,8 +35,8 @@ to reproduce the same commits. Missing reconstruction signatures after recovery
 require explicit unfreezing before reconstruction. Authored mode permits that
 reconstruction, not a redefinition of its immutable-base owned delta.
 
-Direct edits, split/fold/retirement and removal of frozen identity are blocked in
-both modes. Indirect prerequisite changes that rebuild an exact-frozen descendant
+Direct edits, split/fold/retirement, moves into or out of a frozen node and
+removal of frozen identity are blocked in both modes. Indirect prerequisite changes that rebuild an exact-frozen descendant
 are blocked before product-ref or hosting writes. Unchanged frozen nodes remain
 in the plan's `freezes` report; permitted authored reconstruction is identified
 explicitly. Apply/continue recheck policy, pinned observations and realized fields

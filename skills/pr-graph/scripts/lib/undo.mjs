@@ -3,7 +3,7 @@ import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { historicalView } from "./history.mjs";
 
-const ACTIONS = new Set(["add", "deps", "split-node", "fold", "remove", "absorb", "sync", "undo"]);
+const ACTIONS = new Set(["add", "deps", "split-node", "fold", "remove", "absorb", "move", "sync", "undo"]);
 const content = ({ revision, lastOperation, ...graph }) => digest(graph);
 const branches = (graph) => graph.nodes.flatMap((n) => [n.branch, helperBranch(graph, n.id)]);
 const same = (a, b) => digest(a) === digest(b);

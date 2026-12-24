@@ -44,7 +44,7 @@ failures. Error fields do not authorize retries or recovery. See the
 [error contract](../skills/pr-graph/references/commands.md#structured-refusal-errors).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | move | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The human approval requirements in this guide apply to interactive mode and
@@ -59,7 +59,7 @@ preserve user work. It must pause when outcomes are uncertain.
 | [Workflows](pr-graph/workflows.md) | Split and reshape, dependencies, follow-up edits, transformations, sync, publication, review freezes and diagrams. |
 | [Validation](pr-graph/validation.md) | Standalone checks, bounded parallel execution, publish-first ordering and regression localization. |
 | [History](pr-graph/history.md) | Node history, interdiff, divergent versions, operation-wide diffs and portable evidence. |
-| [Authorization](pr-graph/authorization.md) | Interactive, auto and YOLO approval boundaries, plus progress reporting. |
+| [Authorization](pr-graph/authorization.md) | Approval requirements in interactive, auto and YOLO modes, plus progress reporting. |
 | [Recovery](pr-graph/recovery.md) | Freshness, undo for completed local operations, offline diagnostics, read-only storage inventory, opt-in conflict continuation, retained worktrees, ordinary and append-only metadata adoption, and graph import. |
 
 ## Example requests
@@ -118,6 +118,7 @@ It never renews freshness.
 - <a id="preserve-an-active-review-baseline"></a>[Preserve an active review baseline](pr-graph/workflows.md#preserve-an-active-review-baseline)
 - <a id="simplify-dependencies-and-review-sequencing"></a>[Simplify dependencies and review sequencing](pr-graph/workflows.md#simplify-dependencies-and-review-sequencing)
 - <a id="allocate-follow-up-edits"></a>[Allocate follow-up edits](pr-graph/workflows.md#allocate-follow-up-edits)
+- [Move changes between existing nodes](pr-graph/workflows.md#move-changes-between-existing-nodes)
 - <a id="publication-and-local-sync"></a>[Publication and local sync](pr-graph/workflows.md#publication-and-local-sync)
 - <a id="local-only-publication-exclusions"></a>[Local-only publication exclusions](pr-graph/workflows.md#local-only-publication-exclusions)
 - <a id="local-only-sync"></a>[Local-only sync](pr-graph/workflows.md#local-only-sync)

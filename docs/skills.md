@@ -251,11 +251,12 @@ deleting unreferenced candidates. See
 `state-location` reports the configured state location. A separately approved
 location plan can share state across clones through a private directory or
 return to local state. The helper publishes immutable revisions with
-compare-and-swap updates. It detects competing writers and verifies each write by reading it back.
-Incomplete publication requires separate approval for reconciliation. Execution
-resources stay local. Journals from another clone do not authorize execution
-recovery. Active publication exclusions block sharing the complete retained
-state. See [shared state](pr-graph/recovery.md#shared-state-location).
+compare-and-swap updates. It detects competing writers and verifies each write
+by reading it back. Incomplete publication requires separate approval for
+reconciliation. Execution resources stay local. Journals from another clone do
+not authorize execution recovery. Active publication exclusions block sharing
+the complete retained state. See [shared
+state](pr-graph/recovery.md#shared-state-location).
 
 The helper preserves exception messages in error reports. Quiet and progress
 modes return the same stable error codes. Error reports in both modes include
@@ -412,8 +413,7 @@ realized review snapshot with its review configuration. Authored-content freezes
 reconstruction. Exact-review-snapshot freezes block indirect prerequisite
 reconstruction. Separate digest-bound `review-freeze` plans freeze or unfreeze
 nodes and retain history. Ordinary auto mode requires human approval for both
-actions. Ordinary auto mode cannot unfreeze a node to satisfy freshness without
-that approval.
+actions, even when unfreezing a node would satisfy freshness.
 The helper reports external drift. Supported transfers preserve policy and
 evidence. They do not retain current validation or authorization. See
 [review freezes](pr-graph/workflows.md#preserve-an-active-review-baseline).
@@ -446,7 +446,8 @@ exclusion release, explicit review freezing and unfreezing, and history transfer
 They also include irreversible resource deletion, setup-script execution and
 disclosure of unpublished or discarded source and metadata. A session-wide grant
 extends auto mode or YOLO mode to later pr-graph tasks in the session. The user
-creates one by explicitly requesting the mode for all operations in this session. The grant lasts until the user revokes it.
+creates one by explicitly requesting the mode for all operations in this session.
+The grant lasts until the user revokes it or the session ends.
 
 The agent identifies the exact source and destination from the task and verified
 repository evidence. It records access permissions and limits on retained data.
@@ -460,7 +461,7 @@ matrix](../skills/pr-graph/references/yolo-mode.md) and
 [examples](pr-graph/authorization.md#yolo-mode).
 
 ```text
-/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
+/pr-graph [--auto | --yolo] [preflight | storage | state-location | split | view | dependencies | select | validate | localize | transform | history | interdiff | operation-diff | operations | divergence | conflicts | export-history | import-history | publication-policy | review-freeze | add | absorb | move | sync | retarget | ready | merge | describe | reshape | undo | adopt | import-graph | checkpoint | remove-retired | backup | restore]
 ```
 
 The helper requires Node.js 22 or later and Git 2.31 or later. Hosted
