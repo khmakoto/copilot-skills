@@ -8,7 +8,7 @@ import { effectivePolicy } from "./publication.mjs";
 import {
   retainedFiles, sharedHead, commitShared, locationBinding, assertLocationCurrent,
   configFile, syncFile, pendingFile, install, remember,
-  journalOwners,
+  journalOwners, prepareRevision, mapRoot, retainedOwners,
   snapshotEvidence, sharedSnapshot,
   configuredLocation,
 } from "./shared-store.mjs";
@@ -165,24 +165,29 @@ export function applyStateLocationPlan(ctx, plan) {
       if (!pending) {
         requireValue(target.value.owner?.clone === ctx.shared.clone,
           "Local divergence has no matching shared write owner; preserve and inspect explicitly.");
-        const value = { ...target.value, sequence: target.value.sequence + 1,
+        const value = { ...target.value, version: 2, sequence: target.value.sequence + 1,
           previous: target.digest, files: local.files,
           journalOwners: journalOwners(local.files, target.value.journalOwners, ctx.shared.clone) };
-        pending = { expected: target.digest, intended: digest(value), value };
+        const next = prepareRevision(target, value);
+        pending = { expected: target.digest, intended: next.digest, value: next.record };
         state.atomicJson(pendingFile(ctx), pending);
       }
       let head = target;
       if (target.digest === pending.intended) {
         requireValue(digest(local.files) === digest(target.value.files), "Local state differs from confirmed publication; inspect explicitly.");
       } else if (target.digest === pending.expected) {
-        requireValue(digest(local.files) === digest(pending.value.files) &&
+        const { filesRoot, journalOwnersRoot, ...intent } = pending.value;
+        const value = { ...intent, files: local.files,
+          journalOwners: journalOwners(local.files, target.value.journalOwners, ctx.shared.clone) };
+        const next = prepareRevision(target, value);
+        requireValue(next.digest === pending.intended &&
           (!target.value.owner || target.value.owner.clone === ctx.shared.clone),
         "Pending publication no longer belongs to this clone; preserve and inspect explicitly.");
-        head = commitShared(ctx, directory, target, pending.value, local.bytes);
+        head = commitShared(ctx, directory, target, value, local.bytes, next);
       } else {
         const synced = state.readJson(syncFile(ctx));
-        requireValue(digest(local.files) === digest(synced.files) &&
-          digest(pending.value.files) === digest(synced.files),
+        const root = mapRoot(synced);
+        requireValue(mapRoot(local) === root && mapRoot(pending.value) === root,
         "Concurrent state differs from unconfirmed local writes; preserve both and reconcile explicitly.");
         install(ctx, target, local.files);
       }
@@ -208,10 +213,10 @@ export function applyStateLocationPlan(ctx, plan) {
       ctx.stateLocation = configuredLocation(local);
     }
     const head = target ?? commitShared(ctx, directory, null, {
-      version: 1, sequence: 0, previous: null, store: plan.store, identity: plan.identity,
+      version: 2, sequence: 0, previous: null, store: plan.store, identity: plan.identity,
       owner: null, files: snapshot.files,
       journalOwners: journalOwners(snapshot.files,
-        ctx.shared?.head.value.journalOwners ?? state.readJson(syncFile(ctx), true)?.revision?.journalOwners, plan.clone),
+        ctx.shared?.head.value.journalOwners ?? retainedOwners(ctx), plan.clone),
     }, snapshot.bytes);
     const selected = { version: 1, directory, store: head.value.store, identity: head.value.identity,
       clone: plan.clone, generation: plan.generation };

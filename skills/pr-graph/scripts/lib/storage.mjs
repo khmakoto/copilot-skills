@@ -113,11 +113,14 @@ function decode(root, encoded, cache, active = new Set(), inspection) {
   if (kind === "ref") {
     requireValue(encoded.length === 3 && typeof id === "string" && !active.has(id), "Invalid retained payload reference.");
     inspection?.reference(value, id);
+    const known = `${value}:${id}`;
+    if (inspection?.known?.has(known)) return inspection.known.get(known);
     try {
       const text = readBlock(root, value, id, cache, inspection?.readFile);
-      if (value === "text") return text;
-      active.add(id);
-      return decode(root, JSON.parse(text), cache, active, inspection);
+      if (value === "tree") active.add(id);
+      const result = value === "text" ? text : decode(root, JSON.parse(text), cache, active, inspection);
+      inspection?.known?.set(known, result);
+      return result;
     } catch (error) {
       inspection?.invalidReference(value, id);
       throw error;

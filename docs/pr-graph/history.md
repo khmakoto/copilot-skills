@@ -110,8 +110,8 @@ objects. The report identifies failed hosting reads as evidence gaps.
 
 Use `status --offline` instead to inspect retained state without live remote
 queries. Other operations retain their existing approval and safety requirements.
-Opt-in subprocess deadlines retain execution intent and output under the shared
-execution contract.
+If you set subprocess deadlines, the helper retains execution intent and output
+under the shared execution contract.
 Those execution records do not authorize recovery.
 
 Choose whether to keep an identified version, propose a reviewed combination,

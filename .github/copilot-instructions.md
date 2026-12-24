@@ -167,6 +167,18 @@ state growth, not elapsed-time thresholds. Configuration reads remain local to
 each fingerprint boundary, including after hooks and before recovery reuse.
 See [measurements and boundaries](../skills/pr-graph/references/append-only-performance.md).
 
+To replay shared-directory save counts, version 1 upgrades and fail-closed checks:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/state-location.test.mjs
+```
+
+Opening a shared store verifies it completely; later saves in that process may
+skip only evidence already verified against the current head. Discard that
+evidence on failed publication or removal. The fixture bounds file reads, writes
+and bytes per save as unrelated state grows, not elapsed time. See
+[the storage contract](../skills/pr-graph/references/state-storage.md#opt-in-shared-directory-location).
+
 To replay source-repair planning/composition work counts and owner/recovery checks:
 
 ```sh
