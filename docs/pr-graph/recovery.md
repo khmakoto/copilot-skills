@@ -139,7 +139,7 @@ healthy. See the
 
 Only `status` accepts `--offline`. Online commands still run their normal
 checks. The report does not renew freshness or authorize recovery, continuation
-or retries. Use live readback to investigate unknown remote effects. Subsequent
+or retries. Use live readback to investigate unknown remote effects. Later
 operations still require normal observations and exact approvals.
 
 ### Retained storage inventory
@@ -166,11 +166,12 @@ The scan is not an atomic snapshot, even when complete. It does not verify
 operation success.
 
 Unreferenced candidates and temporary files are still evidence.
-**This report does not identify files as safe to delete or authorize cleanup.**
-The command needs no saved graph, authentication or freshness preflight.
-It rejects graph filters and execution limits. It does not write or repair
-state, migrate records, run garbage collection or change retention rules. See the
-[full accounting contract](../../skills/pr-graph/references/commands.md#retained-storage-inventory).
+**This report does not show which files are safe to delete, and it does not
+authorize cleanup.** The command needs no saved graph, authentication or
+freshness preflight. It rejects graph filters and execution limits. It does not
+write or repair state, migrate records, run garbage collection or change
+retention rules. See the [full accounting
+contract](../../skills/pr-graph/references/commands.md#retained-storage-inventory).
 
 ### Shared state location
 
@@ -434,7 +435,7 @@ transaction. It never pushes, edits pull requests, changes integration branches
 or worktrees, uploads backups or executes imported commands.
 It clears imported validation commands and results, readiness, freshness
 timestamps, and composition evidence.
-Configure validation before subsequent source-changing operations. Resume
+Configure validation before later operations that change source. Resume
 interrupted imports with `continue` and the original operation identifier and
 approval digest.
 
