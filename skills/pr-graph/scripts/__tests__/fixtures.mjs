@@ -70,3 +70,39 @@ export function fixture({ remote = false, names = ["a", "b", "c", "d", "e", "f"]
 export function cli(root, ...args) {
   return run(process.execPath, [path.resolve(import.meta.dirname, "../pr-graph.mjs"), "--repo", root, ...args], root);
 }
+
+// Child-script fragments that trace each step to stderr, which the supervisor retains when it kills a stalled child.
+export const step = (label) => `require('node:fs').writeSync(2, Date.now() + ' ' + ${JSON.stringify(label)} + '\\n');`;
+const sleep = (ms) => `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,${ms});`;
+export const pause = (ms) => `${step(`pause ${ms}`)} ${sleep(ms)} ${step("pause done")}`;
+export const mark = (file) => `${step(`mark ${path.basename(file)}`)}
+  require('node:fs').writeFileSync(${JSON.stringify(file)},'done'); ${step("mark done")}`;
+// '?' precedes each file probe and 'z' each sleep, so the last character names a call that never returned.
+export const waitFor = (file) => `${step(`wait ${path.basename(file)}`)}
+  while(require('node:fs').writeSync(2,'?') && !require('node:fs').existsSync(${JSON.stringify(file)})) {
+    require('node:fs').writeSync(2,'z'); ${sleep(10)}
+  }
+  require('node:fs').writeSync(2,'\\n'); ${step("wait done")}`;
+
+// Runs an apply and reports retained execution evidence unless it fails as expected.
+export function reportStall(t, run, readJournal, expected) {
+  try { return run(); } catch (error) {
+    if (expected?.test(error.message)) throw error;
+    try {
+      for (const [id, pending] of Object.entries(readJournal().pendingValidations ?? {})) {
+        const evidence = { id, index: pending.index, execution: pending.execution?.directory };
+        if (evidence.execution) for (const name of ["started.json", "outcome.json", "supervisor-failure.json",
+          "stdout", "stderr", "supervisor.stdout", "supervisor.stderr"]) {
+          try {
+            const text = fs.readFileSync(path.join(evidence.execution, name), "utf8");
+            evidence[name] = text.length > 2000 ? `${text.slice(0, 1000)}...[${text.length} characters]...${text.slice(-1000)}` : text;
+          } catch (readError) { evidence[name] = { error: readError.message }; }
+        }
+        t.diagnostic(JSON.stringify(evidence));
+      }
+    } catch (diagnosticError) {
+      t.diagnostic(`Cannot collect retained validation diagnostics: ${diagnosticError.message}`);
+    }
+    throw error;
+  }
+}
