@@ -229,6 +229,24 @@ unchanged. Selective publication still requires exact published prerequisites:
 publishing only a repaired dependent cannot implicitly publish its newly
 realized prerequisite. Local-only sync still makes no hosted changes.
 
+#### Landings with commits the graph did not record
+
+A PR may merge after commits were pushed to its branch outside the helper.
+Append-only sync can record that landing when the provider reports the PR merged,
+its merged head descends from the recorded and last published head, and the
+landing is on the pinned integration target. The merged own-change base must
+also descend from the recorded base. Both commits must be available locally.
+The plan pins each case in `landingAdvances`, with the recorded and merged heads,
+bases, landing and added commits. Review the added commits before approval.
+
+Applying the plan replaces that landed node's recorded head, base and own change,
+clears its validation and moves none of its branches. Its earlier snapshot stays
+in operation history. Descendants are proved against their original recorded
+prerequisites, then rebuilt on the integration target. Rewritten or divergent
+merged sources, fast-forward landings whose own-change base is ambiguous, and
+plans without the pinned evidence are refused. Review freezes still apply.
+Graphs without append-only history use [adoption](recovery-commands.md) instead.
+
 The implementation supports sync, publication, ancestry-verified metadata-only
 adoption and verified local graph import, not reshaping, restore, undo or
 retargeting of an append-only graph. Adoption cannot move source/helper refs,

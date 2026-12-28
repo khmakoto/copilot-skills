@@ -75,6 +75,9 @@ export function createActionSchemas(io) {
     "Invalid approved conflict continuation.");
     requireValue(plan.extendByMs === undefined || plan.action === "extend-freshness",
       "Freshness extensions require their own approved extend-freshness action.");
+    requireValue(plan.landingAdvances === undefined || (plan.action === "sync" &&
+      plan.graph.historyPolicy === "append-only" && Array.isArray(plan.landingAdvances) && plan.landingAdvances.length > 0),
+      "Landing advances require an append-only sync plan.");
     requireValue(plan.sourceRepairs === undefined || (plan.action === "sync" && plan.localOnly === true &&
       Array.isArray(plan.sourceRepairs) && plan.sourceRepairs.length > 0),
     "Approved source repairs require local-only sync.");

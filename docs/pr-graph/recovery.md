@@ -366,7 +366,8 @@ fast-forwards or integration merges. Local source and helper Git references
 must already match the approved snapshots. The helper cannot move them or change
 graph shape, base branches, retirement or landing receipts.
 Source and base snapshots cannot rewind. During apply, the helper rechecks
-the live target's forward ancestry. New landings remain unsupported.
+the live target's forward ancestry. Adoption cannot record new
+landings; use [append-only sync](../../skills/pr-graph/references/lifecycle-commands.md#landings-with-commits-the-graph-did-not-record).
 The same separate approval and validation invalidation rules apply. See
 [append-only metadata adoption](../../skills/pr-graph/references/recovery-commands.md#append-only-metadata-adoption).
 

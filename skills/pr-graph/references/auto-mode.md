@@ -39,6 +39,8 @@ and its references for:
   `publish`, `ready`, `describe`, and standalone `validate` plans, including
   routine validation. A validation-only request authorizes checks and reporting,
   not setup, fixes, reconstruction, sync, publication or readiness changes.
+  A `sync` plan with `landingAdvances` records commits the graph never reviewed
+  and needs concrete human approval of those commits.
   Warm worker/cache policies and latest-owner transfers require an explicit
   in-scope reuse request and the exact validation-environment contract; ordinary
   validation does not implicitly approve pooling or new retention scope.

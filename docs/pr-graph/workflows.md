@@ -448,6 +448,8 @@ The helper rejects reshaping, restore, undo and retargeting in this mode.
 An ancestry-verified metadata adoption plan requires separate approval.
 It may recover published fast-forwards without moving source or helper Git
 references, reshaping the graph or changing landing receipts.
+Sync records new landings. It also accepts a merged pull request whose head only
+adds commits to the recorded head, and lists those commits in the plan.
 It does not establish composition, validation or freshness.
 Verified local graph import remains available under its separate recovery
 contract. For version-2 reconstruction receipts, the helper commits the exact

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fixture, git, cli } from "./fixtures.mjs";
+import { hostedFixture } from "./hosted-fixture.mjs";
 import { ancestor, tree, readObjects } from "../lib/git.mjs";
 import { digest } from "../lib/graph.mjs";
 import { createPlan, applyPlan } from "../lib/operations.mjs";
@@ -366,4 +367,74 @@ if (staged.split('\\n').includes('target.txt') && !fs.existsSync(${JSON.stringif
   const result = applyPlan(f.ctx, plan, plan.approval, true);
   assert.equal(tree(f.root, result.graph.combined), tree(f.root, result.graph.nodes[0].head));
   assert.equal(fs.readFileSync(path.join(f.root, "unexpected.txt"), "utf8"), "untouched primary\n");
+});
+
+function advancedLanding(t, { rewrite = false } = {}) {
+  const f = fixture({ remote: true, names: ["a", "b", "c"] });
+  t.after(() => f.dispose());
+  f.spec.nodes[1].dependencies = ["a"];
+  f.spec.nodes[2].dependencies = ["b"];
+  const { p, records } = hostedFixture(f);
+  f.apply("split", { spec: f.spec });
+  f.apply("publish", { graph: "example" });
+  const before = f.apply("sync", { graph: "example", historyPolicy: "append-only" }).graph;
+  const a = before.nodes[0];
+  git(f.root, "checkout", a.branch);
+  if (rewrite) git(f.root, "commit", "-q", "--amend", "-m", "rewritten a");
+  fs.writeFileSync(path.join(f.root, "late.txt"), "late a\n");
+  git(f.root, "add", "late.txt");
+  git(f.root, "commit", "-qm", "late a");
+  const merged = git(f.root, "rev-parse", "HEAD");
+  git(f.root, "push", "-qf", "upstream", a.branch);
+  git(f.root, "checkout", "source");
+  const { landing } = p.merge(a.pr.id, merged, "squash");
+  git(f.root, "fetch", "-q", "upstream", "trunk");
+  return { ...f, records, before, a, merged, landing,
+    plan: () => createPlan(f.ctx, "sync", { graph: "example" }) };
+}
+
+test("append-only sync records a merged head that extends the recorded source", (t) => {
+  const f = advancedLanding(t);
+  const plan = f.plan();
+  assert.deepEqual(plan.landingAdvances, [{ node: "a", pr: f.a.pr.id, recordedHead: f.a.head,
+    mergedHead: f.merged, recordedBase: f.a.base, mergedBase: f.a.base, landing: f.landing,
+    addedCommits: [f.merged] }]);
+  const { graph } = applyPlan(f.ctx, plan, plan.approval, true);
+  const [a, b, c] = graph.nodes;
+  assert.deepEqual(a.landing, { commit: f.landing, source: f.merged, target: "trunk", strategy: "provider" });
+  assert.equal(a.head, f.merged);
+  assert.match(a.change.patch, /late\.txt/);
+  assert.equal(git(f.root, "rev-parse", a.branch), f.merged);
+  assert.equal(b.baseBranch, "trunk");
+  for (const [index, node] of [b, c].entries()) {
+    assert.ok(ancestor(f.root, f.before.nodes[index + 1].head, node.head));
+    assert.equal(git(f.root, "show", `${node.head}:late.txt`), "late a");
+    assert.doesNotMatch(node.change.patch, /late\.txt/);
+  }
+  assert.equal(f.plan().landingAdvances, undefined);
+  f.apply("sync", { graph: "example" });
+});
+
+test("append-only sync refuses rewritten merged sources and unpinned landing advances", (t) => {
+  const rewritten = advancedLanding(t, { rewrite: true });
+  assert.throws(rewritten.plan, /does not descend from the recorded head/);
+  assert.deepEqual(load(rewritten.ctx, "example"), rewritten.before);
+
+  const f = advancedLanding(t);
+  const plan = f.plan();
+  delete plan.landingAdvances;
+  const { approval, ...payload } = plan;
+  const unpinned = { ...payload, approval: digest(payload) };
+  assert.throws(() => applyPlan(f.ctx, unpinned, unpinned.approval, true), /unexpected or unpublished source change/);
+  assert.deepEqual(load(f.ctx, "example"), f.before);
+});
+
+test("ordinary sync still refuses a merged head it did not record", (t) => {
+  const f = advancedLanding(t);
+  const graph = structuredClone(f.before);
+  delete graph.historyPolicy;
+  save(f.ctx, graph);
+  const plan = f.plan();
+  assert.equal(plan.landingAdvances, undefined);
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /unexpected or unpublished source change/);
 });
