@@ -641,7 +641,9 @@ base/patch/fingerprint changes. Its `comparison` is scoped to
 base-to-head diff and transports both onto the `to` version's realized base
 using three-way cached application. Comparing the resulting complete trees
 avoids presenting unrelated base movement as a node edit and includes realized
-conflict-resolution changes even when authored patches are unchanged.
+conflict-resolution changes even when authored patches are unchanged. A
+[recorded resolution](safety-and-recovery.md#recording-a-resolution-in-the-nodes-own-change)
+also appears in `ownChange`.
 
 The comparison uses a temporary bare repository, index, and object directory
 with local objects as alternates and no source/global configuration or remotes.
@@ -1118,7 +1120,8 @@ are not measurements. Progress reports each verified prefix hit on stderr;
 normal stdout result shapes are unchanged. These are work counts, not unique
 commits or elapsed-time savings. Successful conflict recovery
 also records the exact approved resolve plan, captured conflict inputs, and
-before/result trees; inspect exposes its `resolutionReceipts` count.
+before/result trees; inspect exposes its `resolutionReceipts` count and, after
+the final proofs, `recordedResolutions` with recorded and kept own changes.
 
 `composition-differential.test.mjs` measures application visits, subprocesses,
 checkouts, journal writes/bytes, and reconstruction/composition phase durations

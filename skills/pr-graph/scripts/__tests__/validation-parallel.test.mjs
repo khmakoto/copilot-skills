@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
-import { fixture, git, cli } from "./fixtures.mjs";
+import { fixture, git, cli, mark, pause, reportStall, step, waitFor } from "./fixtures.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
 import { digest } from "../lib/graph.mjs";
@@ -14,6 +14,7 @@ const command = (script) => ({ command: process.execPath, args: ["-e", script] }
 const policy = { maxParallel: 2, scheduling: "waves", safety: "Fixture commands use separate worktrees and owned files; atomic fixture coordination is concurrency-safe. Checkout hooks do not write shared resources." };
 const apply = (f, plan) => applyPlan(f.ctx, plan, plan.approval, true);
 const journal = (f, plan) => state.readJson(state.journalFile(f.ctx, plan.approval));
+const applyReported = (t, f, plan, expected) => reportStall(t, () => apply(f, plan), () => journal(f, plan), expected);
 const planFor = (f, extra = {}) => createPlan(f.ctx, "validate", {
   graph: "example", selector: "unpublished", validationConcurrency: policy, ...extra,
 });
@@ -84,28 +85,29 @@ test("parallel checks overlap within exact bounds, retain every in-flight intent
     (async () => {
     const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
     const dir = ${JSON.stringify(control)}, id = ${JSON.stringify(node.id)}, index = ${index};
-    const partner = ${JSON.stringify(graph.nodes[position ^ 1].id)};
     if (index && !fs.existsSync(path.join(dir, id + '-0-end'))) throw Error('command order');
     if (${position} >= 2 && !['a','b'].every(n => fs.existsSync(path.join(dir, n + '-1-end')))) throw Error('unbounded wave');
     let slot;
+    ${step("claim slot")}
     for (let n = 0; n < 2; n++) try { fs.mkdirSync(path.join(dir, 'slot-' + n)); slot = n; break; } catch (e) { if(e.code !== 'EEXIST') throw e; }
     if (slot === undefined) throw Error('concurrency limit exceeded');
     try {
       fs.writeFileSync(path.join(dir, id + '-' + index + '-ready'), 'ready');
-      while (!fs.existsSync(path.join(dir, partner + '-' + index + '-ready'))) {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-      }
+      ${waitFor(path.join(control, `${graph.nodes[position ^ 1].id}-${index}-ready`))}
       const lock = JSON.parse(fs.readFileSync(${JSON.stringify(state.mutationLockFile(f.ctx, "example"))}, 'utf8'));
       const executions = lock.execution?.executions || [lock.execution];
       const own = executions.find(e => e.cwd === process.cwd());
       if (!own) throw Error('missing execution ownership');
+      ${step("import state")}
       const state = await import(${JSON.stringify(new URL("../lib/state.mjs", import.meta.url).href)});
       const journal = state.readJson(path.join(${JSON.stringify(f.ctx.dir)}, 'operations', own.operation + '.json'));
       const pending = journal.pendingValidations[id];
       if (pending.execution.directory !== own.directory || pending.index !== index || pending.worktree !== process.cwd()) throw Error('missing durable intent');
       if (new Set(Object.values(journal.pendingValidations).map(p => p.worktree)).size !== Object.keys(journal.pendingValidations).length) throw Error('shared worktree');
+      ${step("read head")}
       const head = cp.execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'}).trim();
       if (head !== ${JSON.stringify(node.head)}) throw Error('wrong head');
+      ${step("write end")}
       fs.writeFileSync(path.join(dir, id + '-' + index + '-end'), 'done');
       console.log(id + ':' + index);
     } finally { fs.rmdirSync(path.join(dir, 'slot-' + slot)); }
@@ -118,7 +120,7 @@ test("parallel checks overlap within exact bounds, retain every in-flight intent
   const original = product(f);
   // Bound stalled barriers through the supervisor, not a peer-start timing assertion.
   const plan = planFor(f, { executionLimits: { validationMs: 120000 } });
-  const result = apply(f, plan);
+  const result = applyReported(t, f, plan);
   assert.equal(result.validation.success, true, JSON.stringify(result.validation.results.map((r) =>
     ({ id: r.id, checks: r.checks.map((c) => ({ status: c.status, stderr: c.stderr })) }))));
   assert.deepEqual(result.validation.results.map((r) => r.checks.map((c) => c.stdout.trim())),
@@ -270,37 +272,14 @@ test("parallel ref drift preserves all command outputs and stops later checks wi
   const graph = state.load(f.ctx, "example");
   const next = command(`require('node:fs').writeFileSync(${JSON.stringify(later)}, 'incorrect replay');`);
   configure(f, { a: [command(`
-    const fs = require('node:fs');
-    while(!fs.existsSync(${JSON.stringify(marker)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
+    ${waitFor(marker)}
+    ${step("update ref")}
     require('node:child_process').execFileSync('git',['update-ref',${JSON.stringify("refs/heads/" + graph.nodes[0].branch)},${JSON.stringify(f.base)}]);
     console.log('a observed output');
-  `), next], b: [command(`require('node:fs').writeFileSync(${JSON.stringify(marker)},'started');
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,300); console.log('b observed output');`), next] });
+  `), next], b: [command(`${mark(marker)}
+    ${pause(300)} console.log('b observed output');`), next] });
   const original = state.load(f.ctx, "example"), plan = planFor(f, { executionLimits: { validationMs: 120000 } });
-  try {
-    assert.throws(() => apply(f, plan), /observations changed/);
-  } catch (error) {
-    t.diagnostic(JSON.stringify({ peerStarted: fs.existsSync(marker), laterStarted: fs.existsSync(later) }));
-    try {
-      const retained = journal(f, plan);
-      t.diagnostic(JSON.stringify({ results: retained.validationResults.map(({ id, checks }) => ({ id,
-        checks: checks.map(({ index, status, exitCode, stdout, stderr, error }) =>
-          ({ index, status, exitCode, stdout, stderr, error })),
-      })) }));
-      for (const [id, pending] of Object.entries(retained.pendingValidations ?? {})) {
-        const evidence = { id, index: pending.index, execution: pending.execution?.directory };
-        if (evidence.execution) for (const name of ["started.json", "outcome.json", "supervisor-failure.json",
-          "stdout", "stderr", "supervisor.stdout", "supervisor.stderr"]) {
-          try { evidence[name] = fs.readFileSync(path.join(evidence.execution, name), "utf8"); }
-          catch (readError) { evidence[name] = { error: readError.message }; }
-        }
-        t.diagnostic(JSON.stringify(evidence));
-      }
-    } catch (diagnosticError) {
-      t.diagnostic(`Cannot collect retained validation diagnostics: ${diagnosticError.message}`);
-    }
-    throw error;
-  }
+  assert.throws(() => applyReported(t, f, plan, /observations changed/), /observations changed/);
   const retained = journal(f, plan);
   assert.deepEqual(Object.keys(retained.pendingValidations), ["a", "b"]);
   assert.ok(retained.validationResults.every((r) => r.checks.length === 1 && r.checks[0].stdout.includes(r.id + " observed output")));
@@ -387,8 +366,6 @@ test("coordinator death terminates every owned parallel command before unlock an
 });
 
 const rolling = { ...policy, scheduling: "rolling" };
-const waitFor = (file) => `while(!require('node:fs').existsSync(${JSON.stringify(file)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);`;
-const mark = (file) => `require('node:fs').writeFileSync(${JSON.stringify(file)},'done');`;
 
 test("rolling dispatch pins its scheduling policy and rejects unknown scheduling", (t) => {
   const f = setup(t, ["a"]);
@@ -435,7 +412,7 @@ test("rolling dispatch advances other commands and nodes while a slower command 
   const before = product(f);
   // The deadline bounds a regression to wave barriers; it is not a timing assertion.
   const plan = planFor(f, { validationConcurrency: rolling, executionLimits: { validationMs: 60000 } });
-  const result = apply(f, plan);
+  const result = applyReported(t, f, plan);
   assert.equal(result.validation.success, true, JSON.stringify(result.validation.results.map((r) =>
     r.checks.map((c) => ({ status: c.status, stderr: c.stderr })))));
   assert.deepEqual(result.validation.results.map((r) => r.checks.map((c) => c.stdout.trim())), [["a"], ["b0", "b1"], ["c"]]);
@@ -460,7 +437,7 @@ test("rolling warm dispatch hands released workers to queued nodes and waits for
   const environment = { mode: "warm", maxWorkers: 2, maxCacheBytes: 10000, identity: "rolling-fixture",
     inputPaths: [], caches: [".build"], reuse: [] };
   configure(f, Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, [cache]])));
-  const result = apply(f, planFor(f, { validationConcurrency: rolling, validationEnvironment: environment, executionLimits: { validationMs: 60000 } }));
+  const result = applyReported(t, f, planFor(f, { validationConcurrency: rolling, validationEnvironment: environment, executionLimits: { validationMs: 60000 } }));
   assert.equal(result.validation.success, true);
   assert.deepEqual(result.validation.results.map((r) => r.worker), [0, 1, 1, 1]);
   assert.deepEqual(result.validation.results.map((r) => JSON.parse(r.checks[0].stdout).reused), [false, false, true, true]);
@@ -470,7 +447,7 @@ test("rolling warm dispatch hands released workers to queued nodes and waits for
   const gate = path.join(g.dir, "b-failed");
   const contention = command(`${node} if (id === 'a') { ${waitFor(gate)} } if (id === 'b') { ${mark(gate)} process.exit(7); }`);
   configure(g, Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, [contention]])));
-  const contended = apply(g, planFor(g, { validationConcurrency: rolling, executionLimits: { validationMs: 60000 }, validationEnvironment: { ...environment,
+  const contended = applyReported(t, g, planFor(g, { validationConcurrency: rolling, executionLimits: { validationMs: 60000 }, validationEnvironment: { ...environment,
     caches: [], maxCacheBytes: 0, identity: "rolling-contention" } }));
   assert.deepEqual(contended.validation.results.map((r) => r.status), ["passed", "failed", "passed", "passed"]);
   assert.deepEqual(contended.validation.results.map((r) => r.worker), [0, 1, 0, 0]);
@@ -483,13 +460,14 @@ test("rolling dispatch stops further dispatch on drift while started commands fi
   const graph = state.load(f.ctx, "example");
   const never = command(mark(later));
   configure(f, { a: [command(`${waitFor(marker)}
+    ${step("update ref")}
     require('node:child_process').execFileSync('git',['update-ref',${JSON.stringify("refs/heads/" + graph.nodes[0].branch)},${JSON.stringify(f.base)}]);
     console.log('a observed output');`), never],
-  b: [command(`${mark(marker)} Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500); console.log('b observed output');`), never],
+  b: [command(`${mark(marker)} ${pause(500)} console.log('b observed output');`), never],
   c: [never] });
   const original = state.load(f.ctx, "example");
   const plan = planFor(f, { validationConcurrency: rolling, executionLimits: { validationMs: 60000 } });
-  assert.throws(() => apply(f, plan), /observations changed/);
+  assert.throws(() => applyReported(t, f, plan, /observations changed/), /observations changed/);
   const retained = journal(f, plan);
   assert.deepEqual(Object.keys(retained.pendingValidations).sort(), ["a", "b"]);
   assert.ok(retained.validationResults.slice(0, 2).every((r) => r.checks.length === 1 &&

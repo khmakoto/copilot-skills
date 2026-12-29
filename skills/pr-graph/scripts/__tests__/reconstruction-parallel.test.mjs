@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { fixture, git, cli } from "./fixtures.mjs";
+import { fixture, git, cli, reportStall, step, waitFor as tracedWait } from "./fixtures.mjs";
 import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
 import { executionStopped } from "../lib/execution.mjs";
@@ -81,26 +81,29 @@ for (const [name, validationConcurrency] of Object.entries({ waves, rolling })) 
       for (let n = 0; n < 2; n++) try { fs.mkdirSync(${JSON.stringify(at("slot-"))} + n); slot = n; break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
       if (slot === undefined) throw Error('concurrency limit exceeded');
       try {
+        ${step("read lock")}
         const lock = JSON.parse(fs.readFileSync(${JSON.stringify(state.mutationLockFile(f.ctx, "example"))}, 'utf8'));
         const own = (lock.execution.executions || [lock.execution]).find((e) => e.cwd === process.cwd());
         const intent = JSON.parse(fs.readFileSync(require('node:path').join(own.directory, 'intent.json'), 'utf8'));
         if (intent.action !== 'split') throw Error('wrong action');
+        ${step("read refs")}
         if (run('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads/') !== ${JSON.stringify(before)}) throw Error('refs written before checks');
         if (${index} && !fs.existsSync(${JSON.stringify(at(`${id}-${index - 1}`))})) throw Error('command order');
         fs.writeFileSync(${JSON.stringify(at(`${id}-${index}-ready`))}, 'ready');
         ${body}
         fs.writeFileSync(${JSON.stringify(at(`${id}-${index}`))}, 'done');
+        ${step("read head")}
         console.log(run('rev-parse', 'HEAD'));
       } finally { fs.rmdirSync(${JSON.stringify(at("slot-"))} + slot); }`);
     const [a, b, c] = f.spec.nodes;
     // Rolling lets c start while a is still active; waves only pairs a with b.
-    a.validations = [check("a", 0, waitFor(at("b-0-ready")) + (name === "rolling" ? waitFor(at("c-0")) : ""))];
-    b.validations = [check("b", 0, waitFor(at("a-0-ready"))), check("b", 1, "")];
+    a.validations = [check("a", 0, tracedWait(at("b-0-ready")) + (name === "rolling" ? tracedWait(at("c-0")) : ""))];
+    b.validations = [check("b", 0, tracedWait(at("a-0-ready"))), check("b", 1, "")];
     c.validations = [check("c", 0, name === "waves"
       ? `if (!fs.existsSync(${JSON.stringify(at("b-1"))})) throw Error('unbounded wave');` : "")];
     for (const node of f.spec.nodes) node.validationReason = null;
     const plan = split(f, { validationConcurrency });
-    const { graph } = apply(f, plan);
+    const { graph } = reportStall(t, () => apply(f, plan), () => journal(f, plan));
     const retained = journal(f, plan);
     assert.deepEqual(retained.pendingValidations, {});
     for (const result of retained.validationResults) {

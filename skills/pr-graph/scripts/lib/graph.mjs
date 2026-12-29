@@ -145,6 +145,12 @@ function graphQueries(graph) {
   return queries;
 }
 
+/** Commits needed to reproduce a node's own change and any original a resolution replaced. */
+export function changeCommits(node) {
+  return [node.change, ...(node.resolvedChanges ?? []).map((item) => item.original)]
+    .flatMap((change) => [change.base, change.head]);
+}
+
 export function topological(graph) {
   return [...graphQueries(graph).ordered];
 }

@@ -395,6 +395,11 @@ function advancedLanding(t, { rewrite = false } = {}) {
 
 test("append-only sync records a merged head that extends the recorded source", (t) => {
   const f = advancedLanding(t);
+  const recorded = structuredClone(f.before);
+  const { change } = recorded.nodes[0];
+  recorded.nodes[0].resolvedChanges = [{ operation: "1".repeat(64), resolution: "2".repeat(64),
+    original: change, recorded: change.fingerprint }];
+  save(f.ctx, recorded);
   const plan = f.plan();
   assert.deepEqual(plan.landingAdvances, [{ node: "a", pr: f.a.pr.id, recordedHead: f.a.head,
     mergedHead: f.merged, recordedBase: f.a.base, mergedBase: f.a.base, landing: f.landing,
@@ -404,6 +409,7 @@ test("append-only sync records a merged head that extends the recorded source", 
   assert.deepEqual(a.landing, { commit: f.landing, source: f.merged, target: "trunk", strategy: "provider" });
   assert.equal(a.head, f.merged);
   assert.match(a.change.patch, /late\.txt/);
+  assert.equal(a.resolvedChanges, undefined);
   assert.equal(git(f.root, "rev-parse", a.branch), f.merged);
   assert.equal(b.baseBranch, "trunk");
   for (const [index, node] of [b, c].entries()) {

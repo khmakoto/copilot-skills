@@ -2,6 +2,7 @@ import { digest, eligible, requireValue, withGraphQuerySnapshot } from "./graph.
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { normalizeChange } from "./changes.mjs";
+import { dropStaleResolvedChanges } from "./resolved-changes.mjs";
 import { effectivePolicy } from "./publication.mjs";
 
 const diffOptions = ["--binary", "--full-index", "--no-ext-diff", "--no-textconv",
@@ -156,6 +157,9 @@ export function planMove(ctx, previous, graph, spec, prs) {
     from.change = ownChange(oldFrom.base, [remaining], `Cannot separate the selected content from ${from.id}`);
     to.change = ownChange(base, [oldTo.change.patch, moved],
       `Destination ${to.id} cannot carry the selected content without other changes`);
+
+    dropStaleResolvedChanges(from);
+    dropStaleResolvedChanges(to);
 
     const run = fork();
     const trees = new Map();
