@@ -280,7 +280,10 @@ integration merges. Local source/helper refs must already match the approved
 snapshots: the plan cannot move them. Graph identity, target, helper namespace,
 membership, dependencies, base branches, retirement and landing receipts remain
 unchanged. Heads and bases may only remain equal or advance by ancestry.
-New landings, including `--landings-only`, are not supported under this policy.
+Adoption cannot record new landings under this policy, including with
+`--landings-only`: later reconstruction still needs the original prerequisites.
+Use [append-only sync](lifecycle-commands.md#landings-with-commits-the-graph-did-not-record)
+instead, which also accepts a merged head that only adds commits.
 
 Application rechecks these restrictions and live target ancestry against both
 the pinned snapshot and the planning observation. It retains prior snapshots,

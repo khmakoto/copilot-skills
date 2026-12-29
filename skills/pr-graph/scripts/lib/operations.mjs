@@ -5,7 +5,8 @@ import {
   changeCommits, digest, requireValue, validateGraph, topological, eligible, helperBranch,
   integrationFreshness, selectNodes, withGraphQuerySnapshot,
 } from "./graph.mjs";
-import { restoreApprovedChanges, transferableResolutions } from "./resolved-changes.mjs";
+import { normalizeChange } from "./changes.mjs";
+import { dropStaleResolvedChanges, restoreApprovedChanges, transferableResolutions } from "./resolved-changes.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
 import { executionFile, executionLimits, withExecution } from "./execution.mjs";
@@ -27,7 +28,7 @@ import { assertShareable } from "./state-location.mjs";
 const now = (ctx) => ctx.now?.() ?? Date.now();
 
 const { actionHandler, preparePlan, validateApprovedPlan, supersede, refreshFooters, backup } = createActionRegistry({
-  mergeBase, ancestor, snapshotFreshness, fetchObservation, permitsForwardTarget,
+  mergeBase, ancestor, snapshotFreshness, fetchObservation, permitsForwardTarget, landingAdvances,
   verifyFreshnessInputs, freshnessReport, getProvider, nodeById, graphRefs, observe,
   validationIO, warnings, worktreePath, planWorktreeReuse, requireWorktreeOwner,
   validatePublicationNodes, seal, saveJournal, fetchRemote, localCurrent,
@@ -177,7 +178,36 @@ function validationIO(ctx) {
   };
 }
 
-function reconcile(ctx, graph, facts, target, previous) {
+// A merged source may contain commits the graph never recorded. Prove they only extend the recorded head.
+function landingAdvance(ctx, node, current) {
+  const available = (sha) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha ?? "") &&
+    git.git(ctx.root, ["cat-file", "-e", `${sha}^{commit}`], undefined, true).status === 0;
+  requireValue(node.head === node.pr.head && current.id === node.pr.id && current.branch === node.branch,
+    `Merged PR has an unexpected or unpublished source change: ${node.id}.`);
+  requireValue(available(current.head) && available(current.landing),
+    `Merged source or landing commit is unavailable locally: ${node.id}; fetch both and replan.`);
+  requireValue(git.ancestor(ctx.root, node.head, current.head),
+    `Merged PR source does not descend from the recorded head: ${node.id}.`);
+  requireValue(!git.ancestor(ctx.root, current.head, `${current.landing}^1`) && current.head !== current.landing,
+    `Merged own-change base is ambiguous: ${node.id}.`);
+  const base = git.out(ctx.root, ["merge-base", current.head, `${current.landing}^1`]);
+  requireValue(git.ancestor(ctx.root, node.base, base),
+    `Merged own-change base does not descend from the recorded base: ${node.id}.`);
+  return {
+    node: node.id, pr: current.id, recordedHead: node.head, mergedHead: current.head,
+    recordedBase: node.base, mergedBase: base, landing: current.landing,
+    addedCommits: git.out(ctx.root, ["rev-list", "--reverse", `${node.head}..${current.head}`]).split("\n"),
+  };
+}
+
+function landingAdvances(ctx, graph, facts) {
+  if (graph.historyPolicy !== "append-only") return [];
+  return topological(graph).filter((node) => !node.landing && !node.retired && node.pr && node.head &&
+    facts.prs[node.id]?.state === "merged" && facts.prs[node.id].head !== node.head)
+    .map((node) => landingAdvance(ctx, node, facts.prs[node.id]));
+}
+
+function reconcile(ctx, graph, facts, target, previous, advances = []) {
   for (const node of topological(graph)) {
     if (node.landing) {
       requireValue(node.landing.target === graph.target && git.ancestor(ctx.root, node.landing.commit, target),
@@ -195,11 +225,21 @@ function reconcile(ctx, graph, facts, target, previous) {
     if (current.state === "merged" && !node.landing) {
       requireValue(eligible(graph, node) && current.baseBranch === graph.target,
         `Out-of-order or helper-target merge: ${node.id}; reconcile explicitly.`);
-      requireValue(current.head === node.head && current.head === node.pr.head,
-        `Merged PR has an unexpected or unpublished source change: ${node.id}.`);
+      const advance = advances.find((item) => item.node === node.id);
+      requireValue(advance ? digest(advance) === digest(landingAdvance(ctx, node, current)) :
+        current.head === node.head && current.head === node.pr.head,
+      `Merged PR has an unexpected or unpublished source change: ${node.id}.`);
       requireValue(current.landing && git.ancestor(ctx.root, current.landing, target),
         `PR ${node.id} did not land in the integration branch.`);
       node.landing = { commit: current.landing, source: current.head, target: graph.target, strategy: "provider" };
+      if (advance) {
+        node.head = advance.mergedHead;
+        node.base = advance.mergedBase;
+        node.change = normalizeChange(ctx.root, { base: node.base, head: node.head });
+        dropStaleResolvedChanges(node);
+        node.validation = null;
+        node.ready = false;
+      }
     } else if (current.state === "open") {
       requireValue(current.head === node.pr.head, `External PR content change: ${node.id}; adopt explicitly.`);
       requireValue(current.baseBranch === node.pr.baseBranch, `External PR retarget: ${node.id}; reconcile explicitly.`);
@@ -761,7 +801,7 @@ function executeGraph(ctx, plan, journal) {
   verifyFacts(ctx, plan, provider, journal);
   const target = git.commitId(ctx.root, plan.target);
   const previous = state.load(ctx, graph.id, true);
-  reconcile(ctx, graph, facts, target, handler.effects.shape ? previous : null);
+  reconcile(ctx, graph, facts, target, handler.effects.shape ? previous : null, plan.landingAdvances);
   checkFreezePlan(previous, { ...plan, graph });
   const execution = { ctx, plan, journal, graph, provider, target, previous };
   handler.beforeWorktree?.(execution);

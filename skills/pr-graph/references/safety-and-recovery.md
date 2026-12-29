@@ -546,7 +546,9 @@ Graph identity, target, namespace, membership, edges, base branches, retirement
 and landing receipts stay unchanged. Recorded heads and bases may only advance
 by ancestry. Application rechecks these restrictions and that the live target
 descends from both the pinned snapshot and the target observed during planning.
-New landings, including `--landings-only`, remain unsupported in this mode.
+Adoption cannot record new landings in this mode, including with
+`--landings-only`; use
+[append-only sync](lifecycle-commands.md#landings-with-commits-the-graph-did-not-record).
 General adoption retains its separate approval gate, including under auto mode.
 
 Application preserves the full previous manifest in its journal, pins old/new

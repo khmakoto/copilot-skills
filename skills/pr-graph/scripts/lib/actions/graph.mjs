@@ -131,7 +131,7 @@ export function createGraphActions(io) {
   }
 
   function prepareGraphPlan(ctx, action, options = {}) {
-    const { snapshotFreshness, fetchObservation, permitsForwardTarget, freshnessReport,
+    const { snapshotFreshness, fetchObservation, permitsForwardTarget, landingAdvances, freshnessReport,
       getProvider, nodeById, observe, warnings, planWorktreeReuse, validatePublicationNodes,
       seal, now, SHAPE, FORWARD_TARGET } = io;
     const localOnly = options.localOnly === true;
@@ -310,6 +310,7 @@ export function createGraphActions(io) {
         "Explicit local landing mappings require a locally managed eligible node.");
       requireValue(git.ancestor(ctx.root, landing, target), "Recorded commit is not in the intended integration branch.");
     }
+    const advances = action === "sync" ? landingAdvances(ctx, graph, facts) : [];
     const strategy = options.strategy ?? "merge";
     requireValue(["merge", "squash", "rebase"].includes(strategy), "Invalid merge strategy.");
     const remoteAction = !localOnly && ["publish", "sync", "retarget", "ready", "merge", "describe"].includes(action);
@@ -362,6 +363,7 @@ export function createGraphActions(io) {
       ...(absorption ? { absorption } : {}),
       ...(move ? { move } : {}),
       ...(sourceRepairs ? { sourceRepairs } : {}),
+      ...(advances.length ? { landingAdvances: advances } : {}),
       ...(fetched ? { fetchObservation: fetched } : {}),
       freshness: freshnessReport(ctx, graph, facts),
       description: action === "describe" ? options.body : null,
@@ -400,6 +402,9 @@ export function createGraphActions(io) {
         ...(!FORWARD_TARGET.has(action) && permitsForwardTarget(ctx, { action, graph, target, selection })
           ? [`Permit forward-only movement of ${graph.target} until ${new Date(graph.integration.verifiedAt + MAIN_FRESHNESS_MS).toISOString()}; retain the approved authored snapshot and local target ref. Merge never uses this grace.`] : []),
         ...(options.commitTrailers ? [`Append these exact trailers to reconstruction commit messages, not PR titles:\n${options.commitTrailers.join("\n")}`] : []),
+        ...(advances.length ? [{ landingAdvances: advances },
+          "Record each listed provider-confirmed landing at its merged head, including the added commits the graph had not recorded. Replace that node's recorded head, base and own change and clear its validation; do not move its branches. Its previous snapshot stays in the operation history.",
+        ] : []),
         ...(sourceRepairs ? [{ sourceRepairs },
           sourceRepairs.some((repair) => repair.earlyChange)
             ? "Commit only the pinned disjoint early source repair through normal hooks before original composition. Retain the prepared commits and an original combined-tree proof excluding that exact preparation, then apply remaining repairs through hooks and verify the entire amended graph against the corrected tree. Preserve identities, edges and other owners; no hosted or backup writes."
