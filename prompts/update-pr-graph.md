@@ -96,9 +96,9 @@ cleanup. This worker policy does not apply to reconstruction validation.
 Prefer bounded parallel standalone checks when multiple nodes have checks and
 the agent verifies command, hook and shared-resource safety under the YOLO
 contract. The user does not need to request parallel execution. Normally use a
-limit of 2 within node and resource budgets. Use serial execution for unknown
-safety, insufficient resources, one executable node or a serial request. The
-helper remains serial without a policy. An exact
+limit of 2 within node and resource budgets. Use serial execution when safety is
+unknown, resources are insufficient, only one node has checks or the user
+requests it. The helper remains serial without a policy. An exact
 `--validation-concurrency <json>` plan must record the limit and the command,
 hook and shared-resource assumptions. New plans use rolling scheduling by
 default, so a finished check frees its slot for queued work. Older saved plans

@@ -26,12 +26,11 @@ label affected nodes **validation pending**. An existing non-draft pull request
 does not make a node review-ready. After mutation, approve a separate
 `plan validate --select <selector>` for the exact resulting pending heads.
 Changed inputs require a new plan. The helper collects check failures when the
-worktree stays clean. The helper stops if identities change or worktree safety
-checks fail.
-The helper clears pending markers for passing nodes. It marks unsuccessful
+worktree stays clean. It stops if identities change or worktree safety checks
+fail. The helper clears pending markers for passing nodes. It marks unsuccessful
 nodes as failed and leaves them unvalidated. Validation alone never grants
-readiness, merge permission or a freshness extension.
-See the [full deferral contract](../../skills/pr-graph/references/validation.md#explicit-publish-first-validate-last-plans)
+readiness, merge permission or a freshness extension. See the [full deferral
+contract](../../skills/pr-graph/references/validation.md#explicit-publish-first-validate-last-plans)
 for accepted allocation actions, selection and approval requirements.
 
 ## Standalone validation

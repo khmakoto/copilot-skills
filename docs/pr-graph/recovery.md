@@ -139,7 +139,7 @@ healthy. See the
 
 Only `status` accepts `--offline`. Online commands still run their normal
 checks. The report does not renew freshness or authorize recovery, continuation
-or retries. Use live readback to investigate unknown remote effects. Subsequent
+or retries. Use live readback to investigate unknown remote effects. Later
 operations still require normal observations and exact approvals.
 
 ### Retained storage inventory
@@ -166,11 +166,12 @@ The scan is not an atomic snapshot, even when complete. It does not verify
 operation success.
 
 Unreferenced candidates and temporary files are still evidence.
-**This report does not identify files as safe to delete or authorize cleanup.**
-The command needs no saved graph, authentication or freshness preflight.
-It rejects graph filters and execution limits. It does not write or repair
-state, migrate records, run garbage collection or change retention rules. See the
-[full accounting contract](../../skills/pr-graph/references/commands.md#retained-storage-inventory).
+**This report does not show which files are safe to delete, and it does not
+authorize cleanup.** The command needs no saved graph, authentication or
+freshness preflight. It rejects graph filters and execution limits. It does not
+write or repair state, migrate records, run garbage collection or change
+retention rules. See the [full accounting
+contract](../../skills/pr-graph/references/commands.md#retained-storage-inventory).
 
 ### Shared state location
 
@@ -262,6 +263,24 @@ does not run hooks, refresh the index, stage files, create commits, repair journ
 or change Git references. Neither form authorizes resolution or continuation.
 Normal exact recovery approvals still apply. JSON is the default. See the
 [report fields and observation limits](../../skills/pr-graph/references/commands.md#retained-conflict-evidence).
+
+### Recorded conflict resolutions
+
+The helper replays each node's recorded own change whenever it rebuilds a graph.
+When you approve a conflict resolution, the plan shows the complete own change
+that will replace the recorded one. The helper saves it only after the operation
+passes its checks and proves that every affected node tree and the combined tree
+stay the same. Later operations then replay the resolved change.
+
+The plan or result explains when the original stays recorded instead. Common
+reasons are a review freeze, a conflict with an independent sibling, or a
+resolution that would change another tree. The same conflict can then recur.
+Failed or aborted operations record nothing.
+
+The helper keeps the original change with the node. History and interdiff show
+the replacement, and undo of an eligible local operation restores it. New
+conflicts still need approval. See the
+[complete contract](../../skills/pr-graph/references/safety-and-recovery.md#recording-a-resolution-in-the-nodes-own-change).
 
 ### Reconstruction and retained worktrees
 
@@ -416,7 +435,7 @@ transaction. It never pushes, edits pull requests, changes integration branches
 or worktrees, uploads backups or executes imported commands.
 It clears imported validation commands and results, readiness, freshness
 timestamps, and composition evidence.
-Configure validation before subsequent source-changing operations. Resume
+Configure validation before later operations that change source. Resume
 interrupted imports with `continue` and the original operation identifier and
 approval digest.
 

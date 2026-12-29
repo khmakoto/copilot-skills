@@ -38,8 +38,7 @@ retry alone does not prove that a failure is unrelated or flaky.
 The skill presents one root cause at a time for triage. Discovery is read-only.
 Local reproduction, fixes, and remote reruns each require separate approval.
 Diagnose-only mode makes no changes and runs no retries. Reports distinguish
-local validation from hosted results. They distinguish queued reruns from
-completed checks.
+local validation from hosted results, and queued reruns from completed checks.
 
 ```text
 /ci-triage <pull-request-url | run-url | failing-command> [diagnose-only] [scope or constraints]
@@ -223,14 +222,20 @@ The helper updates no product or helper Git references and makes no hosted write
 until all conflicts and final whole-graph checks pass.
 See [recovery details](pr-graph/recovery.md#retained-conflict-evidence).
 
+After an approved conflict resolution passes every final check, the helper
+records it as the node's own change, so later operations do not repeat the
+conflict. The approval plan shows the exact new change. Frozen nodes and
+conflicts between independent siblings keep their original change. See
+[recorded resolutions](pr-graph/recovery.md#recorded-conflict-resolutions).
+
 The read-only `conflicts` command decodes a retained operation's conflict inputs
 into exact paths, index stages, object identifiers and modes. By default, the
 command reads only retained state. Add `--inspect-worktree` to inspect the owned
 worktree's current index and check local object availability. The report keeps
 these observations separate from recorded inputs. Neither form requires a
-freshness preflight. Neither fetches objects, refreshes the index or authorizes
-resolution, reuse or continuation. See
-[retained conflict evidence](pr-graph/recovery.md#retained-conflict-evidence).
+freshness preflight, fetches objects, refreshes the index or authorizes
+resolution, reuse or continuation. See [retained conflict
+evidence](pr-graph/recovery.md#retained-conflict-evidence).
 
 The helper stores immutable payloads by digest. Local journals and snapshots
 share these payloads. The helper reads legacy inline state. Older helpers cannot
@@ -454,8 +459,7 @@ repository evidence. It records access permissions and limits on retained data.
 The agent stops the operation if intent or destinations are missing or
 ambiguous. It also stops if remote effects remain unresolved. The helper still
 requires exact plans, approval digests, freshness, validation, hooks and
-provider policies. `--yolo` is not a helper flag. Without a session-wide grant,
-its permission ends with this task and invocation. It never applies to other
+provider policies. `--yolo` is not a helper flag. It never applies to other
 skills. YOLO mode does not broaden ordinary `--auto`. See the [complete
 matrix](../skills/pr-graph/references/yolo-mode.md) and
 [examples](pr-graph/authorization.md#yolo-mode).

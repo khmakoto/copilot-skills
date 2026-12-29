@@ -55,10 +55,10 @@ semantic equivalence or merge safety. See the
 ## Historical whole-graph view
 
 Use `view --graph <id> --operation <operation-digest> --side before|after`
-to inspect the complete graph at one exact retained operation. Select the full
-operation digest and one side explicitly. Output defaults to text. Use
-`--format json` for the complete recorded graph, snapshot identity and evidence
-report. Ordinary `view --graph <id>` inspects live state.
+to inspect the complete graph at one exact retained operation. Supply the full
+operation digest and one side. Output defaults to text. Use `--format json` for
+the complete recorded graph, snapshot identity and evidence report. Ordinary
+`view --graph <id>` inspects live state.
 
 The historical view shows dependencies, titles, recorded branches and pull request
 metadata. It includes retired nodes, landings and records of splits and folds.
@@ -70,13 +70,13 @@ records.
 Conflicting snapshots and unknown operation identifiers are errors.
 The helper does not select the newest snapshot or substitute the current graph.
 
-Historical graph inspection requires no freshness preflight. The command
-requires no hosting authentication or local Git objects. It does not query the
-network, fetch, run checks, write state, or change Git references, indexes or
-worktrees. It does not restore or repair anything.
-Historical pull request metadata, branches, checks and policies do not verify
-current identities, validation or readiness. They do not authorize merging. See the
-[historical view contract](../../skills/pr-graph/references/commands.md#historical-whole-graph-view).
+The command requires no freshness preflight, hosting authentication or local Git
+objects. It does not query the network, fetch, run checks, write state, or
+change Git references, indexes or worktrees. It does not restore or repair
+anything. Historical pull request metadata, branches, checks and policies do not
+verify current identities, validation or readiness. They do not authorize
+merging. See the [historical view
+contract](../../skills/pr-graph/references/commands.md#historical-whole-graph-view).
 
 ## Divergent logical-node versions
 
@@ -142,10 +142,10 @@ It separates the planned graph and intended effects from execution records.
 Use matching publication receipts for individual nodes to verify partial
 publication after an interruption. Attempted remote writes, reference records
 and pull request responses alone do not prove that publication succeeded.
-The helper may write a receipt before saving the resulting graph.
-That receipt does not prove that the helper saved the graph.
-The report lists gaps for missing or legacy snapshots, unavailable objects and
-unmatched receipts. It does not infer success from incomplete evidence.
+The helper may write a receipt before saving the resulting graph, so the receipt
+does not prove that the helper saved the graph. The report lists gaps for
+missing or legacy snapshots, unavailable objects and unmatched receipts. It does
+not infer success from incomplete evidence.
 
 Inspection preserves worktrees, indexes, Git references and operation state.
 It does not fetch, repair, run checks, publish or renew freshness. It cannot undo

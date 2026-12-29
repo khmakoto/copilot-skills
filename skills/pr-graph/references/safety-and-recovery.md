@@ -276,6 +276,68 @@ includes these exact node worktrees, refuses dirty/changed ones and never forces
 removal. Abort preserves them and their unresolved indexes. Separate worktrees
 are not sandboxes and do not authorize setup, conflict fixes or extra effects.
 
+### Recording a resolution in the node's own change
+
+Reconstruction replays each node's recorded own change. After an operation
+proves an approved resolution, the helper records the resolved diff as that
+node's own change, so later reshapes, moves, localization, publication and
+restore do not repeat the conflict. This is the default for graph
+reconstruction actions and needs no option.
+
+The exact `resolve` plan discloses the outcome before approval:
+
+- `recordedChange` contains the node, the `previous` own-change fingerprint and
+  the complete new `change` (base, patch and fingerprint). Its
+  `recordOwnChange` effect summarizes these values. Review it as part of the fix.
+- `keptChange` gives the reason the original own change stays recorded. The
+  resolution still completes the current operation.
+
+The original stays recorded when:
+
+- An unreleased review freeze of either mode protects the node. The helper never
+  releases or bypasses a freeze. Unfreeze separately before a sync to record a
+  later resolution.
+- Changes outside the node's prerequisites, such as an independent sibling's,
+  preceded it in the conflicting composition. The resolution then combines
+  several changes and is not solely that node's own change.
+- The operation reproduces earlier source: append-only proofs of recorded
+  source, or a source repair's original version of its owner.
+- Selective publication would change an unselected node.
+- The action is `restore` or `record-landing`, or the resolution accepts a
+  hook-created commit or tree-bound recovery rather than a conflicted patch.
+
+Recording happens only after the operation's full-tree proofs, freeze checks and
+required validation succeed. The helper then replays the affected nodes with the
+new changes in isolated object views. Every affected prerequisite tree, node
+tree and the combined tree must be identical. A resolution that fails this proof
+keeps its original change without failing the operation. Heads, bases, commits
+and validation receipts do not change, and hooks do not run again. The result and
+`inspect` report `recordedResolutions` with `recorded` and `kept` entries.
+Failed and aborted operations record nothing.
+
+The node's `resolvedChanges` retains each replaced original with its operation
+and `resolve` approval. History and interdiff show the replacement as an
+own-change edit; undo restores the earlier graph snapshot. Backups include the
+objects needed by retained originals, and publication exclusions still cover
+their content. Replacing the own change through another operation drops this
+list from the current node, while earlier graph snapshots keep it. Continuation
+rebuilds from the originally approved change, reuses its retained commits and
+records the resolution again after the same checks.
+
+An append-only sync uses the recorded change in its next original-source proof,
+which must reproduce the same tree. With `sourceRepairs`, a resolution of the
+repaired change can be recorded; the retained original is then the repaired
+version from the approved plan.
+
+A `--reuse-worktree` successor lists transferable approved resolutions in
+`reuseWorktree.resolutions` and its effects. It records one only when the node
+still has the `previous` change and the successor passes the same proofs.
+After recording, the proven commits are also retained under the new change, so a
+later transfer reuses them without repeating hooks.
+Resolution plans saved by an earlier helper have neither field and keep the
+original change. New conflicts always pause for exact approval; a recorded
+change does not authorize another resolution.
+
 ### Reusing an approved conflict resolution
 
 In ordinary auto mode, reuse a previously human-approved matching resolution
@@ -536,7 +598,8 @@ history join cannot transfer its worktree through normal reuse.
   then `continue` using that operation's original approval digest.
 - If the helper recorded a pending patch, inspect its named tool worktree.
   Resolve semantically, stage only the proposed fix there, and create a
-  `resolve` plan. That plan includes the exact staged patch and HEAD.
+  `resolve` plan. That plan includes the exact staged patch and HEAD, and the
+  [own change it will record or the reason it keeps the original](#recording-a-resolution-in-the-nodes-own-change).
 - Approve/apply the resolution, then continue the original operation.
 - If a remote request may have succeeded before its response was recorded,
   create a `reconcile` plan. It shows observed refs and PRs, including

@@ -208,8 +208,7 @@ retired or landed endpoints. It retains those nodes as context.
 
 Within one saved-graph snapshot, the helper reuses indexes and unchanged closure
 facts. It does not reuse them after later edits. Each edge still gets its full
-report. Reports for individual edge removals do not describe their combined
-effects. See the [scaling measurements and
+report. See the [scaling measurements and
 limits](../../skills/pr-graph/references/dependency-advice.md#snapshot-scoped-analysis-and-scaling).
 
 The agent reviews the exact owned patches, producers, consumers and tests before
@@ -462,8 +461,8 @@ cover batched fingerprint reads under the same requirements.
 
 During preflight, the agent checks the journal to distinguish approved local
 reconstruction awaiting publication from unexplained branch changes.
-Preflight does not push or repair branches in either case. Both require helper
-planning and authorization.
+Preflight does not push or repair branches in either case. Pushes and repairs
+both require helper planning and authorization.
 
 Local-only sync does not upload images or edit descriptions.
 Selective publication refreshes only selected pull requests. Refreshes outside

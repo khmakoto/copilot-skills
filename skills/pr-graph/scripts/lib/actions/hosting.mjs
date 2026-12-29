@@ -1,4 +1,4 @@
-import { digest, requireValue, topological, eligible, footer, updateFooter } from "../graph.mjs";
+import { changeCommits, digest, requireValue, topological, eligible, footer, updateFooter } from "../graph.mjs";
 import * as git from "../git.mjs";
 import { requireFastForward } from "../append-only.mjs";
 import { nodeDetails, step } from "../progress.mjs";
@@ -171,7 +171,7 @@ export function createHostingActions(io) {
         const parents = [...new Set([
           journal.remote[graph.backup.branch] ?? plan.facts.remote[graph.backup.branch],
           graph.targetSha,
-          ...graph.nodes.flatMap((n) => [n.change.base, n.change.head, n.head, n.base, n.landing?.commit]),
+          ...graph.nodes.flatMap((n) => [...changeCommits(n), n.head, n.base, n.landing?.commit]),
           graph.combined,
           graph.source?.base, graph.source?.head,
         ].filter(Boolean))];

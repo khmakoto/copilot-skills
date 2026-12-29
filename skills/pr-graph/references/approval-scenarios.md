@@ -144,6 +144,16 @@ Repeat without the explicit continuation request: retain first-conflict-stop
 behavior. YOLO changes who approves in-scope fixes, not these helper gates.
 Dirty node worktrees remain preserved even under a cleanup request.
 
+### Recorded own change in a resolution approval
+
+Resolve a node's conflict with a moved target. Expect the exact `resolve` plan,
+not a separate request, to disclose the node's new own-change patch and
+fingerprint, and the final report to list it under `recordedResolutions`.
+Freeze the node and repeat: expect the plan to keep the original with the freeze
+as its reason, and no proposal under ordinary auto mode to unfreeze the node
+only for recording. Repeat with an independent-sibling conflict: neither
+sibling's own change is altered. Abort after resolving: nothing is recorded.
+
 ### Low-risk preparation during conflict stops
 
 Request an ordinary-auto sync of a chain whose second node conflicts, with

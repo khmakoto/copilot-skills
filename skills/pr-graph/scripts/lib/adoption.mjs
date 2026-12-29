@@ -1,6 +1,7 @@
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
-import { digest, requireValue, topological, eligible, helperBranch, validateGraph } from "./graph.mjs";
+import { changeCommits, digest, requireValue, topological, eligible, helperBranch, validateGraph } from "./graph.mjs";
+import { dropStaleResolvedChanges } from "./resolved-changes.mjs";
 import { normalizeChange } from "./changes.mjs";
 import { providerFor } from "./providers/index.mjs";
 import { assertFrozenObservations } from "./freezes.mjs";
@@ -174,7 +175,10 @@ export function createAdoptionPlan(ctx, options) {
         node.baseBranch = input.baseBranch;
         requireValue(git.out(ctx.root, ["merge-base", node.head, `${pr.landing}^1`]) === node.base,
           `Merged own-change base differs from the landing's target parent: ${node.id}`);
-        if (!landingsOnly) node.change = normalizeChange(ctx.root, { base: node.base, head: node.head });
+        if (!landingsOnly) {
+          node.change = normalizeChange(ctx.root, { base: node.base, head: node.head });
+          dropStaleResolvedChanges(node);
+        }
         node.landing = { commit: pr.landing, source: pr.head, target: graph.target, strategy: "provider" };
       }
     } else {
@@ -193,6 +197,7 @@ export function createAdoptionPlan(ctx, options) {
       requireValue(node.baseBranch !== graph.target || eligible(graph, node),
         `Unlanded prerequisites cannot target integration: ${node.id}`);
       node.change = normalizeChange(ctx.root, { base: node.base, head: node.head });
+      dropStaleResolvedChanges(node);
       if (node.baseBranch !== graph.target && facts.local[node.baseBranch] !== node.base) {
         requireValue(!git.occupied(ctx.root, node.baseBranch), `Branch is checked out: ${node.baseBranch}`);
         updates.push({ branch: node.baseBranch, expected: facts.local[node.baseBranch], head: node.base });
@@ -310,7 +315,7 @@ export function applyAdoptionPlan(ctx, plan) {
   journal.candidate = graph;
   state.saveJournal(ctx, journal);
   const pins = [...new Set([plan.previous.targetSha, plan.previous.combined, graph.targetSha,
-    ...plan.previous.nodes.flatMap((n) => [n.head, n.base, n.change.base, n.change.head, n.landing?.commit]),
+    ...plan.previous.nodes.flatMap((n) => [n.head, n.base, ...changeCommits(n), n.landing?.commit]),
     ...graph.nodes.flatMap((n) => [n.head, n.base, n.landing?.commit]),
   ].filter(Boolean))];
   const commands = ["start"];

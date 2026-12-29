@@ -235,7 +235,8 @@ in ordinary auto mode without another approval, including on its first reuse,
 only under the evidence checks in
 [safety and recovery](safety-and-recovery.md#reusing-an-approved-conflict-resolution).
 Review and approve a fresh current-operation `resolve` plan and digest; never
-reuse the old approval digest for a new payload. After resolution, recheck pinned inputs
+reuse the old approval digest for a new payload. That plan also covers the
+disclosed own change to record; auto mode never unfreezes a node to record one. After resolution, recheck pinned inputs
 and freshness, then resume auto mode for the remaining original task without
 asking the user to enable it again.
 
