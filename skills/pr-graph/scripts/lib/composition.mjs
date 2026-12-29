@@ -74,6 +74,17 @@ export function verifyPrefixes(journal, keys, verifyCommit) {
   }
 }
 
+export function prefixRecipes(target, nodes, execution, message) {
+  const result = [];
+  for (const node of nodes) {
+    const recipe = { version: 1, target, previous: result.at(-1)?.key ?? null, execution,
+      input: { id: node.id, change: digest(node.change), patch: digest(node.change.patch),
+        message: message(node.title) } };
+    result.push({ key: digest(recipe), recipe });
+  }
+  return result;
+}
+
 export function compositionCache(journal, {
   fingerprint, recordFingerprint = fingerprint, message, verifyCommit, verifyObjects = () => {},
   verifyCommits = (cwd, receipts) => {
@@ -86,15 +97,9 @@ export function compositionCache(journal, {
     const stats = journal.reconstruction ??= { cached: 0, inheritedCached: 0, applied: 0 };
     if (!recordOnly) stats.prefixMisses = (stats.prefixMisses ?? 0) + 1;
     if (!execution) return null;
-    const recipes = [];
-    const keys = [];
-    for (const node of nodes) {
-      const recipe = { version: 1, target, previous: keys.at(-1) ?? null, execution,
-        input: { id: node.id, change: digest(node.change), patch: digest(node.change.patch),
-          message: message(node.title) } };
-      recipes.push(recipe);
-      keys.push(digest(recipe));
-    }
+    const entries = prefixRecipes(target, nodes, execution, message);
+    const recipes = entries.map((entry) => entry.recipe);
+    const keys = entries.map((entry) => entry.key);
     const record = (index, head) => {
       const recipe = recipes[index];
       const previous = journal.compositionPrefixes?.[recipe.previous];

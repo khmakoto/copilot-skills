@@ -63,6 +63,9 @@ unchanged; journals record the ownership transfer and reject recovery/cleanup
 through an earlier owner. Source identity, HEAD, and cleanliness are leased
 before transfer. Reuse does not copy validation or renew freshness; see the
 [command reference](commands.md#reusing-a-retained-operation-worktree).
+Other later reconstruction plans copy exact evidence from a completed operation
+without any ownership transfer; see
+[automatic reuse](commands.md#automatic-reconstruction-reuse).
 
 Git refs under `refs/pr-graph/` pin original snapshots, candidate commits, and
 downloaded metadata. They are not product branches.
@@ -349,10 +352,12 @@ to the current target and prerequisite/consumer context. Matching paths or
 conflicted file blobs alone is not sufficient. Changed, missing, or uncertain
 context requires a new human-approved resolution.
 
-Prefer verified exact reconstruction receipts carried by an approved retained
-worktree transfer: unchanged parent, patch, complete requested message, and
+Prefer verified exact reconstruction receipts, pinned by the plan's
+[automatic reuse](commands.md#automatic-reconstruction-reuse) or carried by an
+approved retained worktree transfer: unchanged parent, patch, complete requested message, and
 execution fingerprint can reuse the already-committed result rather than
-reconstruct it. The helper verifies the pinned result's parent, tree, and actual
+reconstruct it. This also covers a sibling resolution that no node's own change
+records. The plan lists such resolutions for review. The helper verifies the pinned result's parent, tree, and actual
 commit message. Its execution fingerprint is bounded hook/configuration and
 runtime evidence, not proof of external tooling or consumer behavior; if those
 changed or cannot be established, do not rely on an inherited hit.

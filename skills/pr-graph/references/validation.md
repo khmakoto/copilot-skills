@@ -445,7 +445,8 @@ every child is verified stopped, only a separately approved abort can proceed.
 
 Validation worktrees remain until a separately approved worktree cleanup, which
 removes them with the operation worktree and refuses changed ones. An operation
-that created them cannot transfer its worktree through `--reuse-worktree`.
+that created them cannot transfer its worktree through `--reuse-worktree`, but
+later plans can [reuse its results](commands.md#automatic-reconstruction-reuse).
 Inspection and storage inventory list them.
 
 ```sh

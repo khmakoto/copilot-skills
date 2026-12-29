@@ -1,4 +1,5 @@
 import { digest, requireValue, selectNodes } from "../graph.mjs";
+import { validateReconstructionReuse } from "../reconstruction-reuse.mjs";
 import { reconstructionConcurrency } from "../reconstruction-validation.mjs";
 
 export function createActionSchemas(io) {
@@ -73,6 +74,7 @@ export function createActionSchemas(io) {
       ((SHAPE.has(plan.action) || ["sync", "retarget"].includes(plan.action)) &&
         plan.continueOnConflict === true && !plan.reuseWorktree),
     "Invalid approved conflict continuation.");
+    validateReconstructionReuse(plan);
     requireValue(plan.extendByMs === undefined || plan.action === "extend-freshness",
       "Freshness extensions require their own approved extend-freshness action.");
     requireValue(plan.landingAdvances === undefined || (plan.action === "sync" &&

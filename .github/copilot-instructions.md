@@ -192,6 +192,18 @@ compositions and any result whose trees differ. Code that replaces `node.change`
 must call `dropStaleResolvedChanges`; code that retains or uploads own-change
 commits must use `changeCommits`.
 
+To replay automatic reconstruction reuse across later operations, including
+sibling resolutions, changed hooks or config, damaged evidence and interruption:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/reconstruction-reuse.test.mjs
+```
+
+Plans pin exact receipts and prefixes from one completed operation; apply verifies
+them again, copies evidence only and never writes the source operation. Rejected
+evidence falls back to normal reconstruction. Set `ctx.reconstructionReuse = false`
+in fixtures that need uncached results; there is no CLI option.
+
 To replay source-repair planning/composition work counts and owner/recovery checks:
 
 ```sh
@@ -289,6 +301,8 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
 - `lib/reconstruction.mjs` owns execution fingerprints, exact reconstruction
   receipts, journal-aware patch/history application and composition-cache wiring.
   The coordinator supplies journal persistence and retains lock and recovery ownership.
+- `lib/reconstruction-reuse.mjs` selects, pins, verifies and imports exact evidence
+  from a completed operation without transferring its worktree or ownership.
 - `lib/resolved-changes.mjs` discloses the own change an approved conflict
   resolution will record, proves the re-recording leaves every affected and
   combined tree unchanged, and retains the replaced original.

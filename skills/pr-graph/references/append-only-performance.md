@@ -24,6 +24,9 @@ validation, freshness, expected-old refs and publication leases remain required.
 
 ## Replay and measurements
 
+These fixtures turn off [automatic reconstruction reuse](commands.md#automatic-reconstruction-reuse)
+to isolate each operation's own work; ordinary runs can apply fewer patches.
+
 Run from the repository root:
 
 ```sh
