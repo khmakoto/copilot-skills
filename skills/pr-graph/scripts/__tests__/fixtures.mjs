@@ -91,6 +91,10 @@ export function reportStall(t, run, readJournal, expected) {
     try {
       for (const [id, pending] of Object.entries(readJournal().pendingValidations ?? {})) {
         const evidence = { id, index: pending.index, execution: pending.execution?.directory };
+        // Creation times show which launch stage stalled: launch thread, supervisor, then command.
+        if (evidence.execution) evidence.created = Object.fromEntries(["intent.json", "supervisor.stdout", "stdout",
+          "started.json", "cancel", "outcome.json"].map((name) => [name,
+          fs.statSync(path.join(evidence.execution, name), { throwIfNoEntry: false })?.birthtimeMs ?? null]));
         if (evidence.execution) for (const name of ["started.json", "outcome.json", "supervisor-failure.json",
           "stdout", "stderr", "supervisor.stdout", "supervisor.stderr"]) {
           try {
