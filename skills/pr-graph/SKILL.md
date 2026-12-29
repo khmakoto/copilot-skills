@@ -35,7 +35,7 @@ If a reference and a summary here differ, follow the stricter rule and report it
 | Validation-last ordering, `validate`, `transform`, `localize` | [Checks workflow](references/checks-workflow.md) |
 | `publish`, PR diagrams, `sync`, append-only history, `retarget`, `ready`, `merge` | [Review workflow](references/review-workflow.md) |
 | `add`, `deps`, `split-node`, `fold`, `remove`, `absorb`, `move`, `remove-retired` | [Reshape workflow](references/reshape-workflow.md) |
-| Setup prerequisites, worktree reuse, conflicts, `resolve`, `reconcile`, `adopt`, `checkpoint`, `abort`, backup, restore, cleanup | [Recovery workflow](references/recovery-workflow.md) |
+| Setup prerequisites, worktree or automatic result reuse, conflicts, `resolve`, `reconcile`, `adopt`, `checkpoint`, `abort`, backup, restore, cleanup | [Recovery workflow](references/recovery-workflow.md) |
 | Progress and error reporting | [Progress output](references/progress-output.md) |
 | `--auto` or `--yolo` | [Auto mode](references/auto-mode.md) or [YOLO mode](references/yolo-mode.md) |
 

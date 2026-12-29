@@ -401,6 +401,12 @@ export function pin(cwd, operationId, key, sha) {
   out(cwd, ["update-ref", `refs/pr-graph/${operationId}/${key}`, sha]);
 }
 
+export function pinAll(cwd, operationId, entries) {
+  if (!entries.length) return;
+  out(cwd, ["update-ref", "--stdin"],
+    `${entries.map(([key, sha]) => `update refs/pr-graph/${operationId}/${key} ${sha}`).join("\n")}\n`);
+}
+
 export function ancestor(cwd, before, after) {
   const result = git(cwd, ["merge-base", "--is-ancestor", before, after], undefined, true);
   requireValue([0, 1].includes(result.status), result.stderr);

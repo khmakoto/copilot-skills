@@ -12,9 +12,10 @@ import { nodeDetails, step } from "../progress.mjs";
 import { planAbsorb, verifyAbsorb } from "../absorb.mjs";
 import { moveSpec, planMove } from "../move.mjs";
 import { dropStaleResolvedChanges, recordResolvedChanges } from "../resolved-changes.mjs";
+import { planReconstructionReuse, reconstructionReuseEffects } from "../reconstruction-reuse.mjs";
 import { assertFreezes } from "../freezes.mjs";
 import { outboundScope, checkOutbound } from "../publication.mjs";
-import { defineAction, SHAPE, graphRecovery } from "./contracts.mjs";
+import { defineAction, COMPOSES_PREVIOUS, SHAPE, graphRecovery } from "./contracts.mjs";
 import { nodeWorktreeId, nodeWorktreePath } from "../node-conflicts.mjs";
 import { plannedConcurrency } from "../validation-parallel.mjs";
 import { concurrencyEffects, reconstructionConcurrency, validateConcurrently } from "../reconstruction-validation.mjs";
@@ -348,6 +349,8 @@ export function createGraphActions(io) {
     const reuseWorktree = options.reuseWorktree === undefined ? null :
       planWorktreeReuse(ctx, options.reuseWorktree, graph,
         { action, ...(options.publishNodes ? { publishNodes: options.publishNodes } : {}) });
+    const reconstructionReuse = planReconstructionReuse(ctx, { graph, previous, target,
+      plan: { action, reuseWorktree, sourceRepairs, commitTrailers: options.commitTrailers } });
     const plan = {
       version: VERSION, action, repository: ctx.root, common: ctx.common,
       graph, previousDigest: previous ? digest(previous) : null, landing,
@@ -357,6 +360,7 @@ export function createGraphActions(io) {
       ...(validationConcurrency ? { validationConcurrency } : {}),
       ...(options.commitTrailers ? { commitTrailers: [...options.commitTrailers] } : {}),
       ...(reuseWorktree ? { reuseWorktree } : {}),
+      ...(reconstructionReuse ? { reconstructionReuse } : {}),
       ...(options.publishNodes ? { publishNodes: [...options.publishNodes].sort() } : {}),
       ...(selection ? { selection } : {}),
       facts, target, source, node: options.node ?? null, strategy,
@@ -418,6 +422,7 @@ export function createGraphActions(io) {
             ({ recordOwnChange: { node, previous, resolution, base: change.base, fingerprint: change.fingerprint,
               condition: "Only if this operation reuses the resolution and every affected tree stays identical." } })),
         ] : []),
+        ...reconstructionReuseEffects(reconstructionReuse),
         ...(selection ? [withGraphQuerySnapshot(graph, (queries) => ({
           requested: selection.nodes,
           prerequisites: queries.topological().filter((n) => selection.nodes.some((id) =>
@@ -772,7 +777,7 @@ export function createGraphActions(io) {
 
   function reconstructGraph({ ctx, plan, journal, graph, provider, target, previous, cwd, apply }) {
     const { saveJournal, verifyFacts } = io;
-    if (plan.sourceRepairs || ["deps", "split-node", "fold", "retarget", "absorb", "move"].includes(plan.action)) {
+    if (plan.sourceRepairs || COMPOSES_PREVIOUS.has(plan.action)) {
       const early = plan.sourceRepairs?.find((repair) => repair.earlyChange);
       if (early) {
         prepareEarlySourceRepair(ctx, journal, cwd, previous, target, early, apply);

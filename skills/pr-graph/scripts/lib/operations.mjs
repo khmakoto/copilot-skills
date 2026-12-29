@@ -13,6 +13,7 @@ import { executionFile, executionLimits, withExecution } from "./execution.mjs";
 import { verifyPrefixes } from "./composition.mjs";
 import { requireAppendOnlyAction } from "./append-only.mjs";
 import { createReconstruction, verifyReconstructionReceipt } from "./reconstruction.mjs";
+import { importReconstructions } from "./reconstruction-reuse.mjs";
 import { providerFor } from "./providers/index.mjs";
 import { nodeDetails, step } from "./progress.mjs";
 import { readPullRequests } from "./observations.mjs";
@@ -666,6 +667,7 @@ function operationDiagnostics(ctx, id, offline = false) {
           pendingValidationWorktree: j.pendingValidationWorktree ?? null,
         } : {}) }),
       ...(j.reconstruction ? { reconstruction: j.reconstruction } : {}),
+      ...(j.reconstructionReuse ? { reconstructionReuse: j.reconstructionReuse } : {}),
       ...(j.resolutionReceipts ? { resolutionReceipts: j.resolutionReceipts.length } : {}),
       ...(j.recordedResolutions ? { recordedResolutions: j.recordedResolutions } : {}),
       ...(j.worktreeReusedBy ? { worktreeReusedBy: j.worktreeReusedBy } : {}),
@@ -806,6 +808,7 @@ function executeGraph(ctx, plan, journal) {
   const execution = { ctx, plan, journal, graph, provider, target, previous };
   handler.beforeWorktree?.(execution);
   const cwd = handler.effects.worktree === false ? null : prepareWorktree(ctx, journal, target);
+  if (handler.reconstruct) importReconstructions(ctx, journal);
   const apply = ownedApply(ctx, journal);
   Object.assign(execution, { cwd, apply });
   handler.reconstruct?.(execution);

@@ -86,6 +86,8 @@ function measure(t, f, action, individual = false) {
 function setup(t, shape, scenario) {
   const f = fixture({ names: ["a", "b", "c", "d"] });
   t.after(() => f.dispose());
+  // Isolates each operation's own fingerprint and patch work from automatic evidence reuse.
+  f.ctx.reconstructionReuse = false;
   for (const [i, node] of f.spec.nodes.entries()) {
     node.dependencies = shape === "chain" && i ? [f.spec.nodes[i - 1].id]
       : shape === "diamond" ? { a: [], b: ["a"], c: ["a"], d: ["b", "c"] }[node.id] : [];

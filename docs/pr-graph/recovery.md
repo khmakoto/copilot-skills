@@ -235,7 +235,8 @@ write to hosting until all conflicts and final whole-graph checks pass.
 Non-conflict failures stop the operation.
 The helper retains node worktrees for separately approved cleanup. It refuses
 cleanup of dirty worktrees. This mode does not support retained-worktree reuse
-or ownership transfer to a later operation. See the
+or ownership transfer to a later operation. Later plans can still reuse its
+completed results. See the
 [conflict-continuation contract](../../skills/pr-graph/references/safety-and-recovery.md#continuing-unaffected-nodes).
 
 Inspect a pending conflict without changing it:
@@ -318,6 +319,21 @@ the required trailers in the approved payload. It adds them to generated commit
 messages, including during conflict recovery, but leaves pull request titles
 unchanged. The option applies to one operation and changes neither Git
 configuration nor graph-wide policy.
+
+Later reshape, sync, publish and retarget plans automatically reuse exact results
+from the graph's latest suitable completed operation. For example, publishing
+after a sync does not repeat its patch applications, commit hooks or resolved
+conflicts when nothing relevant changed. The plan names the source operation and
+counts the results it can reuse. The helper copies verified evidence only. The
+source operation keeps its worktree, journal and ownership.
+
+The parent commit, patch, full message and execution fingerprint must match
+exactly. The helper verifies every result again when it applies the plan. It
+reconstructs normally when evidence is missing or invalid, and inspection reports
+why. A new conflict still pauses for approval. Validation, readiness, freshness
+and approvals are never reused. See the
+[automatic reuse contract](../../skills/pr-graph/references/commands.md#automatic-reconstruction-reuse)
+for qualifying sources and excluded actions.
 
 For `add`, `fold`, `sync`, `publish`, and `retarget`, helper plans accept
 `--reuse-worktree <operation-digest>`. This option reuses a clean detached

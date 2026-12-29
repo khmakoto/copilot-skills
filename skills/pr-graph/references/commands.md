@@ -1096,6 +1096,8 @@ Unknown hook layouts or unreadable context disable inherited reuse. Changed
 parents, messages, patches or fingerprints miss the cache. Legacy journals
 retain their existing operation-local caching but do not export unverified
 entries. No global cache or persisted auto-mode authorization is introduced.
+Without an explicit transfer, later plans can still
+[reuse the evidence automatically](#automatic-reconstruction-reuse).
 
 The helper also retains linked, digest-checked composition prefixes in the
 operation journal. Identity includes the pinned target, exact ordered node IDs
@@ -1107,7 +1109,8 @@ prerequisite bases can be shared. Missing prefix entries fall back to individual
 applications; inconsistent evidence fails explicitly. Unknown context disables
 prefix reuse, even within an operation; individual-commit caching remains the
 fallback. Approved retained-worktree transfers carry only verified prefixes
-backed by the transferred commit receipts. Prefix records carry no validation,
+backed by the transferred commit receipts; automatic reuse applies the same rule
+to copied prefixes. Prefix records carry no validation,
 readiness, authorization, or freshness. Final full-tree checks remain mandatory.
 
 `inspect` reports each operation's `reconstruction` counts: `applied` counts
@@ -1122,6 +1125,66 @@ commits or elapsed-time savings. Successful conflict recovery
 also records the exact approved resolve plan, captured conflict inputs, and
 before/result trees; inspect exposes its `resolutionReceipts` count and, after
 the final proofs, `recordedResolutions` with recorded and kept own changes.
+
+### Automatic reconstruction reuse
+
+Planning `add`, `deps`, `split-node`, `fold`, `remove`, `absorb`, `move`,
+`sync`, `publish` or `retarget` looks for exact reconstruction results in the
+graph's completed operations. This needs no option and transfers no worktree. The
+plan pins what it can use, inside its approval digest:
+
+```json
+"reconstructionReuse": {
+  "operation": "<source-operation-digest>",
+  "receipts": { "<receipt-key>": "<commit>" },
+  "prefixes": ["<prefix-key>"],
+  "resolutions": [{ "resolution": "<resolve-digest>", "head": "<commit>" }]
+}
+```
+
+The effects name the source and count the receipts and prefixes. `resolutions`
+appears only when a pinned commit came from an approved conflict resolution. The
+field is absent when nothing matches, and the operation then reconstructs normally.
+
+- **Sources:** a source must be `done`, belong to this clone, repository and graph,
+  and hold version-2 receipts with a known execution fingerprint. Planning tries
+  the highest graph revision first and pins one source: the first with an
+  applicable, verified receipt. Its worktree is irrelevant, so operations that
+  used `--continue-on-conflict` or parallel validation worktrees qualify, as do
+  those whose worktree was removed or transferred. Failed, running and aborted
+  operations do not: they may hold a resolution that no completed plan disclosed.
+- **Matching:** the parent commit, patch, complete message and execution
+  fingerprint must all match. Similar paths or content never match. Target
+  movement, changed hooks or configuration, a new helper version or new trailers
+  therefore reconstruct normally. With a relative `core.hooksPath`, hooks resolve
+  inside each worktree, so the pinned count can include results that apply then
+  leaves unused because the fingerprint differs.
+- **Apply:** the helper verifies each pinned receipt, source pin, commit, tree,
+  object closure and prefix again before use. It pins valid commits under the new
+  operation and copies their records. It never writes to the source's journal,
+  worktree, refs or ownership.
+- **Invalid evidence:** a missing or altered entry falls back to normal
+  reconstruction; it does not require a new plan. The helper also drops every
+  prefix that depends on it. A conflict that the lost result had resolved pauses
+  for approval again. `inspect` reports `reconstructionReuse` with the source, the
+  imported counts and each `rejected` key and reason.
+- **Retention:** cleanup keeps `refs/pr-graph/<operation>/commits/`, so a planned
+  source stays reachable. After import the new operation has its own pins and
+  records, and no longer depends on the source.
+
+Reuse carries no validation, readiness, freshness or approval. Review freezes,
+full-tree proofs, leases, journaling and recovery are unchanged.
+
+These cases do not reuse evidence automatically:
+
+| Case | Reason |
+| --- | --- |
+| `init`, `split` | There is no earlier graph. |
+| `--reuse-worktree` plans | The explicit transfer already carries the evidence. |
+| `restore` | It needs an absent local graph and verifies the imported snapshot independently. |
+| `localize`, `transform` | They compose fresh diagnostic trees through hooks. |
+| `validate`, `record-landing` | They check existing heads, or a target that has just moved. |
+| Append-only tree synchronization and history joins | These commits depend on each operation's own tips. |
 
 `composition-differential.test.mjs` measures application visits, subprocesses,
 checkouts, journal writes/bytes, and reconstruction/composition phase durations

@@ -8,6 +8,9 @@ import { joinHistory, verifyHistoryReceipt } from "./append-only.mjs";
 import { step } from "./progress.mjs";
 import { DomainError } from "./errors.mjs";
 
+export const reconstructionMessage = (plan, title) => plan.commitTrailers?.length
+  ? `${title}\n\n${plan.commitTrailers.join("\n")}` : title;
+
 export function executionFingerprint(cwd) {
   try {
     const config = git.configValues(cwd, ["core.hooksPath", "core.autocrlf", "commit.cleanup",
@@ -49,7 +52,7 @@ export function executionFingerprint(cwd) {
       .filter((name) => name.endsWith(".mjs")).sort().map((name) => `actions/${name}`);
     const implementation = ["operations.mjs", "reconstruction.mjs", "changes.mjs", "git.mjs",
       "composition.mjs", "append-only.mjs", "node-conflicts.mjs", "reconstruction-validation.mjs",
-      "resolved-changes.mjs", ...handlers]
+      "resolved-changes.mjs", "reconstruction-reuse.mjs", ...handlers]
       .map((name) => [name, digest(fs.readFileSync(path.join(import.meta.dirname, name)).toString("base64"))]);
     return digest({ config, hooks, authoring, implementation, node: process.version,
       git: git.out(cwd, ["--version"]) });
@@ -93,8 +96,7 @@ function applyOwned(journal, { root, persist }, cwd, change, title, ownChange, o
       journal.plan.graph.historyPolicy === "append-only" && journal.commitCacheVersion === 2,
     "Tree synchronization differs from its independently composed append-only inputs.");
   }
-  const message = journal.plan.commitTrailers?.length
-    ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title;
+  const message = reconstructionMessage(journal.plan, title);
   const recipe = journal.commitCacheVersion === 2 ? {
     before, patch: digest(change.treeSync === undefined ? change.patch :
       { treeSync: change.treeSync, head: change.head }), message, execution: executionFingerprint(cwd),
@@ -159,8 +161,7 @@ function applyOwned(journal, { root, persist }, cwd, change, title, ownChange, o
 function ownedHistoryJoin(journal, { root, persist }, cwd, other, title) {
   const before = git.commitId(cwd, "HEAD");
   if (git.ancestor(cwd, other, before)) return before;
-  const message = journal.plan.commitTrailers?.length
-    ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title;
+  const message = reconstructionMessage(journal.plan, title);
   const recipe = { kind: "history-join", before, other, tree: git.tree(cwd, before),
     message, execution: executionFingerprint(cwd) };
   const key = digest(recipe);
@@ -200,8 +201,7 @@ export function createReconstruction(journal, { root, persist, compositionPrefix
   apply.composition = compositionCache(journal, {
     fingerprint: executionFingerprint,
     recordFingerprint: () => lastExecution,
-    message: (title) => journal.plan.commitTrailers?.length
-      ? `${title}\n\n${journal.plan.commitTrailers.join("\n")}` : title,
+    message: (title) => reconstructionMessage(journal.plan, title),
     verifyCommits: (cwd, receipts) => {
       const objects = git.readObjects(cwd);
       objects.commitEvidence(receipts.map(([, receipt]) => receipt.head));

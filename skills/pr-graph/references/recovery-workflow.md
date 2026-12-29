@@ -30,6 +30,17 @@ the exact blocker and use a separately authorized repository setup workflow.
 After setup, recheck the operation's pinned inputs before recovery; successful
 installation does not establish that the original plan is still current.
 
+## Reuse reconstruction results automatically
+
+Later reshape, sync, publish and retarget plans pin exact results from the graph's
+latest suitable completed operation as `reconstructionReuse`, without
+`--reuse-worktree`. Present its source operation, counts and any listed approved
+resolutions with the plan. Only evidence is copied; the source keeps its worktree,
+journal and ownership. After applying, report `rejected` entries: they were
+reconstructed normally, and a conflict they had resolved needs approval again.
+Do not transfer a worktree only to avoid repeated reconstruction. See the
+[automatic reuse contract](commands.md#automatic-reconstruction-reuse).
+
 ## Reuse a retained worktree
 
 For `add`, `fold`, `sync`, `publish`, or `retarget`, an exact plan may explicitly
@@ -72,7 +83,8 @@ See [commands](commands.md#reusing-a-retained-operation-worktree).
   conflict and final whole-graph/freshness gate succeeds. Non-conflict failures
   still stop; the mode neither implies validation deferral nor permits setup or
   dirty-worktree cleanup. It cannot combine with `--reuse-worktree`, and its
-  worktrees cannot be transferred to a later operation.
+  worktrees cannot be transferred to a later operation. Its completed results can
+  still be [reused automatically](commands.md#automatic-reconstruction-reuse).
 - While an operation is stopped on a conflict or blocked on a long serial step,
   identify independent low-risk preparation and include it in the conflict report
   and progress updates rather than waiting to be asked. Low-risk work is
