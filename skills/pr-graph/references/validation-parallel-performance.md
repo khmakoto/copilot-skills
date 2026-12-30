@@ -12,7 +12,10 @@ limit, with separate writable worktrees/caches. New plans
 default to `rolling`. Older saved plans without `scheduling`, and `waves` plans, use dependency-ordered node waves and ordered command rounds;
 `rolling` plans refill each freed slot from the same node or the next eligible
 queued node. Each command has its own execution thread, process supervisor,
-intent/output directory and pending journal entry. This adds overhead and does
+intent/output directory and pending journal entry. Before running Git or launching
+another command, the coordinator waits up to 10 seconds for the new supervisor to
+start. Otherwise, on Windows, the supervisor can inherit Git's output pipe and
+block the coordinator until the command exits. This adds overhead and does
 not promise a speedup for small, CPU-bound or resource-contended commands.
 
 The [validation contract](validation.md#opt-in-bounded-parallel-standalone-validation)

@@ -9,6 +9,7 @@ import { createPlan, applyPlan, inspect } from "../lib/operations.mjs";
 import * as state from "../lib/state.mjs";
 import { digest } from "../lib/graph.mjs";
 import { executionStopped } from "../lib/execution.mjs";
+import { checkScheduler } from "../lib/validation-parallel.mjs";
 
 const command = (script) => ({ command: process.execPath, args: ["-e", script] });
 const policy = { maxParallel: 2, scheduling: "waves", safety: "Fixture commands use separate worktrees and owned files; atomic fixture coordination is concurrency-safe. Checkout hooks do not write shared resources." };
@@ -133,6 +134,30 @@ test("parallel checks overlap within exact bounds, retain every in-flight intent
   assert.equal(apply(f, plan).alreadyDone, true);
   f.apply("cleanup", { operation: plan.approval, spec: { branches: [], worktree: true } });
   assert.ok(result.validation.results.every((r) => !fs.existsSync(r.worktree)));
+});
+
+test("each launch returns only after its supervisor process exists and while its command still runs", (t) => {
+  const f = fixture({ names: ["a"] });
+  t.after(() => f.dispose());
+  const lock = state.mutationLockFile(f.ctx, "example"), gate = path.join(f.dir, "gate");
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  fs.writeFileSync(lock, JSON.stringify({ token: "fixture" }));
+  const plan = { approval: "0".repeat(64), action: "validate", graph: { id: "example" },
+    validationConcurrency: policy, executionLimits: { validationMs: 60000 } };
+  const scheduler = checkScheduler(f.ctx, plan, { start() {}, complete() {} });
+  t.after(() => scheduler.stop());
+  for (const name of ["one", "two"]) {
+    const worktree = path.join(f.dir, name);
+    fs.mkdirSync(worktree);
+    const { record } = scheduler.launch({ result: { worktree }, command: command(waitFor(gate)) });
+    // Spawning Git before this point can leak its output pipe into the supervisor on Windows.
+    assert.ok(fs.existsSync(path.join(record.directory, "stdout")));
+    assert.equal(fs.existsSync(path.join(record.directory, "outcome.json")), false);
+  }
+  fs.writeFileSync(gate, "open");
+  const finished = [];
+  while (scheduler.active) finished.push(...scheduler.next());
+  assert.deepEqual(finished.map((item) => item.outcome.status), [0, 0]);
 });
 
 test("serial and parallel validation produce equivalent receipts and measure a bounded waiting workload", (t) => {
