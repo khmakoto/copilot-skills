@@ -49,7 +49,10 @@ test("shared directory retains graphs/history/journals/payloads across clones bu
   const planned = cli(f.root, "plan", "state-location", "--spec", spec, "--out", output, "--quiet");
   assert.equal(planned.status, 0, planned.stderr);
   const plan = state.readJson(output);
-  assert.deepEqual(plan.retainedState.records["graphs/example.json"], state.load(f.ctx, "example"));
+  assert.deepEqual(Object.fromEntries(Object.entries(plan.retainedState.files).map(([name, { sha256 }]) => [name, sha256])), local);
+  for (const [name, { bytes }] of Object.entries(plan.retainedState.files)) {
+    assert.equal(bytes, fs.statSync(path.join(f.ctx.dir, name)).size);
+  }
   assert.equal(fs.existsSync(directory), false);
   assert.throws(() => applyPlan(f.ctx, plan, "0".repeat(64), true), /approval/);
   const applied = cli(f.root, "apply", "--plan", output, "--yes", "--approve", plan.approval, "--quiet");
@@ -92,6 +95,18 @@ test("shared directory retains graphs/history/journals/payloads across clones bu
   assert.equal(refreshed.shared.clone, clone);
   assert.throws(() => applyPlan(refreshed, beforeSwitch, beforeSwitch.approval, true), /location changed/);
   assert.ok(sharedHead(directory));
+});
+
+test("location plans list state by hash and size, stay small, and refuse content changed after approval", (t) => {
+  const { f, directory } = setup(t);
+  state.saveJournal(f.ctx, journal(operation(1), "original".padEnd(2 * 1024 * 1024, "x")));
+  const plan = createPlan(f.ctx, "state-location", { spec: { directory } });
+  const total = Object.values(plan.retainedState.totals).reduce((sum, item) => sum + item.bytes, 0);
+  assert.ok(total > 2 * 1024 * 1024);
+  assert.ok(JSON.stringify(plan).length < 256 * 1024);
+  state.saveJournal(f.ctx, journal(operation(1), "changed".padEnd(2 * 1024 * 1024, "y")));
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /retained state changed/);
+  assert.equal(fs.existsSync(directory), false);
 });
 
 test("shared sync and standalone validation publish journals durably while offline reports use only the local mirror", (t) => {

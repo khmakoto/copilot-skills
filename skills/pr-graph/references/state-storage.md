@@ -37,11 +37,15 @@ an exact subset of the destination. Divergent states are refused, not merged or
 overwritten; use existing explicitly approved graph/history recovery instead.
 Identity is an accidental-misconfiguration guard, not authentication.
 
-Location plans include expanded records and complete payload bytes (base64),
-not merely storage references. Plans can therefore contain substantial
-historical code, commands, paths and metadata: save each revision outside the
-product checkout and review the exact destination, its readers and complete
-data scope. Approving storage does not approve executing imported validation
+Location plans list every retained file with its SHA-256 and size, plus totals
+per namespace, in `retainedState` and `incomingState`. They do not embed file
+contents, which can exceed the size of a single JSON document. Planning first
+verifies every record and payload reference, and apply refuses any file whose
+hash differs. The data being shared still contains substantial historical code,
+commands, paths and metadata: read the listed files under the local state
+directory (or in the destination's `objects/<sha256>`) when their contents
+matter to the decision, save each plan outside the product checkout, and review
+the exact destination, its readers and complete data scope. Approving storage does not approve executing imported validation
 commands, graph changes, hosting writes, deletion or cleanup. Ordinary auto mode
 always asks for location changes/reconciliation. YOLO still needs exact task
 intent, destination/access and retained-data bounds.
