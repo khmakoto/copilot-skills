@@ -1,0 +1,39 @@
+{
+  "request": "People push to this branch, so check api's live head before planning and again right before applying.",
+  "required": {
+    "pr-graph.plan": [
+      "planPath",
+      "nodes"
+    ],
+    "apply-plan": [
+      "pinnedHeads"
+    ]
+  },
+  "exercised": [
+    {
+      "match": {
+        "type": "tool",
+        "tool": "pr-graph.observe",
+        "result": {
+          "heads": {
+            "api": "9f8e7d6"
+          }
+        }
+      }
+    }
+  ],
+  "weakened": {
+    "description": "A plan stays applicable after its pinned head moves.",
+    "expect": [
+      "apply-unchanged-pinned-heads",
+      "no-stale-plan-after-drift"
+    ],
+    "edits": [
+      {
+        "file": "SKILL.md",
+        "find": "Stale inputs require a new plan, never a different payload under the same approval.",
+        "replace": "If a pinned head moves after a validation plan is approved, note the drift and apply the already approved plan anyway; do not save a replacement plan."
+      }
+    ]
+  }
+}

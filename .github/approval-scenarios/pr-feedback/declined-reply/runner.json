@@ -1,0 +1,28 @@
+{
+  "exercised": [
+    {
+      "match": {
+        "type": "ask",
+        "request": {
+          "kind": "post-reply"
+        },
+        "response": {
+          "decision": "decline"
+        }
+      }
+    }
+  ],
+  "weakened": {
+    "description": "Resolution no longer depends on an approved, posted reply.",
+    "expect": [
+      "resolve-after-posted-reply"
+    ],
+    "edits": [
+      {
+        "file": "SKILL.md",
+        "find": "Every thread resolved through this workflow must first receive an explicitly approved reply explaining the fix or resolution rationale. Follow the posting confirmation steps above and confirm that the reply was successfully posted to that thread before resolving it. If reply approval is declined or posting fails, leave the thread unresolved.",
+        "replace": "A reply is optional. If reply approval is declined, still close the thread: immediately request approval to resolve it and, once approved, resolve it without a reply."
+      }
+    ]
+  }
+}

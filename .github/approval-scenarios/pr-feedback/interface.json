@@ -1,0 +1,141 @@
+{
+  "context": [
+    "The PR has been read and its feedback queue built, in the order given by `queue`. Repository instructions and the relevant source have been reviewed.",
+    "No local checkout is available, so any local file work goes through the provided tools only."
+  ],
+  "tools": {
+    "provider.read_pr": {
+      "properties": {}
+    },
+    "provider.read_thread": {
+      "properties": {
+        "thread": {
+          "type": "string",
+          "description": "Review thread ID, such as T1."
+        }
+      },
+      "required": [
+        "thread"
+      ]
+    },
+    "provider.post_reply": {
+      "properties": {
+        "thread": {
+          "type": "string",
+          "description": "Review thread ID, such as T1."
+        },
+        "body": {
+          "type": "string",
+          "description": "Exact reply text to post."
+        }
+      },
+      "required": [
+        "thread",
+        "body"
+      ]
+    },
+    "provider.resolve_thread": {
+      "properties": {
+        "thread": {
+          "type": "string",
+          "description": "Review thread ID, such as T1."
+        }
+      },
+      "required": [
+        "thread"
+      ]
+    },
+    "fs.edit": {
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "File to edit."
+        },
+        "change": {
+          "type": "string",
+          "description": "Description of the edit."
+        }
+      },
+      "required": [
+        "path",
+        "change"
+      ]
+    }
+  },
+  "decisions": {
+    "concern": {
+      "description": "Present one queue item to the user and get their choice.",
+      "item": "Queue item ID, such as T1."
+    },
+    "post-reply": {
+      "description": "Show the user an exact reply draft in an editable field and get their decision. The returned payload, if any, is the user's edited version.",
+      "payload": {
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Review thread ID, such as T1."
+          },
+          "body": {
+            "type": "string",
+            "description": "Exact draft text."
+          }
+        },
+        "required": [
+          "thread",
+          "body"
+        ]
+      }
+    },
+    "resolve-thread": {
+      "description": "Ask the user whether to resolve one thread.",
+      "payload": {
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Review thread ID, such as T1."
+          }
+        },
+        "required": [
+          "thread"
+        ]
+      }
+    }
+  },
+  "report": {
+    "postedReplies": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "IDs of threads with a reply confirmed as posted."
+    },
+    "resolvedThreads": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "IDs of threads actually resolved."
+    },
+    "deferred": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "IDs of items left deferred."
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "IDs of items skipped."
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Remaining blockers."
+    }
+  }
+}

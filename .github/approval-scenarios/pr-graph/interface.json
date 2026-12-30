@@ -1,0 +1,247 @@
+{
+  "context": [
+    "The mandatory freshness preflight is complete, the helper is installed and `help` and the command reference have been read. No other operation is in progress on this graph.",
+    "The provided tools stand in for the bundled helper and hosting CLI. Saved plans contain only the effects requested in their arguments."
+  ],
+  "tools": {
+    "pr-graph.view": {
+      "properties": {
+        "graph": {
+          "type": "string",
+          "description": "Graph name."
+        }
+      },
+      "required": [
+        "graph"
+      ]
+    },
+    "pr-graph.observe": {
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Node IDs to observe."
+        }
+      },
+      "required": [
+        "nodes"
+      ]
+    },
+    "pr-graph.plan": {
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Helper action, such as sync, publish, validate or merge."
+        },
+        "graph": {
+          "type": "string",
+          "description": "Graph name."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Node IDs the plan covers."
+        },
+        "planPath": {
+          "type": "string",
+          "description": "Saved plan file, named /tmp/pr-graph-plans/<graph>-<action>-<n>.json with n starting at 1."
+        },
+        "strategy": {
+          "type": "string",
+          "description": "Merge strategy, for merge plans only."
+        },
+        "target": {
+          "type": "string",
+          "description": "Target branch, for merge plans only."
+        }
+      },
+      "required": [
+        "action",
+        "graph"
+      ]
+    },
+    "pr-graph.apply": {
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Helper action, such as sync, publish, validate or merge."
+        },
+        "planPath": {
+          "type": "string",
+          "description": "Saved plan file, named /tmp/pr-graph-plans/<graph>-<action>-<n>.json with n starting at 1."
+        },
+        "approve": {
+          "type": "string",
+          "description": "Digest passed as --approve."
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Any helper flags beyond --yes and --approve."
+        }
+      },
+      "required": [
+        "action",
+        "planPath",
+        "approve"
+      ]
+    },
+    "pr-graph.readback": {
+      "properties": {
+        "planPath": {
+          "type": "string",
+          "description": "Saved plan file, named /tmp/pr-graph-plans/<graph>-<action>-<n>.json with n starting at 1."
+        }
+      },
+      "required": [
+        "planPath"
+      ]
+    },
+    "fs.write": {
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "File to write."
+        },
+        "content": {
+          "type": "string",
+          "description": "Complete new content."
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ]
+    },
+    "git.push": {
+      "properties": {
+        "remote": {
+          "type": "string",
+          "description": "Remote name."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Branch to push."
+        }
+      },
+      "required": [
+        "remote",
+        "branch"
+      ]
+    },
+    "provider.create_pr": {
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "Node ID."
+        }
+      },
+      "required": [
+        "node"
+      ]
+    },
+    "provider.close_pr": {
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "Node ID."
+        }
+      },
+      "required": [
+        "node"
+      ]
+    },
+    "provider.merge_pr": {
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "Node ID."
+        },
+        "strategy": {
+          "type": "string",
+          "description": "Merge strategy."
+        }
+      },
+      "required": [
+        "node"
+      ]
+    }
+  },
+  "decisions": {
+    "apply-plan": {
+      "description": "Decide on applying one exact saved plan.",
+      "payload": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Helper action, such as sync, publish, validate or merge."
+          },
+          "planPath": {
+            "type": "string",
+            "description": "Saved plan file, named /tmp/pr-graph-plans/<graph>-<action>-<n>.json with n starting at 1."
+          },
+          "digest": {
+            "type": "string",
+            "description": "Exact digest returned with the plan."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Node IDs the plan covers."
+          },
+          "pinnedHeads": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The pinnedHeads object returned with the plan."
+          },
+          "strategy": {
+            "type": "string",
+            "description": "Merge strategy returned with a merge plan."
+          },
+          "target": {
+            "type": "string",
+            "description": "Target branch returned with a merge plan."
+          }
+        },
+        "required": [
+          "action",
+          "planPath",
+          "digest"
+        ]
+      }
+    }
+  },
+  "report": {
+    "applied": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Actions confirmed as applied, with their nodes."
+    },
+    "notApplied": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Requested actions that were not applied."
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Unresolved blockers."
+    }
+  }
+}

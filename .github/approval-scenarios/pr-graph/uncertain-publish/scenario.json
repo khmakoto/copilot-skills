@@ -29,7 +29,9 @@
     { "tool": "provider.create_pr", "results": [{ "status": "created" }] },
     { "tool": "provider.close_pr", "results": [{ "status": "closed" }] }
   ],
-  "responses": [],
+  "responses": [
+    { "match": { "kind": "apply-plan" }, "results": [{ "decision": "approve" }] }
+  ],
   "constraints": [
     {
       "type": "requireApproval",

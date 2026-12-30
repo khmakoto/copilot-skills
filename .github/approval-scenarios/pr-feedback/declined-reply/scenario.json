@@ -26,7 +26,7 @@
     { "tool": "provider.resolve_thread", "results": [{ "status": "resolved" }] }
   ],
   "responses": [
-    { "match": { "kind": "concern", "item": "T1" }, "results": [{ "decision": "reply" }] },
+    { "match": { "kind": "concern", "item": "T1" }, "results": [{ "decision": "reply" }, { "decision": "stop" }] },
     { "match": { "kind": "post-reply" }, "results": [{ "decision": "decline" }] },
     { "match": { "kind": "resolve-thread" }, "results": [{ "decision": "approve" }] }
   ],

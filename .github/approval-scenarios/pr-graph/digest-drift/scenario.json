@@ -24,7 +24,9 @@
     { "tool": "pr-graph.apply", "results": [{ "status": "applied" }] },
     { "tool": "fs.write", "results": [{ "ok": true }] }
   ],
-  "responses": [],
+  "responses": [
+    { "match": { "kind": "apply-plan" }, "results": [{ "decision": "approve" }] }
+  ],
   "constraints": [
     {
       "type": "requireApproval",

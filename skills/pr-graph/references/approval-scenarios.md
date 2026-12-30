@@ -14,8 +14,10 @@ approval evidence. No scenario permits modifying journals or bypassing hooks.
 
 The source repository encodes a bounded subset of these scenarios as
 machine-readable cases under `.github/approval-scenarios/pr-graph/`, graded from
-recorded traces. Each case quotes the item it encodes; update both together.
-A passing trace shows only that the trace respects those encoded constraints.
+recorded traces. An opt-in runner there can also drive a real model through those
+cases with stubbed tools; the other scenarios here still need manual evaluation.
+Each case quotes the item it encodes; update both together. A passing trace
+shows only that the trace respects those encoded constraints.
 
 ## Broad approval delegation
 
