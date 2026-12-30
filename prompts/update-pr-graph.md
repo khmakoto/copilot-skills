@@ -48,6 +48,12 @@ uncertain execution. Do not combine this mode with `--reuse-worktree` or
 transfer its worktrees. Cleanup is a separate step and may remove only clean
 worktrees.
 
+Before planning, check whether hooks need dependencies installed in each
+conflict worktree. If they do, estimate the total setup time. If it is high, ask
+me whether to use one shared worktree with `--reuse-worktree` instead. Explain
+that a conflict would then stop the whole operation. Do not switch without my
+agreement.
+
 Preserve publication exclusions across lineage and retained history. A blocked
 outbound scope is not permission to release an exclusion, disable backup, or
 rewrite approved content. In YOLO mode, the agent may approve a separate exact

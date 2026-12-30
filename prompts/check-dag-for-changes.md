@@ -47,6 +47,12 @@ uncertain execution. Do not combine this mode with `--reuse-worktree` or
 transfer its worktrees. Cleanup is a separate step and may remove only clean
 worktrees.
 
+Before planning, check whether hooks need dependencies installed in each
+conflict worktree. If they do, estimate the total setup time. If it is high, ask
+me whether to use one shared worktree with `--reuse-worktree` instead. Explain
+that a conflict would then stop the whole operation. Do not switch without my
+agreement.
+
 Preserve explicit review freezes during allocation and dependent reconstruction.
 If one blocks this task, YOLO mode lets the agent approve a separate exact
 unfreeze plan. Do this only when it is in scope and no instruction says to

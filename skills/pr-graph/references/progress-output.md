@@ -60,6 +60,12 @@ identify that condition explicitly. A registered reporting schedule is not
 evidence that execution continues. This does not require scheduling or authorize
 additional operations, and completed tasks must not be kept running.
 
+Scheduled prompts and completion notifications may be delivered only between
+turns. When the user has requested periodic updates, run long commands in the
+background and end the turn while waiting instead of blocking on them. During
+extended foreground work, check the time between steps and post any update that
+is due. A registered schedule does not prove that updates reached the user.
+
 A heartbeat proves runner liveness, not check progress. For unusually quiet
 validation, follow the
 [stalled-check diagnosis guidance](validation.md#diagnosing-stalled-checks)

@@ -263,6 +263,19 @@ transport, restart shared infrastructure, switch credential paths, or retry
 uncertain writes. This is targeted diagnosis when evidence indicates a launcher,
 broker or interoperability failure, not a mandatory probe for every auth error.
 
+If a transport failure interrupts a read-only observation, inspect the retained
+operation before resuming. Use `continue` with the original approval only when
+the journal shows no pending command, uncertain write or changed input and the
+original read path works again. Resume at most three times for the same failure,
+then stop and report it. Never wrap `continue` in a loop that also retries other
+errors. If a pending validation command blocks resumption, follow the
+[validation recovery contract](validation.md#recovery-and-retention).
+
+Adding a credential cache or other fallback helper changes the credential path,
+even when it lasts only for one process and stays in memory. Propose it with its
+scope and lifetime, and enable it only after the user explicitly approves it.
+Auto and YOLO modes do not supply that approval.
+
 The helper disables Azure CLI's dynamic extension installation. Install required
 tools separately with approval. Executable-plus-argv invocation never joins
 arguments into a shell command. Environments exposing only a `.cmd`/shell wrapper

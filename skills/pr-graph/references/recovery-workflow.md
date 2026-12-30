@@ -30,6 +30,16 @@ the exact blocker and use a separately authorized repository setup workflow.
 After setup, recheck the operation's pinned inputs before recovery; successful
 installation does not establish that the original plan is still current.
 
+## Helper memory exhaustion
+
+If the helper exits with a Node.js heap error, treat the operation as interrupted.
+The failed step may already have been saved. Inspect the journal, the recorded
+result and the graph lock before rerunning anything, and release a leftover lock
+only through the supported [dead-owner unlock](safety-and-recovery.md#resuming-or-aborting-an-interrupted-operation).
+After checking available memory, rerun with a larger heap for that process:
+`node --max-old-space-size=<MiB> "<helper>" ...`. This changes no plan, digest or
+approval. Do not delete retained history to reduce memory use.
+
 ## Reuse reconstruction results automatically
 
 Later reshape, sync, publish and retarget plans pin exact results from the graph's
@@ -65,6 +75,7 @@ See [commands](commands.md#reusing-a-retained-operation-worktree).
   matching resolution only with the documented evidence checks in auto mode;
   otherwise propose and obtain approval of a new semantic fix. Stage only that
   fix there and approve the exact current `resolve` plan before resuming.
+  When focused tests support the fix, [confirm that they ran](validation.md#confirming-that-tests-ran).
   Present its `recordedChange` or `keptChange`: after all proofs and checks pass,
   the resolution becomes the node's own change unless the plan or final proof
   keeps the original. Report `recordedResolutions`, including kept reasons.
@@ -85,6 +96,11 @@ See [commands](commands.md#reusing-a-retained-operation-worktree).
   dirty-worktree cleanup. It cannot combine with `--reuse-worktree`, and its
   worktrees cannot be transferred to a later operation. Its completed results can
   still be [reused automatically](commands.md#automatic-reconstruction-reuse).
+  If hooks need dependencies installed in each worktree, estimate that repeated
+  setup before planning and compare it with one shared worktree reused through
+  `--reuse-worktree`. Present the tradeoff: the shared worktree needs less setup,
+  but a conflict stops the whole operation. Do not drop a requested
+  `--continue-on-conflict` without the user's agreement.
 - While an operation is stopped on a conflict or blocked on a long serial step,
   identify independent low-risk preparation and include it in the conflict report
   and progress updates rather than waiting to be asked. Low-risk work is

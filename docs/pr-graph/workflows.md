@@ -135,7 +135,8 @@ Local-only sync leaves publication pending. Publication creates draft pull
 requests or updates existing pull requests. Review diffs contain only each
 node's own changes.
 With an explicitly requested `--continue-on-conflict` plan, the helper
-reconstructs independent nodes, proves their trees and runs validation.
+reconstructs independent nodes, verifies their complete trees and runs
+validation.
 It retains conflicted nodes in worktrees and blocks their descendants.
 It does not publish or update branches until all conflicts and final checks pass.
 See [node-scoped recovery](recovery.md#retained-conflict-evidence).
@@ -144,6 +145,12 @@ prerequisites, current validation and the relevant freshness and provider
 checks. Sync and publication do not mark nodes ready or merge them. Diagram
 uploads and description changes require approval of their exact contents
 and destinations.
+
+For `main` and `master`, checks and the `ready` operation must finish within the
+3-hour freshness window. The helper updates graph validation only when the whole
+run ends. If a combined run would take too long, the agent validates one node and
+marks it ready before starting the next. See [fitting checks into the
+window](../../skills/pr-graph/references/review-workflow.md#fit-checks-and-readiness-into-the-freshness-window).
 
 ## Keep work local, inspect recovery and transfer evidence
 
@@ -447,9 +454,9 @@ The helper rejects reshaping, restore, undo and retargeting in this mode.
 An ancestry-verified metadata adoption plan requires separate approval.
 It may recover published fast-forwards without moving source or helper Git
 references, reshaping the graph or changing landing receipts.
+Metadata adoption does not establish composition, validation or freshness.
 Sync records new landings. It also accepts a merged pull request whose head only
 adds commits to the recorded head, and lists those commits in the plan.
-It does not establish composition, validation or freshness.
 Verified local graph import remains available under its separate recovery
 contract. For version-2 reconstruction receipts, the helper commits the exact
 independently composed tree without storing its binary patch. If a synchronization
