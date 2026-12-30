@@ -143,3 +143,23 @@ For local-only operation, `ready` records explicit readiness and `merge`
 performs the chosen strategy without any hosting CLI. The target must not be
 checked out elsewhere. Ambiguous external landings are blockers, not proof of
 success based on matching commit messages.
+
+### Fit checks and readiness into the freshness window
+
+When the task includes `ready`, compare the time left in the main/master grace
+with measured durations for sync, worktree checkout, setup, builds, checks and
+`ready` itself before starting validation. State the expected finish time and
+margin, and update them when a step runs long.
+
+- `plan validate` updates graph validation only when the whole run ends. One slow
+  node therefore delays readiness for every node in the same plan.
+- If a combined run, including verified-safe parallel execution, does not fit
+  with margin, validate and ready one eligible node at a time using
+  `--select node:<id>`. Start with the user's priority, otherwise the node
+  expected to finish first.
+- A later sync can change the heads of nodes that are already ready and make
+  their validation stale. Tell the user which checks must rerun before merge.
+- An operation-only freshness extension covers one interrupted operation. An
+  extended validation run does not extend a `ready` operation that has not
+  started. If the window closes first, sync and validate again.
+- If even one node cannot fit, report that before starting the checks.

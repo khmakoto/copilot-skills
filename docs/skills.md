@@ -216,8 +216,8 @@ See
 
 An opt-in `--continue-on-conflict` plan supports allocation, reshaping, sync and
 retargeting. The helper retains multiple node conflicts and blocks their
-descendants. It reconstructs unaffected nodes, proves their trees and runs
-validation. Each node resolution requires approval of its exact plan.
+descendants. It reconstructs unaffected nodes, verifies their complete trees and
+runs validation. Each node resolution requires approval of its exact plan.
 The helper updates no product or helper Git references and makes no hosted writes
 until all conflicts and final whole-graph checks pass.
 See [recovery details](pr-graph/recovery.md#retained-conflict-evidence).

@@ -262,7 +262,7 @@ that the resolution still applies or permit reuse.
 Neither form requires a freshness preflight or makes network calls. The helper
 does not run hooks, refresh the index, stage files, create commits, repair journals
 or change Git references. Neither form authorizes resolution or continuation.
-Normal exact recovery approvals still apply. JSON is the default. See the
+Recovery still requires approval of its exact plan. JSON is the default. See the
 [report fields and observation limits](../../skills/pr-graph/references/commands.md#retained-conflict-evidence).
 
 ### Recorded conflict resolutions

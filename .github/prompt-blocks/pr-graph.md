@@ -57,6 +57,12 @@ uncertain execution. Do not combine this mode with `--reuse-worktree` or
 transfer its worktrees. Cleanup is a separate step and may remove only clean
 worktrees.
 
+Before planning, check whether hooks need dependencies installed in each
+conflict worktree. If they do, estimate the total setup time. If it is high, ask
+me whether to use one shared worktree with `--reuse-worktree` instead. Explain
+that a conflict would then stop the whole operation. Do not switch without my
+agreement.
+
 ## validation-workers
 
 Prefer warm workers when safe, supported reuse is possible. This prompt

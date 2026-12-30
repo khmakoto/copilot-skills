@@ -83,6 +83,8 @@ Standalone validation returns the output of every recorded check. The agent
 reports work outside the helper, including freshness preflight and pull request
 diagrams. It does not repeat every helper line. The helper's `--quiet` flag
 suppresses progress, not errors or results.
+When the user requests periodic updates, the agent runs long commands in the
+background so that the updates can arrive on schedule.
 
 ## YOLO mode
 
@@ -109,9 +111,10 @@ history transfer.
 
 The [complete authorization matrix](../../skills/pr-graph/references/yolo-mode.md)
 covers routine operations, all supported recovery, requested local undo, restore,
-general adoption, graph import, checkpoint, new conflict resolutions, setup,
-fixes for failed checks or hooks, backup changes, publication-exclusion release, and history
-export and import. The agent reviews and saves exact plans and supplies
+general adoption, graph import, and checkpoint. It also covers new conflict
+resolutions, setup, fixes for failed checks or hooks, backup changes,
+publication-exclusion release, and history export and import. The agent
+reviews and saves exact plans and supplies
 `--yes --approve <digest>`. It does not disable checks. It reviews policy releases
 and transfers as separate operations.
 

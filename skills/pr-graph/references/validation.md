@@ -195,6 +195,17 @@ Do not assume every failure is environmental, weaken assertions, or rebuild
 unrelated packages. This is targeted failure diagnosis, not a mandatory broad
 inspection or rebuild before every check.
 
+## Confirming that tests ran
+
+A test command can exit zero without running any tests. Before citing a focused
+test as evidence, including for a conflict resolution, confirm that its output
+reports the intended files and a nonzero test count. Treat "no tests found" as
+missing evidence, not a pass. Prefer the repository's configured invocation and,
+where the runner supports it, an option that fails when no tests match.
+
+If a configured check can pass without running tests, report that gap. Changing
+its definition needs a separately approved spec update.
+
 ## Diagnosing stalled checks
 
 A heartbeat proves runner liveness, not check progress. When a check remains
