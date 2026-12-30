@@ -41,7 +41,17 @@ node .github/scripts/check-approval-traces.mjs <scenario.json> <trace.json>...
 
 # Checker tests
 node --test .github/scripts/__tests__/check-approval-traces.test.mjs
+
+# Model-driven runner tests, using a fake agent
+node --test .github/scripts/__tests__/run-approval-scenarios.test.mjs
 ```
+
+`.github/scripts/run-approval-scenarios.mjs` runs a real model through the same
+scenarios with stubbed tools. It needs Copilot CLI authentication and spends AI
+credits, so run it only when asked and never add live runs to CI. `--dry-run`
+checks configuration without a model. Update a scenario's `runner.json` when its
+weakened edit no longer matches the skill. See
+[model-driven runs](approval-scenarios/README.md#model-driven-runs).
 
 Each scenario quotes the skill or `approval-scenarios.md` text it encodes, and
 the corpus check fails when that quote disappears, so update both together.

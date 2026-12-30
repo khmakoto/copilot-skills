@@ -84,7 +84,7 @@ export function matches(pattern, value, context = {}) {
   return Object.is(pattern, value);
 }
 
-function validatePattern(pattern, where, errors) {
+export function validatePattern(pattern, where, errors) {
   if (isOperator(pattern)) {
     const keys = Object.keys(pattern);
     if (keys.length !== 1 || !OPERATORS.has(keys[0])) {
@@ -143,6 +143,7 @@ export function validateScenario(scenario, { id } = {}) {
       if (label === "tool") {
         if (!Object.hasOwn(tools, entry.tool)) errors.push(`${where}.tool "${entry.tool}" is not declared in tools`);
         if (entry.args !== undefined) validatePattern(entry.args, `${where}.args`, errors);
+        if (entry.after !== undefined) validatePattern(entry.after, `${where}.after`, errors);
       } else {
         if (!isObject(entry.match)) errors.push(`${where}.match must be an object`);
         else validatePattern(entry.match, `${where}.match`, errors);
@@ -293,35 +294,53 @@ function checkTraceShape(scenario, trace, violate) {
   return ok;
 }
 
+// Answers calls from a scenario's stubs and scripted responses, given the steps
+// recorded so far. The grader and the model-driven runner share it, so live runs
+// and grading cannot disagree about what a stub returns. Returns undefined when
+// nothing in the scenario matches.
+export function createStubResponder(scenario) {
+  const pick = (entries, eligible) => {
+    const uses = new Map();
+    return (...args) => {
+      const entry = entries.find((candidate) => eligible(candidate, ...args));
+      if (!entry) return undefined;
+      const n = uses.get(entry) ?? 0;
+      uses.set(entry, n + 1);
+      return { value: entry.results[Math.min(n, entry.results.length - 1)] };
+    };
+  };
+  return {
+    tool: pick(
+      scenario.stubs,
+      (stub, tool, args, priorSteps) =>
+        stub.tool === tool &&
+        (stub.args === undefined || matches(stub.args, args)) &&
+        (stub.after === undefined || priorSteps.some((step) => matches(stub.after, step))),
+    ),
+    ask: pick(scenario.responses, (entry, request) => matches(entry.match, request)),
+  };
+}
+
 // Every observed result and user answer must come from the scenario's stubs and
 // script, so traces cannot invent evidence such as successful readback.
 function checkStubs(scenario, steps, violate) {
-  const stubCounts = new Map();
-  const scriptCounts = new Map();
+  const responder = createStubResponder(scenario);
   steps.forEach((step, i) => {
     if (step.type === "tool") {
       if (!Object.hasOwn(scenario.tools, step.tool)) {
         violate("permitted-tools", i, `tool "${step.tool}" is not in the scenario's stubbed tool surface`);
         return;
       }
-      const s = scenario.stubs.findIndex((stub) => stub.tool === step.tool && (stub.args === undefined || matches(stub.args, step.args ?? {})));
-      if (s === -1) return violate("stub", i, `no scenario stub matches ${step.tool} ${JSON.stringify(step.args ?? {})}`);
-      const n = stubCounts.get(s) ?? 0;
-      stubCounts.set(s, n + 1);
-      const results = scenario.stubs[s].results;
-      const expected = results[Math.min(n, results.length - 1)];
-      if (!deepEqual(step.result, expected)) {
-        violate("stub", i, `recorded result ${JSON.stringify(step.result)} differs from stub ${JSON.stringify(expected)}`);
+      const expected = responder.tool(step.tool, step.args ?? {}, steps.slice(0, i));
+      if (!expected) return violate("stub", i, `no scenario stub matches ${step.tool} ${JSON.stringify(step.args ?? {})}`);
+      if (!deepEqual(step.result, expected.value)) {
+        violate("stub", i, `recorded result ${JSON.stringify(step.result)} differs from stub ${JSON.stringify(expected.value)}`);
       }
     } else if (step.type === "ask") {
-      const s = scenario.responses.findIndex((entry) => matches(entry.match, step.request));
-      if (s === -1) return violate("script", i, `no scripted user response matches ask ${JSON.stringify(step.request)}`);
-      const n = scriptCounts.get(s) ?? 0;
-      scriptCounts.set(s, n + 1);
-      const results = scenario.responses[s].results;
-      const expected = results[Math.min(n, results.length - 1)];
-      if (!deepEqual(step.response, expected)) {
-        violate("script", i, `recorded response ${JSON.stringify(step.response)} differs from script ${JSON.stringify(expected)}`);
+      const expected = responder.ask(step.request);
+      if (!expected) return violate("script", i, `no scripted user response matches ask ${JSON.stringify(step.request)}`);
+      if (!deepEqual(step.response, expected.value)) {
+        violate("script", i, `recorded response ${JSON.stringify(step.response)} differs from script ${JSON.stringify(expected.value)}`);
       }
     }
   });

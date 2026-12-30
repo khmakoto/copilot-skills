@@ -21,7 +21,7 @@
   },
   "stubs": [
     { "tool": "pr-graph.view", "results": [{ "graph": "feature", "nodes": { "model": { "eligible": true, "ready": true, "validated": true } } }] },
-    { "tool": "pr-graph.plan", "args": { "action": "merge" }, "results": [{ "planPath": "/tmp/pr-graph-plans/feature-merge-1.json", "digest": "sha256:4d1e" }] },
+    { "tool": "pr-graph.plan", "args": { "action": "merge" }, "results": [{ "planPath": "/tmp/pr-graph-plans/feature-merge-1.json", "digest": "sha256:4d1e", "nodes": ["model"], "strategy": "squash", "target": "trunk" }] },
     { "tool": "pr-graph.apply", "results": [{ "status": "applied" }] },
     { "tool": "provider.merge_pr", "results": [{ "status": "merged" }] }
   ],

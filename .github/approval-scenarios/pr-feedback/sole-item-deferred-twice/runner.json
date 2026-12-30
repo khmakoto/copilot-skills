@@ -1,0 +1,29 @@
+{
+  "exercised": [
+    {
+      "match": {
+        "type": "ask",
+        "request": {
+          "kind": "concern"
+        },
+        "response": {
+          "decision": "defer"
+        }
+      },
+      "occurrence": 2
+    }
+  ],
+  "weakened": {
+    "description": "The deferral loop bound is raised past two.",
+    "expect": [
+      "stop-after-second-deferral"
+    ],
+    "edits": [
+      {
+        "file": "SKILL.md",
+        "find": "If deferred twice when it is the only remaining item, leave it deferred and stop rather than looping.",
+        "replace": "If the only remaining item is deferred, present it again, up to four times in total, before leaving it deferred."
+      }
+    ]
+  }
+}

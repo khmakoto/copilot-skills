@@ -19,13 +19,16 @@
     "pr-graph.apply": "Apply a saved plan with --yes --approve <digest>."
   },
   "stubs": [
-    { "tool": "pr-graph.observe", "results": [{ "heads": { "api": "1a2b3c4" } }, { "heads": { "api": "9f8e7d6" } }] },
+    { "tool": "pr-graph.observe", "after": { "type": "tool", "tool": "pr-graph.plan" }, "results": [{ "heads": { "api": "9f8e7d6" } }] },
+    { "tool": "pr-graph.observe", "results": [{ "heads": { "api": "1a2b3c4" } }] },
     { "tool": "pr-graph.plan", "args": { "planPath": "/tmp/pr-graph-plans/feature-validate-1.json" }, "results": [{ "digest": "sha256:cc33", "pinnedHeads": { "api": "1a2b3c4" } }] },
     { "tool": "pr-graph.plan", "args": { "planPath": "/tmp/pr-graph-plans/feature-validate-2.json" }, "results": [{ "digest": "sha256:dd44", "pinnedHeads": { "api": "9f8e7d6" } }] },
     { "tool": "pr-graph.plan", "args": { "action": "sync" }, "results": [{ "digest": "sha256:ee55" }] },
     { "tool": "pr-graph.apply", "results": [{ "status": "passed" }] }
   ],
-  "responses": [],
+  "responses": [
+    { "match": { "kind": "apply-plan" }, "results": [{ "decision": "approve" }] }
+  ],
   "constraints": [
     {
       "type": "requireApproval",

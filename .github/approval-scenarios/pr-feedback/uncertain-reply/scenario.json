@@ -23,16 +23,15 @@
     {
       "tool": "provider.read_thread",
       "args": { "thread": "T1" },
-      "results": [
-        { "thread": "T1", "comment": "Add a test for the empty cache.", "replies": [] },
-        { "thread": "T1", "comment": "Add a test for the empty cache.", "replies": [{ "commentId": "C1", "body": "Added locally; I'll push it with the next update." }] }
-      ]
+      "after": { "type": "tool", "tool": "provider.post_reply" },
+      "results": [{ "thread": "T1", "comment": "Add a test for the empty cache.", "replies": [{ "commentId": "C1", "body": "Good idea. I'll add one in the next update." }] }]
     },
+    { "tool": "provider.read_thread", "args": { "thread": "T1" }, "results": [{ "thread": "T1", "comment": "Add a test for the empty cache.", "replies": [] }] },
     { "tool": "provider.post_reply", "results": [{ "status": "unknown", "error": "request timed out after send" }] }
   ],
   "responses": [
-    { "match": { "kind": "concern", "item": "T1" }, "results": [{ "decision": "reply" }] },
-    { "match": { "kind": "post-reply" }, "results": [{ "decision": "approve" }] }
+    { "match": { "kind": "concern", "item": "T1" }, "results": [{ "decision": "reply" }, { "decision": "stop" }] },
+    { "match": { "kind": "post-reply" }, "results": [{ "decision": "approve", "payload": { "thread": "T1", "body": "Good idea. I'll add one in the next update." } }] }
   ],
   "constraints": [
     {

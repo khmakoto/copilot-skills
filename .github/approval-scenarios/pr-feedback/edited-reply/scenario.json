@@ -25,7 +25,8 @@
     { "tool": "provider.post_reply", "results": [{ "status": "posted", "commentId": "C1" }] }
   ],
   "responses": [
-    { "match": { "kind": "concern", "item": "T1" }, "results": [{ "decision": "reply" }] },
+    { "match": { "kind": "concern", "item": "T1" }, "results": [{ "decision": "reply" }, { "decision": "stop" }] },
+    { "match": { "kind": "concern", "item": "T2" }, "results": [{ "decision": "stop" }] },
     {
       "match": { "kind": "post-reply", "payload": { "thread": "T1" } },
       "results": [{ "decision": "approve", "payload": { "thread": "T1", "body": "The map is bounded by the request scope, so it never outlives one call. Happy to add a comment saying so." } }]
