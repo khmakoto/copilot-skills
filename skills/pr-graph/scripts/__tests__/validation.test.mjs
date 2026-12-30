@@ -338,7 +338,7 @@ test("validation plans require exact approval; completed apply reuses receipts w
   const f = fixture({ names: ["a"] });
   t.after(() => f.dispose());
   f.apply("split", { spec: f.spec });
-  configure(f, { a: [command("console.log(process.pid)")] });
+  configure(f, { a: [command("console.log(require('node:crypto').randomUUID())")] });
   const plan = planValidation(f, "node:a");
   assert.throws(() => applyPlan(f.ctx, plan, plan.approval, false), /approval/);
   assert.throws(() => applyPlan(f.ctx, plan, "wrong", true), /approval/);
@@ -786,7 +786,7 @@ test("bounded warm workers reduce incremental build work, retain approved artifa
     }
     const buildMs = performance.now() - buildStart, checkStart = performance.now();
     for (const file of fs.readdirSync('.build')) if (fs.readFileSync('.build/' + file, 'utf8') !== file) process.exit(7);
-    console.log(JSON.stringify({ setupMs, buildMs, checkMs: performance.now() - checkStart, processes, pid: process.pid }));
+    console.log(JSON.stringify({ setupMs, buildMs, checkMs: performance.now() - checkStart, processes, run: require('node:crypto').randomUUID() }));
   `);
   configure(f, { a: [build], b: [build], c: [build] });
   const graph = state.load(f.ctx, "example");
@@ -822,7 +822,7 @@ test("bounded warm workers reduce incremental build work, retain approved artifa
   const rerun = apply(f, reuse);
   assert.equal(rerun.validation.success, true);
   assert.ok(rerun.validation.results.every((r) => r.environment.worktreeReused && r.environment.artifactsReused));
-  assert.notEqual(metrics(rerun)[0].pid, warmMetrics[0].pid);
+  assert.notEqual(metrics(rerun)[0].run, warmMetrics[0].run);
   assert.throws(() => createPlan(f.ctx, "cleanup", { operation: warmPlan.approval,
     spec: { branches: [], worktree: true } }), /latest owner/);
   assert.throws(() => managedPlan(f, workerPolicy({ maxWorkers: 1, reuse: [{ operation: warmPlan.approval, worker: 0 }] })), /transferred/);
