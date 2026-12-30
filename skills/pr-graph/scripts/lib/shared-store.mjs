@@ -188,24 +188,23 @@ function objects(directory, files, evidence) {
   const result = new Map();
   safe(path.join(directory, "objects"), true, Object.keys(files).length === 0);
   for (const id of new Set(Object.values(files))) result.set(id, readObject(directory, id));
-  const records = decodeRecords(directory, { files, bytes: result }, Object.keys(files), evidence?.known);
-  if (evidence) noteRunning(evidence, records);
+  for (const [name, record] of decodedRecords(directory, { files, bytes: result }, Object.keys(files), evidence?.known)) {
+    if (evidence) noteRunning(evidence, name, record);
+  }
   return result;
 }
 
-function noteRunning(evidence, records) {
-  for (const [name, record] of Object.entries(records)) {
-    if (!name.startsWith("operations/")) continue;
-    if (record.status === "running") evidence.running.add(name);
-    else evidence.running.delete(name);
-  }
+function noteRunning(evidence, name, record) {
+  if (!name.startsWith("operations/")) return;
+  if (record.status === "running") evidence.running.add(name);
+  else evidence.running.delete(name);
 }
 
-function decodeRecords(directory, { files, bytes }, names, known) {
+// Yields one verified record at a time; a large store's expanded records need not fit in memory together.
+function* decodedRecords(directory, { files, bytes }, names, known) {
   const root = path.join(directory, "snapshot");
-  const records = {};
   for (const name of names.filter((name) => name.endsWith(".json"))) {
-    records[name] = inspectStoredJson(path.join(root, ...name.split("/")), {
+    yield [name, inspectStoredJson(path.join(root, ...name.split("/")), {
       reference() {},
       invalidReference() {},
       known,
@@ -215,15 +214,23 @@ function decodeRecords(directory, { files, bytes }, names, known) {
         const content = bytes.get(files[key]) ?? readObject(directory, files[key]);
         return encoding ? content.toString(encoding) : content;
       },
-    });
+    })];
   }
-  return records;
 }
 
+// Pins every file by hash and size after verifying its records; embedding contents would exceed the maximum string length.
 export function snapshotEvidence(directory, { files, bytes }) {
-  return { records: decodeRecords(directory, { files, bytes }, Object.keys(files)),
-    payloadsBase64: Object.fromEntries(Object.keys(files).filter((name) => name.startsWith("payloads/"))
-      .map((name) => [name, bytes.get(files[name]).toString("base64")])) };
+  const known = new Map();
+  for (const _ of decodedRecords(directory, { files, bytes }, Object.keys(files), known));
+  const totals = {};
+  const listed = Object.fromEntries(Object.entries(files).map(([name, sha256]) => {
+    const size = bytes.get(sha256).length;
+    const total = totals[name.split("/")[0]] ??= { files: 0, bytes: 0 };
+    total.files++;
+    total.bytes += size;
+    return [name, { sha256, bytes: size }];
+  }));
+  return { totals, files: listed };
 }
 
 export function sharedSnapshot(directory, head) {
@@ -252,8 +259,8 @@ export function commitShared(ctx, directory, expected, value, bytes, next = prep
   // Restored only on success, so a failed publication makes the next one verify everything.
   if (ctx.shared) ctx.shared.evidence = null;
   if (incremental) {
-    noteRunning(evidence, decodeRecords(directory, { files: value.files, bytes },
-      next.changed.map(([name]) => name), evidence.known));
+    for (const [name, record] of decodedRecords(directory, { files: value.files, bytes },
+      next.changed.map(([name]) => name), evidence.known)) noteRunning(evidence, name, record);
   }
   fs.mkdirSync(directory, { recursive: true });
   safe(directory, true);
