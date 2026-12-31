@@ -261,6 +261,19 @@ for every in-flight command; unknown execution cancels siblings and requires
 termination-backed recovery rather than retries. See
 [measurements and limitations](../skills/pr-graph/references/validation-parallel-performance.md).
 
+To replay named worktree pool reuse, claims, leftover-output, drift, interruption and
+removal checks:
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/worktree-pools.test.mjs
+```
+
+Pool records are clone-local and independent of graphs. Change claims only inside the
+short repository coordinator, all listed workers or none. Delete only inventoried ignored
+output and empty directories in approved pool workers; quarantine anything unproven.
+Fixtures count worktree creation and checkouts, not elapsed time. See
+[the contract](../skills/pr-graph/references/validation.md#named-worktree-pools).
+
 ## Architecture
 
 This is a collection of portable agent workflows, not an application. Each
@@ -316,6 +329,9 @@ documents public behavior and invocation, with detailed `pr-graph` usage in
 - `lib/resolved-changes.mjs` discloses the own change an approved conflict
   resolution will record, proves the re-recording leaves every affected and
   combined tree unchanged, and retains the replaced original.
+- `lib/worktree-pools.mjs` owns named validation worktree pools: records, claims, cleanliness
+  proof, release and removal. Checkout access stays behind its storage backend interface;
+  plans and journals identify workers by pool and worker ID.
 - `lib/transformations.mjs` runs separately approved isolated tool proposals,
   scoped complete-input output reuse and unassigned aggregate absorb inventories.
   Proposal execution never changes graph receipts or allocates own deltas.

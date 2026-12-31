@@ -41,7 +41,10 @@ requested warm environment, review `--validation-environment <json>` under the
 validation contract: exact cache/input identity, worker/cache-byte budgets and
 latest-owner transfers. Reuse only supported build artifacts, never test success
 or setup authority; report checkout/artifact reuse separately from fresh checks.
-Clean mode allocates fresh bounded workers with no retained artifacts. It reports clean command
+Clean mode allocates fresh bounded workers with no retained artifacts. When the user asks
+for a [named worktree pool](validation.md#named-worktree-pools), show the exact workers,
+their heads, the output to be deleted and any unavailable workers before approval.
+Clean mode reports clean command
 failures together; dirty output skips that node's remaining checks while other
 nodes can run. Identity/input drift and uncertain execution stop for recovery.
 Prefer bounded parallel standalone validation by default when two or more selected

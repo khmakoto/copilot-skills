@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { digest, requireValue } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
+import { planPool, poolSnapshot, preparePoolWorker } from "./worktree-pools.mjs";
 
 const persist = (ctx, journal) => state.saveJournal(ctx, journal);
 const hashFile = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -97,9 +98,9 @@ export function snapshot(ctx, worker, config) {
   return { ...info, configuration, bytes, files: manifest.length, manifest: digest(manifest), dirty: contamination };
 }
 
-export function planWorkers(ctx, config, inputs, graph) {
+export function planWorkers(ctx, config, inputs, graph, runnable = (item) => item.input.status === "current") {
   requireValue(config && Object.keys(config).every((key) =>
-    ["mode", "maxWorkers", "maxCacheBytes", "identity", "inputPaths", "caches", "reuse"].includes(key)) &&
+    ["mode", "maxWorkers", "maxCacheBytes", "identity", "inputPaths", "caches", "reuse", "pool"].includes(key)) &&
     ["warm", "clean"].includes(config.mode) && Number.isInteger(config.maxWorkers) &&
     config.maxWorkers >= 1 && config.maxWorkers <= 4 && Number.isSafeInteger(config.maxCacheBytes) && config.maxCacheBytes >= 0 &&
     typeof config.identity === "string" && config.identity.trim() &&
@@ -110,9 +111,11 @@ export function planWorkers(ctx, config, inputs, graph) {
   requireValue(new Set(config.caches).size === config.caches.length && !config.caches.some((a) =>
     config.caches.some((b) => a !== b && a.startsWith(`${b}/`))), "Cache directories must be unique and non-overlapping.");
   const keys = {};
-  const selected = inputs.filter((item) => item.input.status === "current" && item.commands.length);
+  const pooled = config.pool !== undefined;
+  const selected = inputs.filter((item) => (pooled ? runnable(item) : item.input.status === "current") && item.commands.length);
   const observed = fingerprints(ctx, config, selected, { checkCaches: true });
   selected.forEach((input, index) => { keys[input.id] = observed[index]; });
+  if (pooled) return { config: structuredClone(config), keys, reused: [], concurrency: 1, pool: planPool(ctx, config, selected) };
   const reused = config.reuse.map(({ operation, worker: index, ...extra }) => {
     requireValue(!Object.keys(extra).length && /^[0-9a-f]{64}$/.test(operation) && Number.isInteger(index), "Invalid validation worker source.");
     const source = state.readJson(state.journalFile(ctx, operation));
@@ -134,6 +137,7 @@ export function planWorkers(ctx, config, inputs, graph) {
 export function prepareWorker(ctx, journal, result, busy = new Set()) {
   const policy = journal.plan.validationEnvironment;
   const { config, keys } = policy;
+  if (policy.pool) return preparePoolWorker(ctx, journal, result, busy);
   journal.validationWorkers ??= [];
   if (!journal.workersClaimed) {
     for (const reuse of policy.reused) {
@@ -198,10 +202,10 @@ export function prepareWorker(ctx, journal, result, busy = new Set()) {
 export function inspectWorker(ctx, journal, result, record = false) {
   const worker = journal.validationWorkers[result.worker];
   requireValue(worker && !worker.transferredTo && result.worktree === worker.path, "Validation worker ownership changed.");
-  const observed = snapshot(ctx, worker, journal.plan.validationEnvironment.config);
+  const observed = (worker.pool ? poolSnapshot : snapshot)(ctx, worker, journal.plan.validationEnvironment.config);
   if (record === true) {
     worker.snapshot = observed;
-    if (observed.dirty) worker.quarantined = true;
+    if (observed.dirty) worker.quarantined = worker.pool ? observed.dirty : true;
     result.environment.cacheBytes = observed.bytes;
     result.environment.cacheFiles = observed.files;
   } else if (record !== "cleanup") requireValue(digest(observed) === digest(worker.snapshot), "Validation worker output changed outside an observed check.");

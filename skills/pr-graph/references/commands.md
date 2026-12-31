@@ -146,6 +146,10 @@ JSON is the default. The report includes:
   counts/bytes and `present`, `missing`, `unsafe` or `inaccessible` status.
   Presence is not Git registration, ownership, cleanliness or operation success.
   Missing trees may have been cleaned separately; the inventory does not infer why.
+- `pools`: each [named worktree pool](validation.md#named-worktree-pools) with its ID,
+  name, storage type and workers. Workers are `free`, `claimed` (with clone, graph and
+  operation) or `quarantined` (with the reason). This is the recorded state; planning
+  and removal check the actual worktrees.
 
 Envelope roots include graphs, operation journals and history receipts, plus
 their recognized record-publication temporaries. The normal storage decoder

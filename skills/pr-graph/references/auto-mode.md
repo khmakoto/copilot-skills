@@ -44,6 +44,9 @@ and its references for:
   Warm worker/cache policies and latest-owner transfers require an explicit
   in-scope reuse request and the exact validation-environment contract; ordinary
   validation does not implicitly approve pooling or new retention scope.
+  A requested [named worktree pool](validation.md#named-worktree-pools) also covers the
+  exact pool-worker output deletion disclosed in that plan. `remove-pool-workers` is
+  worktree deletion and always needs human approval.
   Prefer bounded parallel standalone checks within the validation task when
   command/hook/shared-resource safety is verified in the exact
   `--validation-concurrency` payload; a separate parallel request is not needed.

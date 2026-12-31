@@ -515,3 +515,27 @@ Only obsolete tracked helper branches or retired-node branches can be listed.
 Remote branches and retired PR closure require their explicit lists. Worktree
 removal never forces a dirty worktree. Source/target/metadata branches and
 unknown directories are not cleanup targets. Reachability pins are retained.
+
+### Removing pool workers
+
+`cleanup` refuses operations that used a
+[named worktree pool](validation.md#named-worktree-pools), because later runs may own
+those workers. Remove them with a separate exact plan:
+
+```json
+{ "pool": "checks", "workers": "all" }
+```
+
+```text
+node "<helper>" plan remove-pool-workers --repo "<repo>" --spec "<pool-spec>" --out "<removal-plan>"
+```
+
+`workers` also accepts a list of worker IDs from `storage`. No other option is accepted.
+The plan lists each worktree, its HEAD and the ignored output that would be lost.
+Planning and apply refuse claimed, dirty or changed workers and never force removal.
+Handle a dirty worker's content explicitly first. A quarantined worker can be removed
+once it has no tracked or untracked changes.
+
+Removal keeps refs, commits, journals and other worktrees, and deletes the pool record
+with its last worker. If removal is interrupted, apply the same plan again; it resumes
+with the workers that remain. This is not general worktree pruning.

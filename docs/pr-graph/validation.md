@@ -70,9 +70,10 @@ verifying that commands, checkout hooks and shared writable resources are safe
 to use concurrently. The user does not need to request parallel execution. The
 skill uses serial execution when it cannot verify safety, resources are
 insufficient, only one node has checks, or the user requests it. Direct helper
-calls remain serial without an approved concurrency policy. The helper uses a separate worktree that it owns
-for each node unless an approved environment policy permits reusing a prepared
-worker.
+calls remain serial without an approved concurrency policy. The helper uses a
+separate worktree that it owns for each node unless an approved environment
+policy permits reusing a prepared worker.
+
 An approved `--validation-environment <json>` policy lets the helper manage one
 to four owned validation workers. The policy identifies ignored cache directories
 and records exact environment, toolchain and configuration inputs. It sets a
@@ -83,8 +84,30 @@ Reuse across runs requires an exact ownership transfer from the worker's latest
 owner. The helper does not reuse a worker with failures or contaminated output.
 The helper runs one check at a time by default. If it reaches the worker limit,
 it reports remaining nodes as unavailable. It does not add workers or clean output.
-Clean mode starts each node in a fresh worker without inherited artifacts.
+Clean mode starts each node in a fresh worker without inherited artifacts,
+unless the policy names a [worktree pool](#named-worktree-pools).
 See the validation contract for the policy schema and metrics.
+
+### Named worktree pools
+
+To avoid creating a worktree for every node, ask for a named pool. Adding
+`"pool": "checks"` to a clean policy keeps up to `maxWorkers` worktrees, from one
+to four. The helper reuses them across nodes, runs and graphs in the same clone,
+including its linked worktrees. It still runs every check and never carries over
+build output.
+
+The plan lists each worker, its current commit and any leftover ignored output
+that reuse would permanently delete. Only one operation can use a worker at a
+time. A competing run stops and names the operation using the worker. The helper
+quarantines workers it cannot prove clean and never deletes your changes from
+them.
+
+`storage` shows pools and their workers. Removing workers needs a separately
+approved `remove-pool-workers` plan. Pools do not work with warm caches,
+publication, sync or other clones. See the
+[pool contract](../../skills/pr-graph/references/validation.md#named-worktree-pools).
+
+### Concurrent standalone checks
 
 The skill records standalone-check concurrency settings in an exact
 `--validation-concurrency <json>` policy. For example:
