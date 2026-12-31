@@ -80,21 +80,37 @@ and records exact environment, toolchain and configuration inputs. It sets a
 cache-byte budget for each worker. The helper reuses worktrees and build
 artifacts for compatible revisions. It reruns checks and does not replay setup.
 
-Reuse across runs requires an exact ownership transfer from the worker's latest
-owner. The helper does not reuse a worker with failures or contaminated output.
+Outside a [worktree pool](#named-worktree-pools), reuse across runs requires an
+exact ownership transfer from the worker's latest owner. The helper does not reuse a worker with failures or contaminated output.
 The helper runs one check at a time by default. If it reaches the worker limit,
 it reports remaining nodes as unavailable. It does not add workers or clean output.
 Clean mode starts each node in a fresh worker without inherited artifacts,
-unless the policy names a [worktree pool](#named-worktree-pools).
+unless the policy names a pool.
 See the validation contract for the policy schema and metrics.
 
 ### Named worktree pools
 
 To avoid creating a worktree for every node, ask for a named pool. Adding
-`"pool": "checks"` to a clean policy keeps up to `maxWorkers` worktrees, from one
-to four. The helper reuses them across nodes, runs and graphs in the same clone,
-including its linked worktrees. It still runs every check and never carries over
-build output.
+`"pool": "checks"` to a policy keeps up to `maxWorkers` worktrees. The limit is
+one to four. The helper reuses them across nodes, runs and graphs in the same clone,
+including its linked worktrees. It still runs every check.
+
+A clean pool never carries over build output. A warm pool, set with
+`"mode": "warm"`, keeps the build caches that the policy declares. It keeps a
+cache only when two conditions hold:
+
+- The environment, tools, configuration, commands and declared input files match.
+- The cache contents have not changed since the last passing check.
+
+Otherwise, the helper cleans the worker first. The plan or result gives the
+reason. Failed checks never leave a reusable cache. When you request a pool, the
+skill uses warm mode only if it can verify that the build tool rebuilds artifacts
+after source changes.
+
+A changed environment variable makes a warm cache unusable unless
+`ignoredEnvironment` lists that variable. To reuse caches across agent sessions,
+list the variables that change per session. List only variables that no check,
+hook or build tool reads. Checks still receive them.
 
 The plan lists each worker, its current commit and any leftover ignored output
 that reuse would permanently delete. Only one operation can use a worker at a
@@ -103,16 +119,17 @@ quarantines workers it cannot prove clean and never deletes your changes from
 them.
 
 `storage` shows pools and their workers. Removing workers needs a separately
-approved `remove-pool-workers` plan. Pools do not work with warm caches or other
-clones.
+approved `remove-pool-workers` plan. Other clones cannot use a pool.
 
 `sync` and `publish` plans can use a pool for their checks too. The helper still
 reconstructs and verifies every node first, and moves no branches until every
 check passes. This helps mainly when those checks run in parallel, because each
 node would otherwise need a new worktree. Serial checks already share one
-worktree. Setup done only in the operation's worktree is not available in pool
-workers. If a check fails, copy any output you need before continuing, because
-the retry may delete it. See the
+worktree, so they benefit only from a warm pool that avoids slow rebuilds.
+
+Setup done only in the operation's worktree is not available in pool workers. If
+a check fails, copy any output you need before continuing, because the retry may
+delete it. See the
 [pool contract](../../skills/pr-graph/references/validation.md#named-worktree-pools).
 
 ### Concurrent standalone checks

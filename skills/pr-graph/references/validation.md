@@ -433,7 +433,7 @@ enough to outweigh one worktree checkout per node. Otherwise keep the serial def
 | `--defer-validation` | Rejected: no checks would run. |
 | `--continue-on-conflict` | Rejected: its per-node checks run before the whole-graph proof. |
 | Local-only `sourceRepairs` | Rejected: validate the repaired graph serially. |
-| `--validation-environment` | `sync` and `publish` accept only a clean [named pool](#pooled-sync-and-publish), with `maxParallel` no higher than `maxWorkers`. Warm workers are standalone `validate` only. |
+| `--validation-environment` | `sync` and `publish` accept only a [named pool](#pooled-sync-and-publish), clean or [warm](#warm-pools), with `maxParallel` no higher than `maxWorkers`. Unpooled workers are standalone `validate` only. |
 | Append-only `sync` | Supported; policy, freezes and history proofs are unchanged. |
 | `merge`, `localize`, `transform` and other actions | Rejected. |
 
@@ -466,7 +466,7 @@ node --test skills/pr-graph/scripts/__tests__/reconstruction-parallel.test.mjs
 
 ## Managed worker transfers, clean mode and measurements
 
-To retain a warm worker across runs, explicitly select its latest local owner:
+To retain an unpooled warm worker across runs, explicitly select its latest local owner:
 `"reuse": [{ "operation": "<completed-operation-digest>", "worker": 0 }]`.
 The plan pins the source journal, detached worktree identity/head and cache file
 content manifest. Only compatible, healthy workers from completed or safely
@@ -496,7 +496,7 @@ cache bytes alongside timings; a cache hit alone is not a demonstrated speedup.
 
 ## Named worktree pools
 
-Add `"pool": "<name>"` to a clean policy to reuse checked-out worktrees across nodes,
+Add `"pool": "<name>"` to a policy to reuse checked-out worktrees across nodes,
 runs and graphs. Names use lowercase letters, digits and hyphens. Pools need an
 explicit in-scope request and apply to standalone `validate`, `sync` and `publish`:
 
@@ -513,10 +513,11 @@ explicit in-scope request and apply to standalone `validate`, `sync` and `publis
 }
 ```
 
-A pool saves worktree creation and unchanged-file checkout only. Every check still
-runs. Build artifacts, test results and setup are never reused. Policies without
-`pool` keep their existing behavior and plan format. Warm mode, sparse checkouts and
-allocation, reshape or `retarget` plans cannot use pools.
+A clean pool saves worktree creation and unchanged-file checkout only. A
+[warm pool](#warm-pools) also keeps verified build artifacts. Every check still runs, and
+test results and setup are never reused. Policies without `pool` keep their existing
+behavior and plan format. Sparse checkouts and allocation, reshape or `retarget` plans
+cannot use pools.
 
 **Identity.** A pool has its own ID, independent of any graph or operation, and is
 stored at `<git-common-dir>/pr-graph/worktree-pools/<id>.json`. Linked worktrees of one
@@ -536,7 +537,7 @@ operation holds one, or a worker changed, apply stops before any deletion or che
 After the holder finishes, continue the same plan if the worker is unchanged; otherwise
 abort and replan. Never edit a claim or delete a pool record to get past a conflict.
 
-**Clean reuse.** Before each reuse the helper compares the worker's identity and complete
+**Clean reuse.** Unless a warm pool keeps a matching cache, before each reuse the helper compares the worker's identity and complete
 file listing with its last recorded state. It then deletes the listed leftovers (ignored
 files and untracked empty directories), checks out the target and verifies that nothing
 extra remains. It never follows symlinks and never deletes outside the approved pool
@@ -565,6 +566,65 @@ Per-node `environment` adds `pool`, `poolWorker`, `checkedOut`, `deletedFiles` a
 clean mode creates one per node. `storage` lists pools; see
 [removing pool workers](recovery-commands.md#removing-pool-workers) for deletion.
 
+### Warm pools
+
+Set `"mode": "warm"` with a `pool` to keep build artifacts between nodes, runs and graphs
+in one clone. Leave `reuse` empty: the helper finds matching workers itself.
+
+```json
+{
+  "mode": "warm",
+  "pool": "checks",
+  "identity": "project-build v1: artifacts are keyed by source content, toolchain and flags",
+  "maxWorkers": 2,
+  "maxCacheBytes": 1073741824,
+  "inputPaths": ["package-lock.json", "build.config.json"],
+  "caches": [".build"],
+  "ignoredEnvironment": ["COPILOT_AGENT_SESSION_ID"],
+  "reuse": []
+}
+```
+
+The [managed environment requirements](#explicit-managed-validation-environments) apply.
+Repository evidence must show that the build tool rebuilds artifacts when source files
+change, because a worker's cache may come from another commit or graph. The helper cannot
+prove this. When a pool is requested, the skill uses warm mode if it can verify those
+requirements, and clean mode otherwise. The helper never chooses warm mode itself.
+
+**When a cache is kept.** After a node passes and leaves only declared cache output, the
+pool records the cache's inputs and a content hash. A later node keeps the cache only if:
+
+- its environment, hooks, ignore rules, Git configuration, Node.js version, executables,
+  commands, tracked `inputPaths` and cache policy (`identity`, `inputPaths`, `caches`) all match;
+- every cache path, size, mode and SHA-256 still matches, so restored timestamps cannot
+  hide a change;
+- no undeclared ignored output appeared; and
+- the cache fits the approved `maxCacheBytes`.
+
+Otherwise the worker takes the clean path above. Its old output is deleted as the plan
+discloses, and `cacheMiss` gives the reason, such as `Changed since operation <id>:
+environment.` Failed checks never leave a reusable cache. A clean run in the same worker
+discards the kept one. Nodes with different commands do not share a cache.
+
+**Choosing workers.** The helper prefers a worker with a matching cache, then one with no
+cache, then a new worker within `maxWorkers`. It replaces another cache last. Pools do not
+grow to keep more caches.
+
+**Ignored environment variables.** Every variable counts by default, so per-session values
+make each new session start cold. `ignoredEnvironment` lists exact names to leave out of
+cache matching. Checks still receive them, and changing one after approval still blocks
+apply. List only variables that no check, hook or build tool reads. The plan shows the list.
+Any Git configuration change also makes caches cold, including new `branch.*` entries.
+
+**Stops.** A cache that changes after approval, or that a checkout hook changes, stops the
+run before the check. Undeclared output, an oversized cache or a cache containing symlinks
+or other special files makes the node `dirty` and quarantines the worker. Abort keeps a
+cache only when it is still proven unchanged.
+
+Per-node `artifactsReused` says whether a cache was kept. `storage` reports each worker's
+cache size and source. Hashing reads every cache byte several times per node, so large
+caches add I/O. See the [measurements](validation-parallel-performance.md#warm-worktree-pools).
+
 ### Pooled `sync` and `publish`
 
 Pass the same policy to a `sync` or `publish` plan to run its checks in pool workers:
@@ -582,6 +642,8 @@ above apply, with these differences:
   configuration. After the proofs, the journal records each exact head's complete inputs
   in `validationKeys` before the first command. They are checked again before every later
   command and before refs move. Changed inputs require abort and a fresh plan.
+- **Warm caches.** The plan can compare every input except tracked files. The final decision
+  uses each exact realized head, so a cache listed in the plan may still be replaced.
 - **Workers.** The plan lists workers for every active node with checks, up to
   `maxWorkers`. Some may stay unused when a node's receipt is still current.
 - **Setup.** Files prepared only in the operation worktree are not visible in pool workers.
@@ -599,12 +661,13 @@ Pools cannot be combined with `--defer-validation`, `--continue-on-conflict` or
 `sourceRepairs`. Each fails during planning.
 
 Without a parallel policy, unpooled reconstruction already checks every node in its one
-operation worktree, so a pool usually adds work. Use one with
+operation worktree, so a clean pool usually adds work. Use one with
 `--validation-concurrency`, where it replaces a new worktree per node on every run, and
-only when those checkouts are slow enough to matter.
+only when those checkouts are slow enough to matter. A warm pool can also help serial
+checks when rebuilding costs more than checkout and cache hashing.
 
 ```sh
-node --test skills/pr-graph/scripts/__tests__/worktree-pools.test.mjs skills/pr-graph/scripts/__tests__/reconstruction-pools.test.mjs
+node --test skills/pr-graph/scripts/__tests__/worktree-pools.test.mjs skills/pr-graph/scripts/__tests__/reconstruction-pools.test.mjs skills/pr-graph/scripts/__tests__/warm-pools.test.mjs
 ```
 
 ## Results and current evidence

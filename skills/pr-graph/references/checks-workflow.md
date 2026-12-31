@@ -43,9 +43,12 @@ latest-owner transfers. Reuse only supported build artifacts, never test success
 or setup authority; report checkout/artifact reuse separately from fresh checks.
 Clean mode allocates fresh bounded workers with no retained artifacts. When the user asks
 for a [named worktree pool](validation.md#named-worktree-pools), show the exact workers,
-their heads, the output to be deleted and any unavailable workers before approval.
-`sync` and `publish` also accept a clean pool under the
-[pooled reconstruction contract](validation.md#pooled-sync-and-publish); a serial one rarely helps.
+their heads, the output to be deleted, kept caches and any unavailable workers before approval.
+For a requested pool, use [warm mode](validation.md#warm-pools) when repository evidence
+verifies the cache contract, without needing a separate warm request; otherwise use clean mode.
+Show any `ignoredEnvironment` names and why no check reads them.
+`sync` and `publish` also accept a pool under the
+[pooled reconstruction contract](validation.md#pooled-sync-and-publish); a serial clean one rarely helps.
 Clean mode reports clean command
 failures together; dirty output skips that node's remaining checks while other
 nodes can run. Identity/input drift and uncertain execution stop for recovery.

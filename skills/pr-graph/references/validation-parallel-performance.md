@@ -97,6 +97,31 @@ parallel plans create one worktree per checked node and supervise each command.
 Short checks may not recover that cost, so reconstruction stays serial unless the
 plan pins a policy. CI prints these times without thresholds.
 
+### Warm worktree pools
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/warm-pools.test.mjs
+```
+
+One fixture validates the same three-node graph serially in fresh worktrees, a clean pool
+and a [warm pool](validation.md#warm-pools). Another graph used each pool first. Its
+incremental check starts one short process per missing artifact. One run on a shared
+Linux/Node.js 22 host measured:
+
+| Run | Check processes | Cache bytes per node | Apply |
+| --- | ---: | ---: | ---: |
+| Fresh worktrees | 87 | Not recorded | 4.8s |
+| Clean pool | 87 | 273 | 9.2s |
+| Warm pool, first use by the other graph | 34 | 273-282 | 7.4s |
+| Warm pool, reused by this graph | 3 | 282 | 6.9s |
+
+All 12 node checks ran. The warm pool started 84 fewer processes than the clean pool, but
+both pools were slower than fresh worktrees here. The build work was tiny and the
+repository small, so pool claims, inspection and cleanup cost more than they saved. Expect
+a benefit only when rebuilding is slow relative to that overhead and to hashing the cache.
+These caches are too small to measure hashing cost. CI asserts process counts and prints
+times without thresholds.
+
 ## Correctness and resource checks
 
 Separate barrier-based checks require simultaneous commands and enforce the

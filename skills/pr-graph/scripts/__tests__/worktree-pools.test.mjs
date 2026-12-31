@@ -281,11 +281,15 @@ test("removal needs an exact plan, resumes after interruption and clears storage
   assert.deepEqual(storageInventory(f.ctx).pools, []);
 });
 
-test("pool policies reject warm mode, invalid names and sparse checkouts, and leave other policies unchanged", (t) => {
+test("pool policies reject explicit transfers, invalid names and sparse checkouts, and leave other policies unchanged", (t) => {
   const f = pooled(t, { a: [pass] });
-  for (const overrides of [{ mode: "warm" }, { pool: "../escape" }, { pool: null }]) {
-    assert.throws(() => planFor(f, "example", overrides), /pools require clean mode/);
-  }
+  for (const [overrides, expected] of [
+    [{ pool: "../escape" }, /pools require a lowercase name/], [{ pool: null }, /pools require a lowercase name/],
+    [{ mode: "warm", reuse: [{ operation: "0".repeat(64), worker: 0 }] }, /reuse must be empty/],
+    [{ ignoredEnvironment: ["SESSION"] }, /only to warm worktree pools/],
+    [{ mode: "warm", pool: undefined, ignoredEnvironment: ["SESSION"] }, /only to warm worktree pools/],
+    [{ mode: "warm", ignoredEnvironment: ["A=1"] }, /exact environment variable names/],
+  ]) assert.throws(() => planFor(f, "example", overrides), expected);
   git(f.root, "config", "core.sparseCheckout", "true");
   assert.throws(() => planFor(f, "example"), /sparse/);
   git(f.root, "config", "--unset", "core.sparseCheckout");

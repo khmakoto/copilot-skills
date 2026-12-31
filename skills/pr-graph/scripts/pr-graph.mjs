@@ -71,8 +71,9 @@ Prepare a concrete execution/mutation plan:
   --failed-checks <json>     Diagnostic-only rerun of named prior failures; no graph validation receipt
   --execution-limits <json>  Opt-in readMs/writeMs/validationMs; plan pins limits for apply/continue
   --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate;
-                             plan sync/publish accept only clean mode with a named pool
-                             Add "pool":"<name>" in clean mode to reuse proven-clean worktrees across runs and graphs
+                             plan sync/publish accept only policies with a named pool
+                             Add "pool":"<name>" to reuse worktrees across runs and graphs; warm pools also keep
+                             declared caches whose inputs and contents still match
   --validation-concurrency <json>  Opt-in maxParallel (1..4), optional rolling (default)/waves scheduling and reviewed concurrency safety for
                              plan validate or reconstruction checks (allocation/reshape/sync/publish/retarget)
   --await-freshness-extension  Pause plan validate until its separate operation-only extension is approved

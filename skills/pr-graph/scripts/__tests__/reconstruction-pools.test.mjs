@@ -98,8 +98,8 @@ test("plans pin the pool and refuse unsupported combinations before any effect",
   assert.match(plan.effects.join("\n"), /full-tree proofs succeed, run configured checks in pool workers.*not visible/);
   assert.equal(Object.hasOwn(createPlan(f.ctx, "sync", { graph: "example" }), "validationEnvironment"), false);
   for (const [overrides, options, expected] of [
-    [{ mode: "warm" }, {}, /require clean mode with a named worktree pool/],
-    [{ pool: undefined }, {}, /require clean mode with a named worktree pool/],
+    [{ pool: undefined }, {}, /require a named worktree pool/],
+    [{ mode: "warm", pool: undefined }, {}, /require a named worktree pool/],
     [{}, { deferValidation: true }, /validation deferral/],
     [{}, { continueOnConflict: true }, /conflict continuation/],
     [{}, { localOnly: true, spec: { id: "example", sourceRepairs: [{}] } }, /source repairs/],
@@ -108,9 +108,9 @@ test("plans pin the pool and refuse unsupported combinations before any effect",
   ]) assert.throws(() => planFor(f, overrides, options), expected);
   assert.throws(() => createPlan(f.ctx, "retarget", { graph: "example", validationEnvironment: policy() }), /only for standalone validate, sync and publish/);
   const { approval, ...altered } = structuredClone(plan);
-  altered.validationEnvironment.config.mode = "warm";
+  delete altered.validationEnvironment.config.pool;
   altered.approval = digest(altered);
-  assert.throws(() => apply(f, altered), /require clean mode/);
+  assert.throws(() => apply(f, altered), /require a named worktree pool/);
   assert.equal(poolPath(f), null);
 
   const file = path.join(f.dir, "policy.json");

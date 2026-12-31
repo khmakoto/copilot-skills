@@ -7,7 +7,7 @@ import * as state from "./state.mjs";
 import { loadPolicy } from "./publication.mjs";
 import { beginStep, nodeDetails, step } from "./progress.mjs";
 import { planWorkers, fingerprints, prepareWorker, inspectWorker } from "./validation-workers.mjs";
-import { poolEffects, releasePool } from "./worktree-pools.mjs";
+import { keepPoolCache, poolEffects, releasePool } from "./worktree-pools.mjs";
 import { checkScheduler, concurrencyPolicy, parallelStopped, plannedConcurrency, runConcurrentChecks } from "./validation-parallel.mjs";
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
@@ -347,6 +347,7 @@ function* validationNode(ctx, plan, journal, io, result, busy) {
   if (plan.validationEnvironment && result.status !== "passed") {
     journal.validationWorkers[result.worker][plan.validationEnvironment.pool ? "failed" : "quarantined"] = true;
   }
+  if (plan.validationEnvironment?.pool && result.status === "passed") keepPoolCache(journal, result);
   save(ctx, journal);
 }
 
@@ -527,7 +528,7 @@ export function applyValidationPlan(ctx, plan, io, journals) {
       inspectWorktree(ctx, journal, result);
     }
     for (const result of journal.validationResults.filter((r) => r.status === "passed")) {
-      // A pool worker is proven clean between nodes, so later output cannot affect earlier results.
+      // A pool worker is verified unchanged before it moves on, so later output cannot affect earlier results.
       if (plan.validationEnvironment?.pool && journal.validationWorkers[result.worker].node !== result.id) continue;
       if (plan.validationEnvironment && journal.validationWorkers[result.worker].snapshot.dirty) {
         result.status = "dirty";

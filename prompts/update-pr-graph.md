@@ -45,8 +45,8 @@ resolved, reuse that resolution as the skill allows.
 
 Do not run standalone validation for nodes whose check results are current. When
 it is needed, run checks on multiple nodes in parallel if you can verify that is
-safe. I request warm worker and artifact reuse where the skill can verify it.
-Otherwise, I request the worktree pool `checks`. You may delete the leftover
+safe. I request the worktree pool `checks`. Use warm mode if the skill can verify
+that cache reuse is safe. Otherwise, use clean mode. You may delete the leftover
 ignored output in pool workers that the exact plan lists, after saving any
-diagnostics you still need. If neither option is ready to use or quick to set
-up, use fresh workers.
+diagnostics you still need. If the pool is not ready to use or quick to set up,
+use fresh workers.

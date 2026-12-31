@@ -6,8 +6,8 @@ import * as git from "./git.mjs";
 import { beginStep, step } from "./progress.mjs";
 import { checkScheduler, concurrencyPolicy, parallelStopped } from "./validation-parallel.mjs";
 import { RECONSTRUCTION_VALIDATION } from "./actions/contracts.mjs";
-import { poolEffects, preparePoolWorker } from "./worktree-pools.mjs";
-import { inspectWorker, realizedKeys } from "./validation-workers.mjs";
+import { keepPoolCache, poolEffects, preparePoolWorker } from "./worktree-pools.mjs";
+import { inspectWorker, realizedInputs } from "./validation-workers.mjs";
 
 export function reconstructionConcurrency(action, value, { deferValidation, continueOnConflict, sourceRepairs }) {
   if (value === undefined) return undefined;
@@ -25,8 +25,8 @@ export function checkReconstructionPool(action, config, { deferValidation, conti
   if (config === undefined) return;
   requireValue(["sync", "publish"].includes(action),
     "Validation environments are supported only for standalone validate, sync and publish plans.");
-  requireValue(config?.mode === "clean" && config.pool !== undefined,
-    "Sync and publish validation environments require clean mode with a named worktree pool; warm caches and unpooled workers support only plan validate.");
+  requireValue(config?.pool !== undefined,
+    "Sync and publish validation environments require a named worktree pool; unpooled workers support only plan validate.");
   requireValue(!deferValidation, "A worktree pool cannot be combined with validation deferral; no checks would run.");
   requireValue(!continueOnConflict,
     "Worktree pools are not supported with conflict continuation; its per-node checks run before the whole-graph proof.");
@@ -117,12 +117,15 @@ const nodeWorktrees = (ctx, journal, save, details) => ({
   prepare: (node) => prepareWorktree(ctx, journal, save, node, details(node)),
   inspect: (result) => inspectWorktree(ctx, journal, result),
   verify() {},
+  keep() {},
   holds: () => true,
 });
 
 function poolWorktrees(ctx, journal, nodes, save) {
   const environment = journal.plan.validationEnvironment;
-  journal.validationKeys = realizedKeys(ctx, environment, nodes);
+  const realized = realizedInputs(ctx, environment, nodes);
+  journal.validationKeys = realized.keys;
+  if (realized.cacheInputs) journal.validationCacheInputs = realized.cacheInputs;
   save();
   return {
     // Returns null when every usable worker is busy or none remains.
@@ -137,8 +140,9 @@ function poolWorktrees(ctx, journal, nodes, save) {
       }
     },
     inspect: (result, record) => Boolean(inspectWorker(ctx, journal, result, record).dirty),
-    verify: (checked) => realizedKeys(ctx, environment, checked, journal.validationKeys),
-    // A worker is proven clean before it moves on, so later output cannot affect an earlier result.
+    verify: (checked) => realizedInputs(ctx, environment, checked, journal.validationKeys),
+    keep: (result) => keepPoolCache(journal, result),
+    // A worker is verified unchanged before it moves on, so later output cannot affect an earlier result.
     holds: (result) => journal.validationWorkers[result.worker].node === result.id,
   };
 }
@@ -191,6 +195,7 @@ export function validateConcurrently(ctx, journal, nodes, { save, verify, detail
     if (++lane.index === node.validations.length) {
       lanes.splice(lanes.indexOf(lane), 1);
       result.status = "passed";
+      worktrees.keep(result);
       finished.push(result);
     }
     save();
