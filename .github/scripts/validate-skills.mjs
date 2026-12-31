@@ -40,12 +40,22 @@ export const SHARED_PROMPT_BLOCKS = Object.freeze({
       "prompts/commit-and-push.md",
       "prompts/update-pr-graph.md",
     ]),
-    "divergence-and-conflicts": Object.freeze([
+    "fast-path": Object.freeze([
       "prompts/check-dag-for-changes.md",
       "prompts/commit-and-push.md",
       "prompts/update-pr-graph.md",
     ]),
-    "validation-workers": Object.freeze([
+    "no-expiration": Object.freeze([
+      "prompts/check-dag-for-changes.md",
+      "prompts/commit-and-push.md",
+      "prompts/update-pr-graph.md",
+    ]),
+    conflicts: Object.freeze([
+      "prompts/check-dag-for-changes.md",
+      "prompts/commit-and-push.md",
+      "prompts/update-pr-graph.md",
+    ]),
+    validation: Object.freeze([
       "prompts/check-dag-for-changes.md",
       "prompts/commit-and-push.md",
       "prompts/update-pr-graph.md",

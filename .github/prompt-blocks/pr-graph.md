@@ -12,92 +12,56 @@ additions in separate paragraphs outside the shared blocks.
 
 ## yolo-authorization
 
-Use the `pr-graph` skill's YOLO mode for this task and invocation. Follow its
-full YOLO contract. The agent reviews and approves every pr-graph action that
-needs human approval for this task. Do not repeat approval prompts for those
-actions.
+Use the `pr-graph` skill's YOLO mode for this task and invocation. You review
+and approve every pr-graph action the task needs, so do not ask me to. YOLO does
+not add goals, cover other skills' actions or permit unrelated cleanup.
 
-This covers merging, deletion, recovery, new setup and fixes, exclusion release
-and history transfer within the task. It does not add goals or authorize
-unrelated cleanup. Before the first mutation, state the task's scope and any
-risks of irreversible changes or disclosure. Before disclosing content,
-establish the exact source, destination, access and retained-data scope. Review
-and save exact plans, then apply them with `--yes --approve <digest>`.
+## fast-path
 
-Preserve prerequisite evidence, plans, digests, freshness, validation, hooks,
-provider policies and user work. Do not bypass correctness failures or unknown
-outcomes. Stop if intent or destinations are missing or ambiguous, or if remote
-effects remain unresolved. Authorization ends with this task and invocation.
-It does not approve other skills' actions or override tool or environment
-permissions.
+Finish as quickly as the skill's safety checks allow:
 
-For fork graphs, preserve the distinct upstream and fork destinations. Keep
-blocked nodes local. Sync and publish them only after their prerequisites land
-upstream. Whole-graph fork backups remain a separate disclosure scope.
+- Read only the skill references this task needs. Batch independent read-only
+  calls.
+- Compare the DAG with the current state first. If nothing needs to change,
+  report that and stop.
+- If something needs my decision, ask before any long step. Put all questions in
+  one message and continue with work that does not depend on the answers.
+- Use as few plans as the skill allows. Within its freshness limits, reuse the
+  first verified fetch of the target branch instead of moving to a newer tip.
+- Run long commands in the background. Meanwhile, do the next independent work
+  instead of polling.
+- Do not run extra diagnostics, such as `divergence` or `operation-diff`, unless
+  node heads disagree or the operation result leaves something unexplained.
 
-## divergence-and-conflicts
+## no-expiration
 
-If retained, local or hosted node heads disagree, use the read-only `divergence`
-diagnostic with an explicit retained baseline before choosing recovery.
-Preserve competing versions. Diagnosis does not authorize adoption, undo or
-overwriting refs.
+I request no time expiration for every interrupted operation in this task. If
+one has expired or could expire before it finishes, use `--extend-by never` in
+its own extension plan, then continue the original operation instead of
+restarting it. This does not apply to merging, which always needs the current
+target.
 
-This prompt requests that independent nodes continue during reconstruction
-conflicts. Include `--continue-on-conflict` in supported allocation, reshape,
-sync or retarget plans. Retain all conflicts and block descendants. Let the
-helper reconstruct, prove and validate independent nodes. Inspect `conflicts`
-and, when needed, `status --offline`. Resolve each conflict in its named owned
-worktree with a fresh exact `plan resolve --operation <digest> --node <id>`
-after applying any previous recovery. Aggregate conflicts have no node and use
-ordinary `resolve`. Resume the original approved operation only under its normal
-recovery requirements. New fixes remain subject to the skill's YOLO scope and
-correctness checks. Do not write product or helper refs or publish until all
-conflicts and final whole-graph checks pass. Stop on other failures and
-uncertain execution. Do not combine this mode with `--reuse-worktree` or
-transfer its worktrees. Cleanup is a separate step and may remove only clean
-worktrees.
+## conflicts
 
-Before planning, check whether hooks need dependencies installed in each
-conflict worktree. If they do, estimate the total setup time. If it is high, ask
-me whether to use one shared worktree with `--reuse-worktree` instead. Explain
-that a conflict would then stop the whole operation. Do not switch without my
-agreement.
+Before planning a reconstruction, check whether commit hooks need dependencies
+installed in the worktree:
 
-## validation-workers
+- If hooks need nothing installed, use `--continue-on-conflict` where supported.
+  Independent nodes then finish, and all their conflicts appear together.
+- If hooks need dependencies, omit that flag so the nodes share one worktree and
+  its installed dependencies. Where supported, use `--reuse-worktree` with an
+  earlier operation's clean worktree. Install everything the affected nodes need
+  at once.
 
-Prefer warm workers when safe, supported reuse is possible. This prompt
-requests warm worker and artifact reuse for necessary validation within this
-task. Review and approve the exact `--validation-environment <json>` policy
-under the skill's YOLO contract. Verify cache semantics and complete input
-identity, set worker and cache-byte limits, and select compatible healthy
-workers from their latest owners. Do not use warm reuse when it cannot be
-verified or when the user requests clean execution. Preserve rejected workers
-and their output. Do not bypass pending recovery or retry uncertain commands.
-Always rerun checks. Do not add checks or extra validation runs just to warm a
-cache. Cache presence does not authorize setup replay, installation, fixes or
-cleanup. This worker policy does not apply to reconstruction validation.
+Choose without asking me. When a conflict has the same inputs as one you already
+resolved, reuse that resolution as the skill allows.
 
-When warm reuse cannot be verified or there are no build artifacts worth
-reusing, prefer a named worktree pool over fresh workers. This prompt requests
-the pool `checks` for necessary standalone validation. It also authorizes
-deleting the leftover ignored output in pool workers that the exact plan lists.
-First save any diagnostics you still need. Do not remove pool workers. Use fresh
-workers if the user requests them or the checkout is sparse.
+## validation
 
-Prefer bounded parallel standalone checks when multiple nodes have checks and
-the agent verifies command, hook and shared-resource safety under the YOLO
-contract. The user does not need to request parallel execution. Normally use a
-limit of 2 within node and resource budgets. Use serial execution when safety is
-unknown, resources are insufficient, only one node has checks or the user
-requests it. The helper remains serial without a policy. An exact
-`--validation-concurrency <json>` plan must record the limit and the command,
-hook and shared-resource assumptions. New plans use rolling scheduling by
-default, so a finished check frees its slot for queued work. Older saved plans
-without `scheduling` run nodes in waves. Warm reuse alone does not authorize
-concurrent effects. Preserve each in-flight command's evidence and never retry
-uncertain commands.
-
-Reconstruction plans check nodes serially by default. Add the same policy there
-only after verifying safety, and only when the checks take long enough to
-outweigh creating a worktree for each node. Do not combine it with validation
-deferral, conflict continuation or source repairs.
+Do not run standalone validation for nodes whose check results are current. When
+it is needed, run checks on multiple nodes in parallel if you can verify that is
+safe. I request warm worker and artifact reuse where the skill can verify it.
+Otherwise, I request the worktree pool `checks`. You may delete the leftover
+ignored output in pool workers that the exact plan lists, after saving any
+diagnostics you still need. If neither option is ready to use or quick to set
+up, use fresh workers.

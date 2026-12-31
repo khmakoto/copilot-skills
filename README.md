@@ -46,7 +46,7 @@ The `prompts/` directory contains reusable templates for progress reporting,
 branch maintenance, and pull request maintenance:
 
 - [`scheduled-updates.md`](prompts/scheduled-updates.md) requests progress updates
-  every two minutes, covering completed work, current work, and remaining work.
+  every two minutes, covering newly completed, current, and remaining work.
   Each section uses an ordered list in execution order.
 - [`update-pr-stack.md`](prompts/update-pr-stack.md) refreshes the base branch,
   checks a pull request stack for stale local branches, and updates the stack
@@ -62,16 +62,25 @@ branch maintenance, and pull request maintenance:
   allocates unambiguous committed follow-up edits to active, unlanded nodes using
   `pr-graph` YOLO mode.
 - [`commit-and-push.md`](prompts/commit-and-push.md) commits and pushes changes.
-  For active review threads those changes address, it posts separately approved
-  replies without referencing specific commits. It resolves a thread only after
-  confirming its reply and obtaining separate approval. It then updates the DAG
-  for the changed branch or PR using `pr-graph` YOLO mode. Diagrams retain landed
-  PRs even after they leave the internal DAG model.
+  It then updates the DAG for the changed branch or PR using `pr-graph` YOLO mode.
+  Meanwhile, it handles the active review threads those changes address. It shows
+  all replies together, asks for separate approval of each, and does not
+  reference specific commits. It resolves a thread only after confirming its
+  reply and obtaining separate approval. Diagrams retain landed PRs even after
+  they leave the internal DAG model.
 
 These DAG templates explicitly select `pr-graph` YOLO for the current task and
 invocation. YOLO mode delegates in-scope `pr-graph` approvals to the agent. It
 keeps safety checks and disclosure limits. It does not approve comment replies,
 thread resolution, or any other skill's actions.
+
+They also request no time expiration for operations interrupted during the task,
+so a long operation can continue instead of restarting. Its result may be based
+on an older target branch. Merging still requires the current target. Remove that
+paragraph from the prompt to keep the default time limit.
+
+Checks run before publication by default. To publish drafts first and run the
+checks last, add that request to the prompt.
 
 ## Installation
 
