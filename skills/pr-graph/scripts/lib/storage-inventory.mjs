@@ -7,7 +7,7 @@ const ID = "[a-z0-9][a-z0-9-]*";
 const UUID = "[0-9a-f-]{36}";
 const envelopeRecord = new RegExp(`^(graphs/${ID}|operations/${HEX}|history/${ID}/${HEX})\\.json$`);
 const plainRecord = new RegExp(`^(publication-policies/${ID}|history-archives/${ID}/${HEX}|` +
-  `executions/(operations|plans)/${HEX}|executions/${UUID}/(intent|started|outcome|supervisor-failure)|history-origin|state-location|shared-sync|shared-owners|shared-pending|locks/repairs/${HEX}/[1-9][0-9]*)\\.json$|` +
+  `worktree-pools/${HEX}|executions/(operations|plans)/${HEX}|executions/${UUID}/(intent|started|outcome|supervisor-failure)|history-origin|state-location|shared-sync|shared-owners|shared-pending|locks/repairs/${HEX}/[1-9][0-9]*)\\.json$|` +
   `^(mutation|locks/(coordinator|graphs/${ID}))\\.lock$`);
 const payloadName = new RegExp(`^payloads/(${HEX})$`);
 const addressName = new RegExp(`^${HEX}$`);
@@ -37,7 +37,7 @@ function category(name) {
 }
 
 function knownDirectory(name) {
-  return /^(graphs|operations|history|payloads|executions|trees|history-archives|publication-policies|locks|locks\/graphs)$/.test(name) ||
+  return /^(graphs|operations|history|payloads|executions|trees|history-archives|publication-policies|worktree-pools|locks|locks\/graphs)$/.test(name) ||
     name === "locks/repairs" || repairDirectory.test(name) ||
     recordDirectory.test(name) || executionDirectory.test(name) || treeName.test(name);
 }
@@ -50,6 +50,7 @@ export function storageInventory(ctx) {
   const records = [];
   const references = new Map();
   const worktrees = new Map();
+  const pools = [];
   const inaccessible = new Set();
   let scanComplete = true;
   let referenceComplete = true;
@@ -225,7 +226,15 @@ export function storageInventory(ctx) {
         const implicit = `trees/${path.basename(logical, ".json")}`;
         if (worktrees.has(implicit)) worktrees.get(implicit).recordedBy.add(name);
       }
+      if (/^worktree-pools\//.test(name)) {
+        for (const worker of value.workers) worktree(worker.path, file);
+        pools.push({ id: value.id, name: value.name, storage: value.storage, record: name,
+          workers: value.workers.map((worker) => ({ id: worker.id, path: relative(root, worker.path), head: worker.head,
+            status: worker.claim ? "claimed" : worker.quarantined ? "quarantined" : "free",
+            claim: worker.claim, quarantined: worker.quarantined })) });
+      }
     } catch {
+      record.complete = false;
       issue("invalid-or-unavailable-record", file);
     }
     record.payloads = ids.size;
@@ -286,6 +295,7 @@ export function storageInventory(ctx) {
       "external/user worktrees", "symlink targets", "allocated disk blocks"],
     totals, categories: byCategory, payloads, records,
     worktrees: [...worktrees.values()].map((tree) => ({ ...tree, recordedBy: [...tree.recordedBy].sort() })),
+    pools,
     diagnostics,
   };
 }
@@ -302,6 +312,10 @@ export function renderStorageInventory(report) {
     `Unreferenced candidates${report.payloads.referenceCoverageComplete ? "" : " (coverage incomplete)"}: ` +
       `${report.payloads.unreferencedCandidates.files} files, ${report.payloads.unreferencedCandidates.bytes} bytes`,
     ...report.worktrees.map((tree) => `Worktree ${JSON.stringify(tree.path)}: ${tree.status}, ${tree.files} files, ${tree.bytes} bytes`),
+    ...report.pools.flatMap((pool) => [`Worktree pool ${JSON.stringify(pool.name)} (${pool.id}): ${pool.workers.length} workers`,
+      ...pool.workers.map((worker) => `  Pool worker ${worker.id}: ${worker.status}` +
+        (worker.claim ? ` by graph ${worker.claim.graph ?? "none (removal)"}, operation ${worker.claim.operation}` :
+          worker.quarantined ? ` by operation ${worker.quarantined.operation}: ${JSON.stringify(worker.quarantined.reason)}` : ""))]),
     ...report.diagnostics.map((item) => `${item.code}: ${JSON.stringify(item.path)}`),
     report.accounting, report.retention, `Excluded: ${report.excluded.join("; ")}.`,
   ].join("\n");

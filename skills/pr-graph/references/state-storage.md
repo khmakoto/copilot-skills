@@ -149,6 +149,9 @@ local resource isolation, interrupted/lost publication, approved reconciliation,
 missing/corrupt objects, map pages and envelope closures, version 1 upgrades,
 per-save read/write counts, exclusions and offline reports.
 
+Named worktree pool records (`worktree-pools/`) are clone-local. They are never copied
+to a shared store, because their Git worktrees exist only in this clone.
+
 ## Read-only inventory
 
 Use `storage --repo "<repo>" [--format json|text]` to explain retained growth

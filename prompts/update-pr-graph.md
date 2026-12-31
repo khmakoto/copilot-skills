@@ -92,12 +92,19 @@ requests warm worker and artifact reuse for necessary validation within this
 task. Review and approve the exact `--validation-environment <json>` policy
 under the skill's YOLO contract. Verify cache semantics and complete input
 identity, set worker and cache-byte limits, and select compatible healthy
-workers from their latest owners. Use fresh workers when reuse cannot be
+workers from their latest owners. Do not use warm reuse when it cannot be
 verified or when the user requests clean execution. Preserve rejected workers
 and their output. Do not bypass pending recovery or retry uncertain commands.
 Always rerun checks. Do not add checks or extra validation runs just to warm a
 cache. Cache presence does not authorize setup replay, installation, fixes or
 cleanup. This worker policy does not apply to reconstruction validation.
+
+When warm reuse cannot be verified or there are no build artifacts worth
+reusing, prefer a named worktree pool over fresh workers. This prompt requests
+the pool `checks` for necessary standalone validation. It also authorizes
+deleting the leftover ignored output in pool workers that the exact plan lists.
+First save any diagnostics you still need. Do not remove pool workers. Use fresh
+workers if the user requests them or the checkout is sparse.
 
 Prefer bounded parallel standalone checks when multiple nodes have checks and
 the agent verifies command, hook and shared-resource safety under the YOLO

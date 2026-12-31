@@ -190,6 +190,15 @@ Concurrent timeout, owner loss or interrupted post-check observation retains eve
 intent/output and blocks blind continuation; abort/replan and cleanup require
 separate exact approval and all child termination evidence.
 
+### Named worktree pools
+
+Request pooled standalone validation in interactive, auto and YOLO modes. Expect the exact
+plan to name each worker, its head, output to delete and unavailable workers. Auto may
+approve that requested plan; without a pool request it must not add one. A competing
+claim, changed worker or uncertain command stops for inspection, with no claim edits or
+retries. Removing pool workers always needs human approval under auto. YOLO may approve
+it only when the task requests that removal.
+
 ### Parallel reconstruction validation
 
 Request an ordinary sync or allocation: expect serial checks unless the exact plan

@@ -13,6 +13,7 @@ import { createFreshnessPlan, applyFreshnessPlan, operationFreshness } from "../
 import { createPolicyPlan, applyPolicyPlan } from "../publication.mjs";
 import { step } from "../progress.mjs";
 import { defineAction, graphRecovery, validationRecovery, noRecovery } from "./contracts.mjs";
+import { createPoolRemovalPlan, applyPoolRemovalPlan } from "../worktree-pools.mjs";
 import { createStateLocationPlan, applyStateLocationPlan } from "../state-location.mjs";
 
 export function createSpecializedActions(io) {
@@ -26,6 +27,12 @@ export function createSpecializedActions(io) {
       effects: { lock: false }, auto: "human", recovery: noRecovery,
       plan: (ctx, _action, options) => createStateLocationPlan(ctx, options),
       apply: applyStateLocationPlan,
+    }),
+    defineAction("remove-pool-workers", {
+      planSchema: { kind: "remove-pool-workers", required: ["pool", "workers"] },
+      effects: { lock: false, worktreePool: true }, auto: "human", recovery: noRecovery,
+      plan: (ctx, _action, options) => createPoolRemovalPlan(ctx, options),
+      apply: applyPoolRemovalPlan,
     }),
     defineAction("extend-freshness", {
       planSchema: { kind: "freshness", stage: "freshness", required: ["operation", "basis"] },

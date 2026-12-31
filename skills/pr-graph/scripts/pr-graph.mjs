@@ -58,9 +58,10 @@ Prepare a concrete execution/mutation plan:
            fetch-backup, restore, undo, resolve, reconcile, abort, cleanup, unlock,
            record-landing, adopt, checkpoint, remove-retired, import-graph,
            export-history, import-history, publication-policy, review-freeze, validate, localize, transform, extend-freshness,
-           state-location
+           state-location, remove-pool-workers
   state-location --spec <json>  Separately approve {"directory":"/absolute/shared/path"} or {"directory":null}
                              Add "reconcile":true only to approve exact interrupted state publication readback
+  remove-pool-workers --spec <json>  Separately approve {"pool":"<name>","workers":"all"|["<id>"]}; refuses busy, dirty or changed workers
   extend-freshness --operation <digest> --extend-by 1h|never
                              Separate exact approval; add to this interrupted operation's expiry only
   unlock --graph <id>        Exact dead-owner graph unlock; omit graph only for legacy/coordinator ownership
@@ -70,6 +71,7 @@ Prepare a concrete execution/mutation plan:
   --failed-checks <json>     Diagnostic-only rerun of named prior failures; no graph validation receipt
   --execution-limits <json>  Opt-in readMs/writeMs/validationMs; plan pins limits for apply/continue
   --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate
+                             Add "pool":"<name>" in clean mode to reuse proven-clean worktrees across runs and graphs
   --validation-concurrency <json>  Opt-in maxParallel (1..4), optional rolling (default)/waves scheduling and reviewed concurrency safety for
                              plan validate or reconstruction checks (allocation/reshape/sync/publish/retarget)
   --await-freshness-extension  Pause plan validate until its separate operation-only extension is approved

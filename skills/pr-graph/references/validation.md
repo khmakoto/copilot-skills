@@ -479,7 +479,9 @@ eviction, source-worktree pooling or user-output deletion occurs.
 `"mode": "clean"` requires an empty `reuse` list. It starts every node in a fresh
 worker with no inherited artifacts; only declared cache directories may hold new
 ignored build output. Declare enough worker slots or select a smaller scope.
-Fresh output is retained for diagnosis, never reused in clean mode.
+Fresh output is retained for diagnosis, never reused in clean mode. An optional
+`pool` name changes only where clean workers come from; see
+[named worktree pools](#named-worktree-pools).
 The default mode still preserves the original
 per-node behavior, including retained ignored diagnostic/build output.
 
@@ -491,6 +493,81 @@ timings and tool-reported setup/build/check metrics. `validation.workers` (also
 quarantine and transfer ownership; historical per-node heads need not equal a
 shared worker's final head. Compare cold/warm command process counts and actual
 cache bytes alongside timings; a cache hit alone is not a demonstrated speedup.
+
+## Named worktree pools
+
+Add `"pool": "<name>"` to a clean policy to reuse checked-out worktrees across nodes,
+runs and graphs. Names use lowercase letters, digits and hyphens. Pools need an
+explicit in-scope request and apply only to standalone `validate`:
+
+```json
+{
+  "mode": "clean",
+  "pool": "checks",
+  "identity": "project-toolchain-v1",
+  "maxWorkers": 2,
+  "maxCacheBytes": 1073741824,
+  "inputPaths": [],
+  "caches": [".build"],
+  "reuse": []
+}
+```
+
+A pool saves worktree creation and unchanged-file checkout only. Every check still
+runs. Build artifacts, test results and setup are never reused. Policies without
+`pool` keep their existing behavior and plan format. Warm mode, sparse checkouts and
+publication or reconstruction validation cannot use pools.
+
+**Identity.** A pool has its own ID, independent of any graph or operation, and is
+stored at `<git-common-dir>/pr-graph/worktree-pools/<id>.json`. Linked worktrees of one
+clone share it. Other clones cannot use it, even with a shared state directory, because
+Git worktrees belong to their clone. Plans and journals name workers by pool ID and
+worker ID; the recorded path is a checked detail of the `git-worktree` storage type.
+
+**Plan.** `validationEnvironment.pool` pins the pool and at most `maxWorkers` workers,
+limited by the number of nodes with checks. Each existing worker pins its path, Git
+directory, HEAD, worktree configuration and leftover output. Target heads stay pinned
+in `validationInputs`. Effects list every worker to reuse or create, output that would be
+deleted, and `unavailable` workers with the reason. Planning changes nothing.
+
+**Claims.** Before the first check, apply claims all listed workers together for this
+clone, graph and operation. The graph is the temporary user, not the owner. If another
+operation holds one, or a worker changed, apply stops before any deletion or check.
+After the holder finishes, continue the same plan if the worker is unchanged; otherwise
+abort and replan. Never edit a claim or delete a pool record to get past a conflict.
+
+**Clean reuse.** Before each reuse the helper compares the worker's identity and complete
+file listing with its last recorded state. It then deletes the listed leftovers (ignored
+files and untracked empty directories), checks out the target and verifies that nothing
+extra remains. It never follows symlinks and never deletes outside the approved pool
+workers. Approving the plan also approves deleting output that earlier nodes in the same run
+leave in declared `caches`. Copy out any diagnostics you need before approving reuse.
+
+Tracked changes, non-ignored files, nested repositories, populated submodules and index
+flags that hide changes are never deleted. They quarantine the worker, as does ignored
+output outside `caches` in the run that created it. Quarantined workers are never reused.
+A failed check keeps its worker out of the rest of that run; if otherwise clean, the
+worker returns to the pool with its output. If every approved worker is unusable, the
+remaining nodes are `unavailable`. With parallel checks, nodes wait for a busy worker.
+
+Comparison uses file names, types, sizes, modes and modification times for ignored output
+and `git status` for tracked files. It detects leftovers and accidental changes, not a
+process that deliberately hides them. Pool workers are not sandboxes: checks can still
+share state outside their worktree.
+
+**Completion and recovery.** Completion releases the claims and reports `pool.released`
+and `pool.quarantined`. An interrupted or uncertain run keeps its claims, worktrees and
+output. After inspection, an explicit `abort` releases them, quarantines every worker
+that an uncertain command used or that cannot be proven unchanged, and deletes nothing.
+
+Per-node `environment` adds `pool`, `poolWorker`, `checkedOut`, `deletedFiles` and
+`deletedBytes`. A pool of one worker creates one worktree for any number of nodes, where
+clean mode creates one per node. `storage` lists pools; see
+[removing pool workers](recovery-commands.md#removing-pool-workers) for deletion.
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/worktree-pools.test.mjs
+```
 
 ## Results and current evidence
 

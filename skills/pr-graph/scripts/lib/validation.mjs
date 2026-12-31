@@ -7,6 +7,7 @@ import * as state from "./state.mjs";
 import { loadPolicy } from "./publication.mjs";
 import { beginStep, nodeDetails, step } from "./progress.mjs";
 import { planWorkers, fingerprints, prepareWorker, inspectWorker } from "./validation-workers.mjs";
+import { poolEffects, releasePool } from "./worktree-pools.mjs";
 import { checkScheduler, concurrencyPolicy, parallelStopped, plannedConcurrency, runConcurrentChecks } from "./validation-parallel.mjs";
 
 const now = (ctx) => ctx.now?.() ?? Date.now();
@@ -140,7 +141,8 @@ export function createValidationPlan(ctx, options, io) {
   const diagnostics = options.failedChecks === undefined ? undefined :
     failedChecks(ctx, graph, selection, options.failedChecks);
   const validationEnvironment = options.validationEnvironment === undefined ? undefined :
-    planWorkers(ctx, options.validationEnvironment, validationInputs, graph);
+    planWorkers(ctx, options.validationEnvironment, validationInputs, graph, ({ input }) => input.status === "current" ||
+      (options.awaitFreshnessExtension && integrationStale(input)));
   const validationConcurrency = options.validationConcurrency === undefined ? undefined :
     plannedConcurrency(options.validationConcurrency);
   requireValue(!validationEnvironment || !validationConcurrency ||
@@ -165,8 +167,8 @@ export function createValidationPlan(ctx, options, io) {
           "Wave dispatch: each round waits for every in-flight command and the next node wave starts only after the current wave completes."}` :
           "Rerun the exact configured commands serially at each selected pinned realized head, even if prior validation succeeded; do not reconstruct nodes.",
       ...(validationConcurrency ? [`Concurrency safety reviewed for commands, checkout hooks and shared writable resources: ${validationConcurrency.safety}. Separate worktrees are not sandboxes; node independence does not authorize concurrent effects.`] : []),
-      validationEnvironment ? "Use only the exact approved managed worker/cache policy and ownership transfers. Stay within concurrency, worker and cache-byte budgets; never share writable worktrees or caches between simultaneous checks. Quarantine contamination and retain output. Never reuse test success or replay setup. Clean mode never reuses workers or artifacts."
-        : "Create one owned detached operation worktree per node with checks. Retain all worktrees, outputs and command receipts; cleanup requires a separate approved plan.",
+      ...(validationEnvironment?.pool ? poolEffects(validationEnvironment) : [validationEnvironment ? "Use only the exact approved managed worker/cache policy and ownership transfers. Stay within concurrency, worker and cache-byte budgets; never share writable worktrees or caches between simultaneous checks. Quarantine contamination and retain output. Never reuse test success or replay setup. Clean mode never reuses workers or artifacts."
+        : "Create one owned detached operation worktree per node with checks. Retain all worktrees, outputs and command receipts; cleanup requires a separate approved plan."]),
       "Aggregate clean command failures. Dirty output skips remaining checks for that node, not unrelated nodes. Unsafe identity changes or uncertain execution stop for explicit recovery without retrying commands.",
       diagnostics ? "Record diagnostic results only in this operation journal. Do not write graph state, validation receipts, validation-pending status or readiness, even when every diagnostic passes." :
         "Update only local validation evidence after rechecking pinned graph, refs, PRs, policy, objects and integration freshness. Clear selected unsuccessful validation receipts; preserve readiness intent.",
@@ -232,7 +234,9 @@ function report(journal, executed = new Set(), alreadyDone = false, extension = 
       ...(journal.validationWorkers ? { workers: structuredClone(journal.validationWorkers),
         concurrency: journal.plan.validationConcurrency?.maxParallel ?? 1 } :
         journal.plan.validationConcurrency ? { concurrency: journal.plan.validationConcurrency.maxParallel } : {}) },
-    cleanup: "Worktrees and output retained; cleanup requires its own approved plan." };
+    ...(journal.poolRelease ? { pool: journal.poolRelease } : {}),
+    cleanup: journal.poolRelease ? "Workers returned to their pool with output retained; removal requires its own approved remove-pool-workers plan." :
+      "Worktrees and output retained; cleanup requires its own approved plan." };
 }
 
 function* validationNode(ctx, plan, journal, io, result, busy) {
@@ -260,6 +264,7 @@ function* validationNode(ctx, plan, journal, io, result, busy) {
   const details = nodeDetails(plan.graph, node);
   if (plan.validationEnvironment) {
     if (!prepareWorker(ctx, journal, result, busy)) {
+      if (plan.validationEnvironment.pool && busy.size) return;
       if (plan.validationEnvironment.config.mode === "warm" && journal.validationWorkers.some((worker, index) =>
         busy.has(index) && !worker.quarantined && worker.key === plan.validationEnvironment.keys[result.id])) return;
       result.status = "unavailable";
@@ -339,7 +344,9 @@ function* validationNode(ctx, plan, journal, io, result, busy) {
   }
   if (result.status === "pending") result.status = result.checks
     .every((c) => ["passed", "not-selected"].includes(c.status)) ? "passed" : "failed";
-  if (plan.validationEnvironment && result.status !== "passed") journal.validationWorkers[result.worker].quarantined = true;
+  if (plan.validationEnvironment && result.status !== "passed") {
+    journal.validationWorkers[result.worker][plan.validationEnvironment.pool ? "failed" : "quarantined"] = true;
+  }
   save(ctx, journal);
 }
 
@@ -419,6 +426,7 @@ export function applyValidationPlan(ctx, plan, io, journals) {
     "Validation operation journal identity mismatch.");
   if (journal?.status === "running" && journal.finalizing &&
     digest(state.load(ctx, plan.graph.id)) === digest(journal.candidate)) {
+    releasePool(ctx, journal);
     journal.status = "done";
     save(ctx, journal);
   }
@@ -513,8 +521,14 @@ export function applyValidationPlan(ctx, plan, io, journals) {
       }
     }
     const freshness = verifyInputs(ctx, plan, io);
-    if (plan.validationEnvironment) for (const result of retainedWorktrees(journal)) inspectWorktree(ctx, journal, result);
+    if (plan.validationEnvironment) for (const result of retainedWorktrees(journal)) {
+      // Cleaning quarantined this pool worker after its node's results were recorded.
+      if (journal.validationWorkers[result.worker].node === null) continue;
+      inspectWorktree(ctx, journal, result);
+    }
     for (const result of journal.validationResults.filter((r) => r.status === "passed")) {
+      // A pool worker is proven clean between nodes, so later output cannot affect earlier results.
+      if (plan.validationEnvironment?.pool && journal.validationWorkers[result.worker].node !== result.id) continue;
       if (plan.validationEnvironment && journal.validationWorkers[result.worker].snapshot.dirty) {
         result.status = "dirty";
         result.reason = "Shared worker was subsequently contaminated; no current validation receipt retained.";
@@ -553,6 +567,7 @@ export function applyValidationPlan(ctx, plan, io, journals) {
     journal.freshness = freshness;
     save(ctx, journal);
     state.save(ctx, graph, plan);
+    releasePool(ctx, journal);
     journal.status = "done";
     journal.error = null;
     save(ctx, journal);
@@ -574,9 +589,12 @@ export function validationRecoveryPlan(ctx, action, options, journal) {
     operation: journal.id, journalDigest: digest(journal), validationRecovery: true };
   if (action === "abort") {
     requireValue(journal.status === "running", "Validation operation is not running.");
-    return { ...plan, effects: ["Abort only this validation journal; retain every ref, graph receipt, worktree and output. Never rerun an uncertain command."] };
+    return { ...plan, effects: ["Abort only this validation journal; retain every ref, graph receipt, worktree and output. Never rerun an uncertain command.",
+      ...(journal.plan.validationEnvironment?.pool ? ["Release this operation's pool workers. Quarantine any that an uncertain command used or that cannot be proven unchanged."] : [])] };
   }
   requireValue(["done", "aborted"].includes(journal.status), "Cannot clean an unfinished validation operation.");
+  requireValue(!journal.plan.validationEnvironment?.pool,
+    "Validation workers belong to a worktree pool; remove them with plan remove-pool-workers.");
   requireValue(options.spec?.worktree === true && Array.isArray(options.spec.branches) && !options.spec.branches.length &&
     Object.keys(options.spec).every((key) => ["branches", "worktree"].includes(key)),
   "Validation cleanup requires only branches: [] and worktree: true; no branch or PR cleanup.");
@@ -595,11 +613,13 @@ export function validationRecoveryPlan(ctx, action, options, journal) {
 export function applyValidationRecovery(ctx, plan, journal) {
   requireValue(parallelStopped(journal), "Parallel subprocess termination is unresolved; do not recover active execution.");
   if (plan.action === "abort") {
+    const pool = releasePool(ctx, journal);
     journal.status = "aborted";
     journal.recoveries ??= [];
     journal.recoveries.push({ operation: plan.approval, action: "abort", recordedAt: now(ctx) });
     save(ctx, journal);
-    return { aborted: journal.id, worktrees: retainedWorktrees(journal).map((r) => r.worktree) };
+    return { aborted: journal.id, worktrees: retainedWorktrees(journal).map((r) => r.worktree),
+      ...(pool ? { pool } : {}) };
   }
   for (const expected of plan.worktrees) {
     const result = retainedWorktrees(journal).find((r) => r.worktree === expected.path);

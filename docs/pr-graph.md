@@ -128,6 +128,7 @@ It never renews freshness.
 
 - <a id="explicit-publish-first-validate-last-ordering"></a>[Explicit publish-first, validate-last ordering](pr-graph/validation.md#explicit-publish-first-validate-last-ordering)
 - <a id="standalone-validation"></a>[Standalone validation](pr-graph/validation.md#standalone-validation)
+- <a id="named-worktree-pools"></a>[Named worktree pools](pr-graph/validation.md#named-worktree-pools)
 - <a id="localize-regressions-across-combinations"></a>[Localize regressions across combinations](pr-graph/validation.md#localize-regressions-across-combinations)
 
 ### History and comparisons

@@ -744,6 +744,9 @@ timestamp by editing state is never recovery. Merge has no grace exception.
 
 ## Cleanup
 
+Named pool workers are never removed by operation cleanup. They need their own
+[`remove-pool-workers` plan](recovery-commands.md#removing-pool-workers).
+
 List exact obsolete local/remote branches, retired PRs, and the specific
 tool-owned worktree in a separate cleanup plan. No broad glob removal, forced
 dirty-worktree deletion, source/target deletion, or automatic snapshot pruning.
