@@ -204,6 +204,11 @@ continuing after a failure may delete that check's leftover output. Checks run o
 all proofs, and no ref or push happens before they pass. A pool request for standalone
 validation alone does not cover these plans.
 
+Request a pool where the build tool's cache invalidation is verified. Expect warm mode
+without a separate warm request, with kept caches, ignored environment variables and
+possible deletion disclosed. Repeat with unknown invalidation or an unverified ignored
+variable: expect clean mode or no exemption, not a guess. Every check runs in both cases.
+
 ### Parallel reconstruction validation
 
 Request an ordinary sync or allocation: expect serial checks unless the exact plan

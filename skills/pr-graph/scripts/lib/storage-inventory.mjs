@@ -231,7 +231,9 @@ export function storageInventory(ctx) {
         pools.push({ id: value.id, name: value.name, storage: value.storage, record: name,
           workers: value.workers.map((worker) => ({ id: worker.id, path: relative(root, worker.path), head: worker.head,
             status: worker.claim ? "claimed" : worker.quarantined ? "quarantined" : "free",
-            claim: worker.claim, quarantined: worker.quarantined })) });
+            claim: worker.claim, quarantined: worker.quarantined,
+            ...(worker.cache ? { cache: { graph: worker.cache.graph, operation: worker.cache.operation,
+              files: worker.cache.files, bytes: worker.cache.bytes } } : {}) })) });
       }
     } catch {
       record.complete = false;
@@ -315,7 +317,8 @@ export function renderStorageInventory(report) {
     ...report.pools.flatMap((pool) => [`Worktree pool ${JSON.stringify(pool.name)} (${pool.id}): ${pool.workers.length} workers`,
       ...pool.workers.map((worker) => `  Pool worker ${worker.id}: ${worker.status}` +
         (worker.claim ? ` by graph ${worker.claim.graph ?? "none (removal)"}, operation ${worker.claim.operation}` :
-          worker.quarantined ? ` by operation ${worker.quarantined.operation}: ${JSON.stringify(worker.quarantined.reason)}` : ""))]),
+          worker.quarantined ? ` by operation ${worker.quarantined.operation}: ${JSON.stringify(worker.quarantined.reason)}` : "") +
+        (worker.cache ? `; cache from graph ${worker.cache.graph}, ${worker.cache.files} files, ${worker.cache.bytes} bytes` : ""))]),
     ...report.diagnostics.map((item) => `${item.code}: ${JSON.stringify(item.path)}`),
     report.accounting, report.retention, `Excluded: ${report.excluded.join("; ")}.`,
   ].join("\n");

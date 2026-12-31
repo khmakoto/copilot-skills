@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { digest, requireValue } from "./graph.mjs";
 import * as git from "./git.mjs";
 import * as state from "./state.mjs";
-import { planPool, poolSnapshot, preparePoolWorker } from "./worktree-pools.mjs";
+import { planPool, poolSnapshot, preparePoolWorker, warmPool } from "./worktree-pools.mjs";
 
 const persist = (ctx, journal) => state.saveJournal(ctx, journal);
 const hashFile = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -15,8 +15,18 @@ export function fingerprint(ctx, config, input) {
   return fingerprints(ctx, config, [input])[0];
 }
 
-// All shared evidence is confined to this synchronous read boundary.
-export function fingerprints(ctx, config, inputs, { checkCaches = false } = {}) {
+export const fingerprints = (ctx, config, inputs, options) => evidence(ctx, config, inputs, options).map(({ key }) => key);
+
+function cacheEnvironment(ignored = []) {
+  const name = (value) => process.platform === "win32" ? value.toUpperCase() : value;
+  const skipped = new Set(ignored.map(name));
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !skipped.has(name(key))));
+}
+
+// All shared evidence is confined to this synchronous read boundary. `key` detects any drift from the
+// approved plan. `cache` names the inputs that decide whether another run may keep a pool worker's
+// cache: limits do not affect that, and separate digests let a mismatch name what changed.
+function evidence(ctx, config, inputs, { checkCaches = false } = {}) {
   if (!inputs.length) return [];
   const executableInputs = new Map();
   const executables = inputs.map((input) => input.commands.map(({ command }) => {
@@ -41,6 +51,11 @@ export function fingerprints(ctx, config, inputs, { checkCaches = false } = {}) 
   const common = { environment: { ...process.env }, hookFiles, ignoreFiles,
     config: { ...config, reuse: [] }, node: process.version,
     gitConfig: git.out(ctx.root, ["config", "--list", "--null"]) };
+  const shared = warmPool(config) ? {
+    environment: digest(cacheEnvironment(config.ignoredEnvironment)), hooks: digest(hookFiles),
+    "ignore rules": digest(ignoreFiles), "Git configuration": digest(common.gitConfig), "Node.js": process.version,
+    "cache policy": digest({ identity: config.identity, inputPaths: [...config.inputPaths].sort(), caches: [...config.caches].sort() }),
+  } : null;
   return git.withObjectView(ctx, (run) => {
     const trees = new Map();
     const readTree = (head, file) => {
@@ -61,7 +76,9 @@ export function fingerprints(ctx, config, inputs, { checkCaches = false } = {}) 
           "Managed cache configuration inputs cannot contain symlinks or submodules; use fresh default validation.");
         return [file, result.stdout];
       });
-      return digest({ ...common, executables: executables[index], files, commands: input.commands });
+      return { key: digest({ ...common, executables: executables[index], files, commands: input.commands }),
+        ...(shared ? { cache: { ...shared, executables: digest(executables[index]), commands: digest(input.commands),
+          "tracked inputs": input.head === undefined ? null : digest(files) } } : {}) };
     });
   });
 }
@@ -101,7 +118,7 @@ export function snapshot(ctx, worker, config) {
 
 function validateConfig(config) {
   requireValue(config && Object.keys(config).every((key) =>
-    ["mode", "maxWorkers", "maxCacheBytes", "identity", "inputPaths", "caches", "reuse", "pool"].includes(key)) &&
+    ["mode", "maxWorkers", "maxCacheBytes", "identity", "inputPaths", "caches", "reuse", "pool", "ignoredEnvironment"].includes(key)) &&
     ["warm", "clean"].includes(config.mode) && Number.isInteger(config.maxWorkers) &&
     config.maxWorkers >= 1 && config.maxWorkers <= 4 && Number.isSafeInteger(config.maxCacheBytes) && config.maxCacheBytes >= 0 &&
     typeof config.identity === "string" && config.identity.trim() &&
@@ -111,6 +128,9 @@ function validateConfig(config) {
   "Validation environment requires warm/clean mode, identity, maxWorkers (1..4), maxCacheBytes, inputPaths, caches and reuse lists.");
   requireValue(new Set(config.caches).size === config.caches.length && !config.caches.some((a) =>
     config.caches.some((b) => a !== b && a.startsWith(`${b}/`))), "Cache directories must be unique and non-overlapping.");
+  requireValue(config.ignoredEnvironment === undefined || (warmPool(config) && Array.isArray(config.ignoredEnvironment) &&
+    config.ignoredEnvironment.every((name) => typeof name === "string" && /^[^=\0]+$/.test(name))),
+  "ignoredEnvironment lists exact environment variable names and applies only to warm worktree pools.");
 }
 
 export function planWorkers(ctx, config, inputs, graph, runnable = (item) => item.input.status === "current") {
@@ -118,9 +138,13 @@ export function planWorkers(ctx, config, inputs, graph, runnable = (item) => ite
   const keys = {};
   const pooled = config.pool !== undefined;
   const selected = inputs.filter((item) => (pooled ? runnable(item) : item.input.status === "current") && item.commands.length);
-  const observed = fingerprints(ctx, config, selected, { checkCaches: true });
-  selected.forEach((input, index) => { keys[input.id] = observed[index]; });
-  if (pooled) return { config: structuredClone(config), keys, reused: [], concurrency: 1, pool: planPool(ctx, config, selected) };
+  const observed = evidence(ctx, config, selected, { checkCaches: true });
+  selected.forEach((input, index) => { keys[input.id] = observed[index].key; });
+  if (pooled) {
+    const cacheInputs = cachesByNode(config, selected, observed);
+    return { config: structuredClone(config), keys, ...(cacheInputs ? { cacheInputs } : {}), reused: [], concurrency: 1,
+      pool: planPool(ctx, config, selected, cacheInputs) };
+  }
   const reused = config.reuse.map(({ operation, worker: index, ...extra }) => {
     requireValue(!Object.keys(extra).length && /^[0-9a-f]{64}$/.test(operation) && Number.isInteger(index), "Invalid validation worker source.");
     const source = state.readJson(state.journalFile(ctx, operation));
@@ -142,25 +166,29 @@ export function planWorkers(ctx, config, inputs, graph, runnable = (item) => ite
 const nodeInputs = (nodes, head = true) => nodes.map((node) =>
   ({ id: node.id, commands: node.validations, ...(head ? { head: node.head } : {}) }));
 const byNode = (nodes, values) => Object.fromEntries(nodes.map((node, index) => [node.id, values[index]]));
+const cachesByNode = (config, nodes, observed) => warmPool(config) ? byNode(nodes, observed.map(({ cache }) => cache)) : null;
 
 // Reconstructed heads do not exist yet, so the plan pins every other input.
 export function planReconstructionWorkers(ctx, config, nodes, target) {
   validateConfig(config);
   fingerprints(ctx, config, [{ commands: [], head: target }], { checkCaches: true });
-  return { config: structuredClone(config), keys: byNode(nodes, fingerprints(ctx, config, nodeInputs(nodes, false))),
-    pool: planPool(ctx, config, nodes) };
+  const observed = evidence(ctx, config, nodeInputs(nodes, false));
+  const cacheInputs = cachesByNode(config, nodes, observed);
+  return { config: structuredClone(config), keys: byNode(nodes, observed.map(({ key }) => key)),
+    pool: planPool(ctx, config, nodes, cacheInputs) };
 }
 
-export function realizedKeys(ctx, { config, keys }, nodes, recorded) {
+export function realizedInputs(ctx, { config, keys }, nodes, recorded) {
   if (!recorded) {
     const pinned = fingerprints(ctx, config, nodeInputs(nodes, false));
     requireValue(nodes.every((node, index) => keys[node.id] === pinned[index]),
       "Validation environment inputs changed after approval; create a fresh plan.");
   }
-  const observed = byNode(nodes, fingerprints(ctx, config, nodeInputs(nodes), { checkCaches: !recorded }));
-  requireValue(!recorded || nodes.every((node) => recorded[node.id] === observed[node.id]),
+  const observed = evidence(ctx, config, nodeInputs(nodes), { checkCaches: !recorded });
+  const observedKeys = byNode(nodes, observed.map(({ key }) => key));
+  requireValue(!recorded || nodes.every((node) => recorded[node.id] === observedKeys[node.id]),
     "Validation environment inputs changed during validation; inspect, abort and create a fresh plan.");
-  return observed;
+  return { keys: observedKeys, cacheInputs: cachesByNode(config, nodes, observed) };
 }
 
 export function prepareWorker(ctx, journal, result, busy = new Set()) {

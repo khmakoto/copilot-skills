@@ -46,7 +46,9 @@ and its references for:
   validation does not implicitly approve pooling or new retention scope.
   A requested [named worktree pool](validation.md#named-worktree-pools) also covers the
   exact pool-worker output deletion disclosed in that plan, including `sync` and `publish`
-  plans when the request covers their checks. `remove-pool-workers` is
+  plans when the request covers their checks. It also covers [warm mode](validation.md#warm-pools)
+  in that pool when repository evidence verifies the cache contract and any
+  `ignoredEnvironment` names; otherwise use clean mode. `remove-pool-workers` is
   worktree deletion and always needs human approval.
   Prefer bounded parallel standalone checks within the validation task when
   command/hook/shared-resource safety is verified in the exact

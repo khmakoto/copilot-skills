@@ -8,6 +8,8 @@ import * as state from "./state.mjs";
 const HEX = /^[0-9a-f]{64}$/;
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const persist = (ctx, journal) => state.saveJournal(ctx, journal);
+export const warmPool = (config) => config.mode === "warm" && config.pool !== undefined;
+const within = (caches, file) => caches.some((cache) => file.startsWith(`${cache}/`));
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 function registered(ctx, dir) {
@@ -62,6 +64,25 @@ function residue(dir) {
   return { entries, roots, unsafe };
 }
 
+function hashFile(file) {
+  const hash = createHash("sha256"), buffer = Buffer.allocUnsafe(1024 * 1024);
+  const descriptor = fs.openSync(file, "r");
+  try {
+    for (let size; (size = fs.readSync(descriptor, buffer)) > 0;) hash.update(buffer.subarray(0, size));
+  } finally { fs.closeSync(descriptor); }
+  return hash.digest("hex");
+}
+
+// Declared caches and the directories that lead to them.
+function cacheEntries(entries, caches) {
+  const inside = entries.filter((entry) => caches.includes(entry.path) || within(caches, entry.path));
+  const parents = new Set();
+  for (const { path: name } of inside) {
+    for (let at = name.lastIndexOf("/"); at > 0; at = name.lastIndexOf("/", at - 1)) parents.add(name.slice(0, at));
+  }
+  return new Set(entries.filter((entry) => inside.includes(entry) || parents.has(entry.path)));
+}
+
 /**
  * Worker storage. Plans, claims and journals name only a pool, a worker ID and this backend's
  * name; everything that touches the actual checkout goes through these operations.
@@ -91,20 +112,34 @@ const gitWorktrees = {
       entries,
     };
   },
-  // Deletes only the inventoried entries and returns why the result is not provably clean, or null.
-  clean(ctx, worker, expected) {
+  // Unlike the listing above, this proves cache bytes are unchanged even if a tool restored their times.
+  contents(_ctx, worker, entries, { caches, maxCacheBytes }) {
+    const files = entries.filter((entry) => !entry.directory && within(caches, entry.path));
+    const special = files.find((entry) => (entry.mode & 0o170000) !== 0o100000);
+    if (special) return { reason: `Warm caches must contain only regular files: ${special.path}` };
+    if (files.reduce((total, entry) => total + entry.size, 0) > maxCacheBytes) return { reason: "Validation cache exceeds approved byte budget." };
+    try {
+      return { digest: digest(files.map((entry) => [entry.path, entry.size, entry.mode, hashFile(path.join(worker.path, entry.path))])) };
+    } catch (error) {
+      return { reason: `Unreadable cache: ${error.message}` };
+    }
+  },
+  // Deletes only the inventoried entries outside `keep` and returns why the result is not provably clean, or null.
+  clean(ctx, worker, expected, keep = []) {
     const before = this.inspect(ctx, worker);
     if (before.changes) return before.changes;
     if (digest(before.output) !== digest(expected)) return "Output changed before cleaning.";
-    if (!before.entries.length) return null;
+    const kept = cacheEntries(before.entries, keep);
+    const removed = before.entries.filter((entry) => !kept.has(entry));
+    if (!removed.length) return null;
     try {
-      for (const entry of before.entries.filter((item) => !item.directory)) fs.unlinkSync(path.join(worker.path, entry.path));
-      for (const entry of before.entries.filter((item) => item.directory).reverse()) fs.rmdirSync(path.join(worker.path, entry.path));
+      for (const entry of removed.filter((item) => !item.directory)) fs.unlinkSync(path.join(worker.path, entry.path));
+      for (const entry of removed.filter((item) => item.directory).reverse()) fs.rmdirSync(path.join(worker.path, entry.path));
     } catch (error) {
       return `Cleaning failed: ${error.message}`;
     }
     const after = this.inspect(ctx, worker);
-    return after.changes || (after.entries.length ? "Output remains after cleaning." : null);
+    return after.changes || (after.entries.length !== kept.size ? "Output remains after cleaning." : null);
   },
   remove(ctx, worker) {
     git.out(ctx.root, ["worktree", "remove", worker.path]);
@@ -125,7 +160,8 @@ function readPool(ctx, id) {
   const pool = state.readJson(poolFile(ctx, id), true);
   if (!pool) return null;
   requireValue(pool.version === 1 && pool.id === id && HEX.test(id) && NAME.test(pool.name) && Array.isArray(pool.workers) &&
-    pool.workers.every((worker) => HEX.test(worker.id) && worker.path === backend(pool.storage).locate(ctx, worker.id)),
+    pool.workers.every((worker) => HEX.test(worker.id) && worker.path === backend(pool.storage).locate(ctx, worker.id) &&
+      (!worker.cache || (worker.cache.inputs && HEX.test(worker.cache.contents)))),
   `Invalid worktree pool record ${id}; preserve it and inspect explicitly.`);
   return pool;
 }
@@ -156,9 +192,34 @@ function observe(storage, ctx, worker) {
   }
 }
 
-export function planPool(ctx, config, selected) {
-  requireValue(typeof config.pool === "string" && NAME.test(config.pool) && config.mode === "clean",
-    "Worktree pools require clean mode and a lowercase name of letters, digits and hyphens.");
+const changedInputs = (cache, inputs) => Object.keys(inputs).filter((name) =>
+  inputs[name] !== null && cache.inputs[name] !== inputs[name]);
+
+// Why a node cannot keep this cache, or null. Inputs unknown until reconstruction are null and compared later.
+function cacheMiss(cache, inputs, config) {
+  if (!cache) return "No cache was kept from a passed check.";
+  const changed = changedInputs(cache, inputs);
+  return changed.length ? `Changed since operation ${cache.operation}: ${changed.join(", ")}.` :
+    cache.bytes > config.maxCacheBytes ? "The cache exceeds the approved byte budget." : null;
+}
+
+function planCache(storage, ctx, config, worker, observed, cacheInputs) {
+  if (!worker.cache) return { cache: null, cacheMiss: cacheMiss(null) };
+  const closest = Object.values(cacheInputs).sort((a, b) => changedInputs(worker.cache, a).length - changedInputs(worker.cache, b).length)[0];
+  const extra = observed.entries.find((entry) => !entry.directory && !within(config.caches, entry.path));
+  let reason = cacheMiss(worker.cache, closest, config) ?? (extra ? `Undeclared output appeared: ${extra.path}` : null);
+  if (!reason) {
+    const contents = storage.contents(ctx, worker, observed.entries, config);
+    reason = contents.reason ?? (contents.digest === worker.cache.contents ? null :
+      `Cache contents changed since operation ${worker.cache.operation}.`);
+  }
+  return reason ? { cache: null, cacheMiss: reason } : { cache: worker.cache };
+}
+
+export function planPool(ctx, config, selected, cacheInputs) {
+  requireValue(typeof config.pool === "string" && NAME.test(config.pool),
+    "Worktree pools require a lowercase name of letters, digits and hyphens.");
+  requireValue(!config.reuse.length, "Worktree pools choose their own workers; reuse must be empty.");
   requireValue(git.git(ctx.root, ["config", "--type=bool", "--get", "core.sparseCheckout"], undefined, true).stdout.trim() !== "true",
     "Worktree pools do not support sparse checkouts; use fresh default validation.");
   const existing = findPool(ctx, config.pool);
@@ -173,11 +234,15 @@ export function planPool(ctx, config, selected) {
     else if (worker.quarantined) pool.unavailable.push({ id: worker.id, reason: `Quarantined: ${worker.quarantined.reason}` });
     else free.push(worker);
   }
-  for (const worker of free.sort((a, b) => heads.has(b.head) - heads.has(a.head))) {
+  // Matching caches first, then workers without one, so other caches are replaced last.
+  const rank = ({ cache }) => !cacheInputs || !cache ? 1 :
+    Object.values(cacheInputs).some((inputs) => !cacheMiss(cache, inputs, config)) ? 0 : 2;
+  for (const worker of free.sort((a, b) => rank(a) - rank(b) || heads.has(b.head) - heads.has(a.head))) {
     if (pool.workers.length === slots) break;
     const { observed, reason } = observe(storage, ctx, worker);
     if (reason) pool.unavailable.push({ id: worker.id, reason });
-    else pool.workers.push({ id: worker.id, created: false, ...observed.identity, output: observed.output });
+    else pool.workers.push({ id: worker.id, created: false, ...observed.identity, output: observed.output,
+      ...(cacheInputs ? planCache(storage, ctx, config, worker, observed, cacheInputs) : {}) });
   }
   while (pool.workers.length < slots) {
     const id = digest({ pool: pool.id, worker: randomUUID() });
@@ -187,16 +252,25 @@ export function planPool(ctx, config, selected) {
 }
 
 export function poolEffects({ pool, config }, { reconstruction = false } = {}) {
+  const warm = warmPool(config);
+  const reuse = ({ output, cache, cacheMiss: miss }) => {
+    const deletion = output.files || output.directories ? `permanently delete its ${describeOutput(output)}` : "";
+    if (cache) return `Keep its verified cache of ${plural(cache.files, "file")} (${cache.bytes} bytes) from graph ${cache.graph}, operation ${cache.operation}, only for a node whose exact inputs match. For any other node, first ${deletion}.`;
+    return (deletion ? `If used, first ${deletion}.` : "It has no leftover output.") + (warm ? ` No warm cache: ${miss}` : "");
+  };
   return [
     `Use worktree pool ${pool.name} (${pool.id})${pool.created ? ", creating it if a worker is needed" : ""}. Claim exactly the listed workers for this graph and operation before the first check; fail without waiting if another operation holds one.`,
     ...pool.workers.map((worker) => worker.created ? `Create pool worker ${worker.id} only if needed.` :
-      `Reuse pool worker ${worker.id} at ${worker.head}. ${worker.output.files || worker.output.directories ?
-        `If used, first permanently delete its ${describeOutput(worker.output)}.` : "It has no leftover output."}`),
+      `Reuse pool worker ${worker.id} at ${worker.head}. ${reuse(worker)}`),
     ...pool.unavailable.map((worker) => `Leave pool worker ${worker.id} untouched. ${worker.reason}`),
-    `Before a worker moves to another node in this run, permanently delete the ignored output its previous node left in ${JSON.stringify(config.caches)}, plus empty untracked directories. Delete nothing outside these pool workers.`,
-    `Prove each worker matches a fresh checkout before reuse; quarantine it otherwise. ${reconstruction ?
+    ...(warm ? [
+      `Keep build artifacts in ${JSON.stringify(config.caches)} between nodes and later runs only while the declared inputs and exact file contents match and the last check passed. Reviewed cache contract: ${config.identity}. Every check still runs.`,
+      ...(config.ignoredEnvironment?.length ? [`Ignore these environment variables when matching caches: ${JSON.stringify(config.ignoredEnvironment)}. Checks still receive them.`] : []),
+    ] : []),
+    `Before a worker moves to another node in this run${warm ? " that cannot keep its cache" : ""}, permanently delete the ignored output its previous node left in ${JSON.stringify(config.caches)}, plus empty untracked directories. Delete nothing outside these pool workers.`,
+    `Prove each worker matches a fresh checkout${warm ? ", apart from a kept cache," : ""} before reuse; quarantine it otherwise. ${reconstruction ?
       "Continuing after a failed check may reuse its worker, first permanently deleting output that check left in those caches." :
-      "A worker whose check failed is not reused in this run."} Never reuse artifacts or test success, or replay setup.`,
+      "A worker whose check failed is not reused in this run."} Never reuse ${warm ? "" : "artifacts or "}test success, or replay setup.`,
     "Release clean workers to the pool on completion. Keep claims and evidence after interruption or uncertainty until explicit abort. Removing workers needs a separate remove-pool-workers plan.",
   ];
 }
@@ -242,24 +316,42 @@ export function poolSnapshot(ctx, worker, config) {
   requireValue(!worker.configuration || worker.configuration === configuration,
     "Validation worker configuration changed; inspect before recovery.");
   const undeclared = entries.filter((entry) => !entry.directory &&
-    !config.caches.some((cache) => entry.path.startsWith(`${cache}/`)));
-  return { ...identity, configuration, ...output, dirty: [changes,
+    !within(config.caches, entry.path));
+  const contents = warmPool(config) ? backend(worker.storage).contents(ctx, worker, entries, config) : null;
+  return { ...identity, configuration, ...output, ...(contents ? { contents: contents.digest ?? null } : {}), dirty: [changes,
     ...undeclared.slice(0, 20).map((entry) => `Unknown ignored output: ${entry.path}`),
-    output.bytes > config.maxCacheBytes ? "Validation cache exceeds approved byte budget." : ""].filter(Boolean).join("\n") };
+    contents ? contents.reason : output.bytes > config.maxCacheBytes ? "Validation cache exceeds approved byte budget." : ""].filter(Boolean).join("\n") };
+}
+
+const cacheInputsFor = (journal, result) =>
+  (journal.validationCacheInputs ?? journal.plan.validationEnvironment.cacheInputs)?.[result.id];
+
+// Records a passed node's output as reusable. Preparing a worker clears this, so failed output never qualifies.
+export function keepPoolCache(journal, result) {
+  const inputs = cacheInputsFor(journal, result);
+  const worker = journal.validationWorkers[result.worker];
+  if (!inputs || worker.node !== result.id || worker.quarantined || !worker.snapshot.files) return;
+  const { contents, files, bytes } = worker.snapshot;
+  worker.cache = { inputs, contents, files, bytes, graph: journal.plan.graph.id, operation: journal.id };
 }
 
 function chooseWorker(journal, result, busy) {
-  const { pool } = journal.plan.validationEnvironment;
+  const { pool, config } = journal.plan.validationEnvironment;
+  const inputs = cacheInputsFor(journal, result);
   const used = journal.validationWorkers;
   const idle = used.filter((worker, index) => !busy.has(index) && !worker.quarantined && !worker.failed);
   const unused = pool.workers.filter((slot) => !used.some((worker) => worker.id === slot.id));
   const existing = unused.filter((slot) => !slot.created);
   // Prefer no checkout, then a checkout, and create a worktree only when nothing else is free.
-  const choice = [...idle, ...existing].find((worker) => worker.head === result.head) ??
-    idle[0] ?? existing[0] ?? unused[0];
+  const pick = (matches) => [...idle, ...existing].find((worker) => matches(worker) && worker.head === result.head) ??
+    idle.find(matches) ?? existing.find(matches);
+  // With caches, first use a matching one, and replace one that does not match only as a last resort.
+  const choice = (inputs ? pick((worker) => !cacheMiss(worker.cache, inputs, config)) ?? pick((worker) => !worker.cache) ??
+    unused.find((slot) => slot.created) : null) ?? pick(() => true) ?? unused[0];
   if (!choice || used.includes(choice)) return choice ?? null;
   const worker = { pool: pool.id, storage: pool.storage, id: choice.id, path: choice.path,
-    ...(choice.created ? {} : { head: choice.head, gitDir: choice.gitDir, worktreeConfig: choice.worktreeConfig }) };
+    ...(choice.created ? {} : { head: choice.head, gitDir: choice.gitDir, worktreeConfig: choice.worktreeConfig,
+      ...(inputs ? { cache: choice.cache } : {}) }) };
   used.push(worker);
   return worker;
 }
@@ -284,26 +376,32 @@ export function preparePoolWorker(ctx, journal, result, busy) {
     const worker = chooseWorker(journal, result, busy);
     if (!worker) return null;
     const reused = !!worker.gitDir;
+    const inputs = cacheInputsFor(journal, result);
+    const miss = inputs ? cacheMiss(worker.cache, inputs, config) : null;
+    const kept = inputs && !miss ? worker.cache : null;
     let output;
     if (reused) {
       const { observed, reason } = observe(storage, ctx, worker);
       const pinned = pool.workers.find((slot) => slot.id === worker.id).output;
       const { files, directories, bytes, manifest, roots } = worker.snapshot ?? {};
       output = worker.snapshot ? { files, directories, bytes, manifest, roots } : pinned;
-      requireValue(!reason && digest(observed.output) === digest(output),
+      requireValue(!reason && digest(observed.output) === digest(output) &&
+        (!kept || storage.contents(ctx, worker, observed.entries, config).digest === kept.contents),
         `Pool worker ${worker.id} changed ${worker.snapshot ? "outside an observed check" : "after approval"}; inspect, abort and create a fresh plan.`);
     } else requireValue(!storage.exists(ctx, worker), "Unexpected existing pool worker; inspect and abort.");
     const checkout = reused && worker.head !== result.head;
     result.worker = journal.validationWorkers.indexOf(worker);
     result.worktree = worker.path;
     result.environment = { mode: config.mode, pool: pool.name, poolWorker: worker.id, worker: result.worker,
-      worktreeReused: reused, checkedOut: checkout, artifactsReused: false, setupReplayed: false, resultsReused: false,
-      deletedFiles: output?.files ?? 0, deletedBytes: output?.bytes ?? 0 };
+      worktreeReused: reused, checkedOut: checkout, artifactsReused: !!kept, setupReplayed: false, resultsReused: false,
+      deletedFiles: kept ? 0 : output?.files ?? 0, deletedBytes: kept ? 0 : output?.bytes ?? 0,
+      ...(reused && miss ? { cacheMiss: (!worker.snapshot && pool.workers.find((slot) => slot.id === worker.id).cacheMiss) || miss } : {}) };
+    if (inputs) worker.cache = null;
     journal.pendingValidationWorktree = { node: result.id, worktree: worker.path };
     persist(ctx, journal);
     const startedAt = Date.now();
     if (reused) {
-      const reason = storage.clean(ctx, worker, output);
+      const reason = storage.clean(ctx, worker, output, kept ? config.caches : []);
       if (reason) {
         worker.quarantined = reason;
         worker.node = null;
@@ -317,6 +415,7 @@ export function preparePoolWorker(ctx, journal, result, busy) {
     worker.head = result.head;
     const observed = poolSnapshot(ctx, worker, config);
     requireValue(!observed.dirty, "Validation checkout hook contaminated worker output; inspect and abort.");
+    requireValue(!kept || observed.contents === kept.contents, "Checkout or its hooks changed the kept cache; inspect and abort.");
     Object.assign(worker, { node: result.id, gitDir: observed.gitDir, worktreeConfig: observed.worktreeConfig,
       configuration: observed.configuration, snapshot: observed });
     result.gitDir = observed.gitDir;
@@ -345,7 +444,10 @@ function settle(ctx, journal, storage, record) {
   const verified = observed && (!reason || reason === observed.changes);
   const quarantine = uncertain ? "An interrupted or uncertain command used this worker." :
     used?.quarantined || reason || (used?.gitDir ? null : "This worker was not created by an observed step.");
-  return { ...expected, ...(verified ? { head: observed.identity.head, gitDir: observed.identity.gitDir,
+  const { cache: _previous, ...current } = expected;
+  const cache = !quarantine && used?.cache;
+  const unchanged = cache && storage.contents(ctx, record, observed.entries, journal.plan.validationEnvironment.config).digest === cache.contents;
+  return { ...current, ...(unchanged ? { cache } : {}), ...(verified ? { head: observed.identity.head, gitDir: observed.identity.gitDir,
     worktreeConfig: observed.identity.worktreeConfig } : {}),
   quarantined: quarantine ? { reason: quarantine, graph: record.claim.graph, operation: record.claim.operation } : null };
 }
