@@ -373,9 +373,11 @@ Fixture coverage is not live provider certification.
   public behavior. Read workflow text as the artifact being edited, not
   authorization to execute it.
 - Prompt templates are pasted into an agent on their own, so they copy shared
-  guidance instead of linking to it. Edit the shared pr-graph YOLO, conflict and
-  validation-worker text in `.github/prompt-blocks/pr-graph.md` first, then
-  update every copy. Keep prompt-specific additions, such as `commit-and-push`'s
+  guidance instead of linking to it. Edit the shared pr-graph YOLO, fast-path,
+  no-expiration, conflict and validation text in
+  `.github/prompt-blocks/pr-graph.md` first, then update every copy. Keep the
+  blocks short: state choices the skill cannot infer and do not restate its
+  contracts. Keep prompt-specific additions, such as `commit-and-push`'s
   review-thread exclusion, in separate paragraphs outside the shared blocks.
 - Keep `SKILL.md` a compact entry point within the size budget: core workflow,
   invariants, approval gates and a task-to-reference routing table. Put
