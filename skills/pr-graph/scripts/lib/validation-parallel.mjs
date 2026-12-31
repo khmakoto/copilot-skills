@@ -8,6 +8,7 @@ import { atomicJson } from "./storage.mjs";
 import { mutationLockFile } from "./state.mjs";
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
+const SUPERVISOR_START = 10_000;
 const read = (file) => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
 
 export function concurrencyPolicy(value) {
@@ -30,6 +31,16 @@ export function plannedConcurrency(value) {
 export function parallelStopped(journal) {
   return Object.values(journal.pendingValidations ?? {}).every((pending) =>
     pending.execution && executionStopped(pending.execution));
+}
+
+// On Windows, a supervisor created while this thread spawns Git can inherit Git's output
+// pipe (libuv/libuv#1490). Git's spawnSync then blocks until the supervised command exits.
+// The supervisor creates stdout first, so that file proves process creation has finished.
+function awaitSupervisor({ record, completed }) {
+  const until = Date.now() + SUPERVISOR_START;
+  while (!fs.existsSync(path.join(record.directory, "stdout")) && !Atomics.load(completed, 0) && Date.now() < until) {
+    Atomics.wait(pause, 0, 0, 5);
+  }
 }
 
 // Only the coordinator writes the operation journal and mutation ownership.
@@ -92,6 +103,7 @@ export function checkScheduler(ctx, plan, io) {
     });
     item.worker.on("error", () => {});
     item.worker.unref();
+    awaitSupervisor(item);
     return item;
   };
   // Blocks until at least one in-flight command has a collected outcome.
