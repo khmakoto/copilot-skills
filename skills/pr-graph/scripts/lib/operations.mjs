@@ -22,6 +22,7 @@ import { operationFreshness, freshnessReader } from "./freshness.mjs";
 import { loadPolicy, effectivePolicy, outboundScope, assertOutbound, checkOutbound, mergePolicies } from "./publication.mjs";
 import { createActionRegistry } from "./actions/index.mjs";
 import { assertValidationResumable } from "./reconstruction-validation.mjs";
+import { releasePool } from "./worktree-pools.mjs";
 import { SHAPE, DEFER_VALIDATION, FORWARD_TARGET, PENDING_CHANGE_REFUSAL } from "./actions/contracts.mjs";
 import { locationBinding, assertLocationCurrent, assertJournalOwnership, ownsJournal, assertSharedReady, withSharedWrite } from "./shared-store.mjs";
 import { assertShareable } from "./state-location.mjs";
@@ -661,8 +662,9 @@ function operationDiagnostics(ctx, id, offline = false) {
         ...(j.validationWorkers ? { validationWorkers: j.validationWorkers } : {}),
         pendingValidationWorktree: j.pendingValidationWorktree ?? null,
       } : { worktree: owned ? worktreePath(ctx, j) : null,
-        ...(j.validationWorktrees ? {
-          validationWorktrees: Object.values(j.validationWorktrees).map((item) => item.path),
+        ...(j.validationWorktrees || j.validationWorkers ? {
+          ...(j.validationWorktrees ? { validationWorktrees: Object.values(j.validationWorktrees).map((item) => item.path) } :
+            { validationWorkers: j.validationWorkers }),
           validationResults: j.validationResults ?? [], pendingValidations: j.pendingValidations ?? {},
           pendingValidationWorktree: j.pendingValidationWorktree ?? null,
         } : {}) }),
@@ -743,6 +745,7 @@ function applyGraph(ctx, plan, execute = executeGraph) {
   if (journal?.finalizing && state.load(ctx, plan.graph.id, true)?.lastOperation === journal.id) {
     requireValue(digest(state.load(ctx, plan.graph.id)) === digest(journal.candidate),
       "Final state differs from the journal; reconcile explicitly.");
+    releasePool(ctx, journal);
     journal.status = "done";
     saveJournal(ctx, journal);
   }
@@ -835,11 +838,13 @@ function executeGraph(ctx, plan, journal) {
   step("Persisting graph state and recovery journal", () => {
     state.save(ctx, graph, plan);
     journal.candidate = graph;
+    releasePool(ctx, journal);
     journal.status = "done";
     journal.error = null;
     saveJournal(ctx, journal);
   });
   return { graph, operation: journal.id, freshness,
+    ...(journal.poolRelease ? { pool: journal.poolRelease } : {}),
     ...(journal.recordedResolutions ? { recordedResolutions: journal.recordedResolutions } : {}),
     ...(ctx.operationFreshness ? { freshnessExtension: ctx.operationFreshness } : {}),
     eligible: graph.nodes.filter((n) => eligible(graph, n)).map((n) => n.id),

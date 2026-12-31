@@ -1,6 +1,6 @@
 import { digest, requireValue, selectNodes } from "../graph.mjs";
 import { validateReconstructionReuse } from "../reconstruction-reuse.mjs";
-import { reconstructionConcurrency } from "../reconstruction-validation.mjs";
+import { checkReconstructionPool, reconstructionConcurrency } from "../reconstruction-validation.mjs";
 
 export function createActionSchemas(io) {
   function preparePlan(ctx, action, options = {}) {
@@ -29,12 +29,12 @@ export function createActionSchemas(io) {
     "Conflict continuation is supported only for graph allocation, reshape, sync, and retarget plans and must be boolean.");
     requireValue(!options.continueOnConflict || !options.reuseWorktree,
       "Conflict continuation uses separate node worktrees; retained-worktree reuse is not supported.");
-    requireValue(options.validationEnvironment === undefined || action === "validate",
-      "Validation environments are supported only for standalone validate plans.");
-    if (action !== "validate") reconstructionConcurrency(action, options.validationConcurrency, {
-      deferValidation: options.deferValidation, continueOnConflict: options.continueOnConflict,
-      sourceRepairs: options.spec?.sourceRepairs,
-    });
+    if (action !== "validate") {
+      const requested = { deferValidation: options.deferValidation, continueOnConflict: options.continueOnConflict,
+        sourceRepairs: options.spec?.sourceRepairs };
+      const validationConcurrency = reconstructionConcurrency(action, options.validationConcurrency, requested);
+      checkReconstructionPool(action, options.validationEnvironment, { ...requested, validationConcurrency });
+    }
     requireValue(options.failedChecks === undefined || action === "validate",
       "Failed-check diagnostics support only plan validate.");
     for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(options[key] === undefined ||
@@ -91,6 +91,10 @@ export function createActionSchemas(io) {
     if (plan.action !== "validate" && plan.validationConcurrency !== undefined) requireValue(
       digest(reconstructionConcurrency(plan.action, plan.validationConcurrency, plan)) === digest(plan.validationConcurrency),
       "Invalid approved validation concurrency.");
+    if (plan.action !== "validate" && plan.validationEnvironment !== undefined) {
+      checkReconstructionPool(plan.action, plan.validationEnvironment?.config, plan);
+      requireValue(plan.validationEnvironment.pool, "Invalid approved validation environment.");
+    }
     for (const key of ["awaitFreshnessExtension", "pauseBeforeChecks"]) requireValue(plan[key] === undefined ||
       (plan.action === "validate" && plan[key] === true), "Invalid approved validation preparation flag.");
     if (plan.selection) {

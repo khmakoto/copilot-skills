@@ -3,6 +3,7 @@ import { resolveEffect } from "../resolve-effect.mjs";
 import { rejectedSource } from "../rejected-source.mjs";
 import { VERSION, digest, requireValue, eligible, footer, updateFooter, helperBranch } from "../graph.mjs";
 import * as git from "../git.mjs";
+import { releasePool } from "../worktree-pools.mjs";
 import * as state from "../state.mjs";
 import { executionStopped } from "../execution.mjs";
 import { executionFingerprint, recordReconstruction, verifyReconstructionReceipt } from "../reconstruction.mjs";
@@ -242,6 +243,9 @@ export function createRecoveryActions(io) {
         "Record the approved resolution; then resume the original approved operation."] });
   }
 
+  const poolReleaseEffects = (journal) => journal.plan.validationEnvironment ?
+    ["Release this operation's pool workers. Quarantine any that an uncertain command used or that cannot be proven unchanged. Delete none of their output."] : [];
+
   function planAbort(ctx, action, options, journal, graph, cwd) {
     const { graphRefs, seal } = io;
     requireValue(journal.status === "running", "Operation is not running.");
@@ -254,6 +258,7 @@ export function createRecoveryActions(io) {
           { retainedRemoteRefs: Object.fromEntries(Object.entries(retained.remote)
             .filter(([branch, sha]) => sha !== journal.plan.facts.remote[branch])) },
           "A separate approved graph plan and publication are required to resume with different helper names.",
+          ...poolReleaseEffects(journal),
         ] });
     }
     let remoteOriginal = null;
@@ -268,7 +273,8 @@ export function createRecoveryActions(io) {
     return seal({ version: VERSION, action, repository: ctx.root, common: ctx.common,
       operation: journal.id, journalDigest: digest(journal),
       remoteOriginal,
-      effects: ["Restore changed pre-existing local refs if still unoccupied and unchanged; retain new refs, snapshots, and worktree for separate cleanup."] });
+      effects: ["Restore changed pre-existing local refs if still unoccupied and unchanged; retain new refs, snapshots, and worktree for separate cleanup.",
+        ...poolReleaseEffects(journal)] });
   }
 
   function validationWorktree(ctx, journal, node, location) {
@@ -337,7 +343,8 @@ export function createRecoveryActions(io) {
         ...Object.values(prs).map((p) => `Close/abandon superseded PR ${p.url}; do not merge it.`),
         ...(options.spec.worktree ? [`Remove clean tool-owned worktree ${cwd}; never force removal.`,
           ...nodeWorktrees.map((info) => `Remove clean node worktree ${info.node}: ${info.path}; never force removal.`),
-          ...validationWorktrees.map((info) => `Remove clean validation worktree ${info.node}: ${info.path}; never force removal.`)] : [])] });
+          ...validationWorktrees.map((info) => `Remove clean validation worktree ${info.node}: ${info.path}; never force removal.`),
+          ...(journal.validationWorkers ? ["Leave this operation's former pool workers in place; removing them needs a separate remove-pool-workers plan."] : [])] : [])] });
   }
 
   function applyReconcile(ctx, plan, journal, cwd) {
@@ -558,12 +565,14 @@ export function createRecoveryActions(io) {
       const graph = state.load(ctx, journal.plan.graph.id);
       requireValue(digest(retainedPublication(ctx, journal, graph)) === digest(plan.retainedPublication),
         "Publication state changed after retained-ref abort approval.");
+      const pool = releasePool(ctx, journal);
       journal.status = "aborted";
       journal.retainedPublication = plan.retainedPublication;
       journal.error = null;
       recordRecovery(ctx, journal, plan);
       saveJournal(ctx, journal);
-      return { aborted: journal.id, retained: cwd, retainedPublication: plan.retainedPublication };
+      return { aborted: journal.id, retained: cwd, retainedPublication: plan.retainedPublication,
+        ...(pool ? { pool } : {}) };
     }
     if (plan.remoteOriginal) {
       const candidate = journal.candidate ?? journal.plan.graph;
@@ -575,10 +584,11 @@ export function createRecoveryActions(io) {
       const original = journal.plan.facts.local[branch];
       if (original) git.writeBranch(ctx.root, branch, original, candidate);
     }
+    const pool = releasePool(ctx, journal);
     journal.status = "aborted";
     recordRecovery(ctx, journal, plan);
     saveJournal(ctx, journal);
-    return { aborted: journal.id, retained: cwd };
+    return { aborted: journal.id, retained: cwd, ...(pool ? { pool } : {}) };
   }
 
   function applyCleanup(ctx, plan, journal, cwd) {

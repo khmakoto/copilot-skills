@@ -186,7 +186,7 @@ export function planPool(ctx, config, selected) {
   return pool;
 }
 
-export function poolEffects({ pool, config }) {
+export function poolEffects({ pool, config }, { reconstruction = false } = {}) {
   return [
     `Use worktree pool ${pool.name} (${pool.id})${pool.created ? ", creating it if a worker is needed" : ""}. Claim exactly the listed workers for this graph and operation before the first check; fail without waiting if another operation holds one.`,
     ...pool.workers.map((worker) => worker.created ? `Create pool worker ${worker.id} only if needed.` :
@@ -194,7 +194,9 @@ export function poolEffects({ pool, config }) {
         `If used, first permanently delete its ${describeOutput(worker.output)}.` : "It has no leftover output."}`),
     ...pool.unavailable.map((worker) => `Leave pool worker ${worker.id} untouched. ${worker.reason}`),
     `Before a worker moves to another node in this run, permanently delete the ignored output its previous node left in ${JSON.stringify(config.caches)}, plus empty untracked directories. Delete nothing outside these pool workers.`,
-    "Prove each worker matches a fresh checkout before reuse; quarantine it otherwise. A worker whose check failed is not reused in this run. Never reuse artifacts or test success, or replay setup.",
+    `Prove each worker matches a fresh checkout before reuse; quarantine it otherwise. ${reconstruction ?
+      "Continuing after a failed check may reuse its worker, first permanently deleting output that check left in those caches." :
+      "A worker whose check failed is not reused in this run."} Never reuse artifacts or test success, or replay setup.`,
     "Release clean workers to the pool on completion. Keep claims and evidence after interruption or uncertainty until explicit abort. Removing workers needs a separate remove-pool-workers plan.",
   ];
 }
@@ -337,7 +339,7 @@ function settle(ctx, journal, storage, record) {
   let { observed, reason } = observe(storage, ctx, expected);
   // An interrupted checkout legitimately leaves either its old or its new HEAD.
   if (reason && observed && pending?.worktree === record.path) {
-    const target = journal.validationResults.find((result) => result.id === pending.node)?.head;
+    const target = journal.validationResults.findLast((result) => result.id === pending.node)?.head;
     if (sameIdentity({ ...expected, head: target }, observed.identity)) reason = observed.changes || null;
   }
   const verified = observed && (!reason || reason === observed.changes);
