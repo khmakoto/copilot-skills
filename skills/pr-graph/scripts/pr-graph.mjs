@@ -70,7 +70,8 @@ Prepare a concrete execution/mutation plan:
   transform --spec <json>    Approved isolated tool proposals; scoped deterministic reuse, no allocation/publication
   --failed-checks <json>     Diagnostic-only rerun of named prior failures; no graph validation receipt
   --execution-limits <json>  Opt-in readMs/writeMs/validationMs; plan pins limits for apply/continue
-  --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate
+  --validation-environment <json>  Explicit bounded warm/clean worker policy for plan validate;
+                             plan sync/publish accept only clean mode with a named pool
                              Add "pool":"<name>" in clean mode to reuse proven-clean worktrees across runs and graphs
   --validation-concurrency <json>  Opt-in maxParallel (1..4), optional rolling (default)/waves scheduling and reviewed concurrency safety for
                              plan validate or reconstruction checks (allocation/reshape/sync/publish/retarget)
@@ -224,8 +225,8 @@ function execute(flags, command, action) {
   requireValue(flags["continue-on-conflict"] === undefined || (command === "plan" &&
     ["init", "split", "add", "deps", "split-node", "fold", "remove", "absorb", "move", "sync", "retarget"].includes(action)),
   "Use --continue-on-conflict only when planning allocation, reshape, sync, or retarget; continuation uses the approved plan.");
-  requireValue(flags["validation-environment"] === undefined || (command === "plan" && action === "validate"),
-    "Use --validation-environment only with plan validate.");
+  requireValue(flags["validation-environment"] === undefined || (command === "plan" && ["validate", "sync", "publish"].includes(action)),
+    "Use --validation-environment only with plan validate, or with a named worktree pool for plan sync or publish.");
   requireValue(flags["validation-concurrency"] === undefined || (command === "plan" &&
     (action === "validate" || RECONSTRUCTION_VALIDATION.has(action))),
   "Use --validation-concurrency only when planning validate, allocation, reshape, sync, publish, or retarget; apply and continue use the approved plan.");

@@ -303,7 +303,7 @@ build artifacts. The policy limits worker counts and cache bytes. Clean mode
 starts each node in a fresh worker. Neither mode reuses test results or replays
 setup. A clean policy can name a
 [worktree pool](pr-graph/validation.md#named-worktree-pools) to reuse checkouts across
-nodes, runs and graphs in one clone.
+nodes, runs and graphs in one clone. `sync` and `publish` plans can use a pool too.
 
 When multiple nodes have checks, the skill prefers parallel execution after
 verifying that commands, checkout hooks and shared writable resources are safe

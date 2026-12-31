@@ -45,7 +45,8 @@ and its references for:
   in-scope reuse request and the exact validation-environment contract; ordinary
   validation does not implicitly approve pooling or new retention scope.
   A requested [named worktree pool](validation.md#named-worktree-pools) also covers the
-  exact pool-worker output deletion disclosed in that plan. `remove-pool-workers` is
+  exact pool-worker output deletion disclosed in that plan, including `sync` and `publish`
+  plans when the request covers their checks. `remove-pool-workers` is
   worktree deletion and always needs human approval.
   Prefer bounded parallel standalone checks within the validation task when
   command/hook/shared-resource safety is verified in the exact

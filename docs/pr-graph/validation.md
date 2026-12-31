@@ -103,8 +103,16 @@ quarantines workers it cannot prove clean and never deletes your changes from
 them.
 
 `storage` shows pools and their workers. Removing workers needs a separately
-approved `remove-pool-workers` plan. Pools do not work with warm caches,
-publication, sync or other clones. See the
+approved `remove-pool-workers` plan. Pools do not work with warm caches or other
+clones.
+
+`sync` and `publish` plans can use a pool for their checks too. The helper still
+reconstructs and verifies every node first, and moves no branches until every
+check passes. This helps mainly when those checks run in parallel, because each
+node would otherwise need a new worktree. Serial checks already share one
+worktree. Setup done only in the operation's worktree is not available in pool
+workers. If a check fails, copy any output you need before continuing, because
+the retry may delete it. See the
 [pool contract](../../skills/pr-graph/references/validation.md#named-worktree-pools).
 
 ### Concurrent standalone checks

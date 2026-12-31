@@ -518,9 +518,10 @@ unknown directories are not cleanup targets. Reachability pins are retained.
 
 ### Removing pool workers
 
-`cleanup` refuses operations that used a
-[named worktree pool](validation.md#named-worktree-pools), because later runs may own
-those workers. Remove them with a separate exact plan:
+`cleanup` never removes [named worktree pool](validation.md#named-worktree-pools) workers,
+because later runs may own them. It refuses pooled `validate` operations; for pooled `sync`
+and `publish` it removes only the operation worktree. Remove workers with a separate exact
+plan:
 
 ```json
 { "pool": "checks", "workers": "all" }

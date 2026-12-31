@@ -433,7 +433,7 @@ enough to outweigh one worktree checkout per node. Otherwise keep the serial def
 | `--defer-validation` | Rejected: no checks would run. |
 | `--continue-on-conflict` | Rejected: its per-node checks run before the whole-graph proof. |
 | Local-only `sourceRepairs` | Rejected: validate the repaired graph serially. |
-| `--validation-environment` | Standalone `validate` only; reconstruction does not reuse warm workers. |
+| `--validation-environment` | `sync` and `publish` accept only a clean [named pool](#pooled-sync-and-publish), with `maxParallel` no higher than `maxWorkers`. Warm workers are standalone `validate` only. |
 | Append-only `sync` | Supported; policy, freezes and history proofs are unchanged. |
 | `merge`, `localize`, `transform` and other actions | Rejected. |
 
@@ -498,7 +498,7 @@ cache bytes alongside timings; a cache hit alone is not a demonstrated speedup.
 
 Add `"pool": "<name>"` to a clean policy to reuse checked-out worktrees across nodes,
 runs and graphs. Names use lowercase letters, digits and hyphens. Pools need an
-explicit in-scope request and apply only to standalone `validate`:
+explicit in-scope request and apply to standalone `validate`, `sync` and `publish`:
 
 ```json
 {
@@ -516,7 +516,7 @@ explicit in-scope request and apply only to standalone `validate`:
 A pool saves worktree creation and unchanged-file checkout only. Every check still
 runs. Build artifacts, test results and setup are never reused. Policies without
 `pool` keep their existing behavior and plan format. Warm mode, sparse checkouts and
-publication or reconstruction validation cannot use pools.
+allocation, reshape or `retarget` plans cannot use pools.
 
 **Identity.** A pool has its own ID, independent of any graph or operation, and is
 stored at `<git-common-dir>/pr-graph/worktree-pools/<id>.json`. Linked worktrees of one
@@ -526,8 +526,8 @@ worker ID; the recorded path is a checked detail of the `git-worktree` storage t
 
 **Plan.** `validationEnvironment.pool` pins the pool and at most `maxWorkers` workers,
 limited by the number of nodes with checks. Each existing worker pins its path, Git
-directory, HEAD, worktree configuration and leftover output. Target heads stay pinned
-in `validationInputs`. Effects list every worker to reuse or create, output that would be
+directory, HEAD, worktree configuration and leftover output. Standalone plans pin target
+heads in `validationInputs`. Effects list every worker to reuse or create, output that would be
 deleted, and `unavailable` workers with the reason. Planning changes nothing.
 
 **Claims.** Before the first check, apply claims all listed workers together for this
@@ -546,7 +546,7 @@ leave in declared `caches`. Copy out any diagnostics you need before approving r
 Tracked changes, non-ignored files, nested repositories, populated submodules and index
 flags that hide changes are never deleted. They quarantine the worker, as does ignored
 output outside `caches` in the run that created it. Quarantined workers are never reused.
-A failed check keeps its worker out of the rest of that run; if otherwise clean, the
+In standalone `validate`, a failed check keeps its worker out of the rest of that run; if otherwise clean, the
 worker returns to the pool with its output. If every approved worker is unusable, the
 remaining nodes are `unavailable`. With parallel checks, nodes wait for a busy worker.
 
@@ -565,8 +565,46 @@ Per-node `environment` adds `pool`, `poolWorker`, `checkedOut`, `deletedFiles` a
 clean mode creates one per node. `storage` lists pools; see
 [removing pool workers](recovery-commands.md#removing-pool-workers) for deletion.
 
+### Pooled `sync` and `publish`
+
+Pass the same policy to a `sync` or `publish` plan to run its checks in pool workers:
+
 ```sh
-node --test skills/pr-graph/scripts/__tests__/worktree-pools.test.mjs
+node "<helper>" plan sync --repo "<repo>" --graph feature --validation-environment "<pool.json>" --out "<new-plan.json>"
+```
+
+Checks still start only after every node is reconstructed and all full-tree proofs pass.
+Local refs, receipts and publication still wait until every check succeeds. The pool rules
+above apply, with these differences:
+
+- **Exact heads.** Reconstructed heads do not exist at planning time. The plan pins every
+  other input: commands, executables, environment, hooks, ignore rules and Git
+  configuration. After the proofs, the journal records each exact head's complete inputs
+  in `validationKeys` before the first command. They are checked again before every later
+  command and before refs move. Changed inputs require abort and a fresh plan.
+- **Workers.** The plan lists workers for every active node with checks, up to
+  `maxWorkers`. Some may stay unused when a node's receipt is still current.
+- **Setup.** Files prepared only in the operation worktree are not visible in pool workers.
+- **Output.** Ignored output outside `caches` fails a pooled check. Unpooled
+  reconstruction checks only `git status`, so declare those directories first.
+- **Busy workers.** Claims happen after reconstruction. A conflict keeps the reconstructed
+  work, and the same plan can continue once the worker is released unchanged.
+- **Failure.** A failed check stops new checks and keeps the claims. Continuing the plan
+  reruns every check and may reuse the failed check's worker, first deleting the output it
+  left in `caches`. Copy diagnostics you need before continuing. A dirty worker is
+  quarantined; if none remains usable, abort and replan.
+- **Cleanup.** Operation cleanup removes the operation worktree and leaves pool workers.
+
+Pools cannot be combined with `--defer-validation`, `--continue-on-conflict` or
+`sourceRepairs`. Each fails during planning.
+
+Without a parallel policy, unpooled reconstruction already checks every node in its one
+operation worktree, so a pool usually adds work. Use one with
+`--validation-concurrency`, where it replaces a new worktree per node on every run, and
+only when those checkouts are slow enough to matter.
+
+```sh
+node --test skills/pr-graph/scripts/__tests__/worktree-pools.test.mjs skills/pr-graph/scripts/__tests__/reconstruction-pools.test.mjs
 ```
 
 ## Results and current evidence

@@ -253,7 +253,7 @@ node --test skills/pr-graph/scripts/__tests__/validation-parallel.test.mjs skill
 The skill prefers bounded parallel standalone validation when verified safe,
 with serial fallback for unknown safety, insufficient scope/resources or a serial
 request. Reconstruction validation stays serial unless an exact plan pins a policy;
-parallel checks then run in per-node worktrees after all full-tree proofs and before
+parallel checks then run in per-node worktrees, or pinned pool workers, after all full-tree proofs and before
 ref writes. The helper remains serial without a policy. Exact plans pin concurrency
 and verified safety assumptions for commands, checkout hooks and shared writable resources. Separate
 worktrees are not sandboxes. Keep one journal/lock coordinator and durable intent
@@ -265,12 +265,14 @@ To replay named worktree pool reuse, claims, leftover-output, drift, interruptio
 removal checks:
 
 ```sh
-node --test skills/pr-graph/scripts/__tests__/worktree-pools.test.mjs
+node --test skills/pr-graph/scripts/__tests__/worktree-pools.test.mjs skills/pr-graph/scripts/__tests__/reconstruction-pools.test.mjs
 ```
 
 Pool records are clone-local and independent of graphs. Change claims only inside the
 short repository coordinator, all listed workers or none. Delete only inventoried ignored
 output and empty directories in approved pool workers; quarantine anything unproven.
+Pooled `sync`/`publish` plans pin head-independent inputs, then journal realized-head
+inputs after all proofs and before the first check; keep both rechecks.
 Fixtures count worktree creation and checkouts, not elapsed time. See
 [the contract](../skills/pr-graph/references/validation.md#named-worktree-pools).
 

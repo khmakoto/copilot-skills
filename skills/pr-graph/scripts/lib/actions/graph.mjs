@@ -18,7 +18,8 @@ import { outboundScope, checkOutbound } from "../publication.mjs";
 import { defineAction, COMPOSES_PREVIOUS, SHAPE, graphRecovery } from "./contracts.mjs";
 import { nodeWorktreeId, nodeWorktreePath } from "../node-conflicts.mjs";
 import { plannedConcurrency } from "../validation-parallel.mjs";
-import { concurrencyEffects, reconstructionConcurrency, validateConcurrently } from "../reconstruction-validation.mjs";
+import { concurrencyEffects, reconstructionConcurrency, reconstructionPoolEffects, validateConcurrently } from "../reconstruction-validation.mjs";
+import { planReconstructionWorkers } from "../validation-workers.mjs";
 
 export function createGraphActions(io) {
   function normalizeSpec(ctx, spec, previous) {
@@ -351,6 +352,9 @@ export function createGraphActions(io) {
         { action, ...(options.publishNodes ? { publishNodes: options.publishNodes } : {}) });
     const reconstructionReuse = planReconstructionReuse(ctx, { graph, previous, target,
       plan: { action, reuseWorktree, sourceRepairs, commitTrailers: options.commitTrailers } });
+    const validationEnvironment = options.validationEnvironment === undefined ? null :
+      planReconstructionWorkers(ctx, options.validationEnvironment,
+        graph.nodes.filter((n) => !n.landing && !n.retired && n.validations.length), target);
     const plan = {
       version: VERSION, action, repository: ctx.root, common: ctx.common,
       graph, previousDigest: previous ? digest(previous) : null, landing,
@@ -358,6 +362,7 @@ export function createGraphActions(io) {
       ...(options.deferValidation === true ? { deferValidation: true } : {}),
       ...(options.continueOnConflict === true ? { continueOnConflict: true } : {}),
       ...(validationConcurrency ? { validationConcurrency } : {}),
+      ...(validationEnvironment ? { validationEnvironment } : {}),
       ...(options.commitTrailers ? { commitTrailers: [...options.commitTrailers] } : {}),
       ...(reuseWorktree ? { reuseWorktree } : {}),
       ...(reconstructionReuse ? { reconstructionReuse } : {}),
@@ -397,7 +402,8 @@ export function createGraphActions(io) {
           "Explicitly defer automated validation for every active unlanded node, retaining all configured commands and no-check reasons. Clear existing validation and readiness receipts, including unselected nodes; publication is validation pending, not review-ready.",
           "Run hooks, ownership and worktree checks, full-tree composition, leases, freshness and provider checks normally. Validate the exact resulting heads later through a separately approved plan validate; do not extend freshness or authorize merging.",
         ] : []),
-        ...concurrencyEffects(validationConcurrency),
+        ...concurrencyEffects(validationConcurrency, Boolean(validationEnvironment)),
+        ...reconstructionPoolEffects(validationEnvironment),
         ...(graph.repository.remote ? [action === "retarget"
           ? `Fetch configured remote ${graph.repository.remote} and verify its integration branch still contains the approved snapshot before writes.`
           : selection
@@ -642,7 +648,8 @@ export function createGraphActions(io) {
 
   function validateNodes(ctx, graph, journal, cwd, nodes = graph.nodes, verify = () => {}) {
     const { saveJournal, now } = io;
-    const concurrent = (journal.plan.validationConcurrency?.maxParallel ?? 1) > 1 ? [] : null;
+    const concurrent = journal.plan.validationEnvironment ||
+      (journal.plan.validationConcurrency?.maxParallel ?? 1) > 1 ? [] : null;
     const record = (node) => {
       node.validation = { head: node.head, commands: digest(node.validations), reason: node.validationReason };
       delete node.validationPending;

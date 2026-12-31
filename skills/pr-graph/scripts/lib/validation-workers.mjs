@@ -53,7 +53,8 @@ export function fingerprints(ctx, config, inputs, { checkCaches = false } = {}) 
         const result = readTree(input.head, cache);
         requireValue(result.status === 0 && !result.stdout, "Cache directories cannot overlap tracked input.");
       }
-      const files = [...new Set([".gitignore", ...config.inputPaths])].map((file) => {
+      // Without a head, only the inputs that do not depend on one are covered.
+      const files = input.head === undefined ? [] : [...new Set([".gitignore", ...config.inputPaths])].map((file) => {
         const result = readTree(input.head, file);
         requireValue(result.status === 0, "Cannot inspect validation cache inputs.");
         requireValue(!result.stdout.split("\0").some((entry) => /^(120000|160000) /.test(entry)),
@@ -98,7 +99,7 @@ export function snapshot(ctx, worker, config) {
   return { ...info, configuration, bytes, files: manifest.length, manifest: digest(manifest), dirty: contamination };
 }
 
-export function planWorkers(ctx, config, inputs, graph, runnable = (item) => item.input.status === "current") {
+function validateConfig(config) {
   requireValue(config && Object.keys(config).every((key) =>
     ["mode", "maxWorkers", "maxCacheBytes", "identity", "inputPaths", "caches", "reuse", "pool"].includes(key)) &&
     ["warm", "clean"].includes(config.mode) && Number.isInteger(config.maxWorkers) &&
@@ -110,6 +111,10 @@ export function planWorkers(ctx, config, inputs, graph, runnable = (item) => ite
   "Validation environment requires warm/clean mode, identity, maxWorkers (1..4), maxCacheBytes, inputPaths, caches and reuse lists.");
   requireValue(new Set(config.caches).size === config.caches.length && !config.caches.some((a) =>
     config.caches.some((b) => a !== b && a.startsWith(`${b}/`))), "Cache directories must be unique and non-overlapping.");
+}
+
+export function planWorkers(ctx, config, inputs, graph, runnable = (item) => item.input.status === "current") {
+  validateConfig(config);
   const keys = {};
   const pooled = config.pool !== undefined;
   const selected = inputs.filter((item) => (pooled ? runnable(item) : item.input.status === "current") && item.commands.length);
@@ -132,6 +137,30 @@ export function planWorkers(ctx, config, inputs, graph, runnable = (item) => ite
   requireValue(reused.length <= config.maxWorkers && new Set(reused.map((item) => item.worker.path)).size === reused.length,
     "Validation reuse exceeds worker budget or selects a worker twice.");
   return { config: structuredClone(config), keys, reused, concurrency: 1 };
+}
+
+const nodeInputs = (nodes, head = true) => nodes.map((node) =>
+  ({ id: node.id, commands: node.validations, ...(head ? { head: node.head } : {}) }));
+const byNode = (nodes, values) => Object.fromEntries(nodes.map((node, index) => [node.id, values[index]]));
+
+// Reconstructed heads do not exist yet, so the plan pins every other input.
+export function planReconstructionWorkers(ctx, config, nodes, target) {
+  validateConfig(config);
+  fingerprints(ctx, config, [{ commands: [], head: target }], { checkCaches: true });
+  return { config: structuredClone(config), keys: byNode(nodes, fingerprints(ctx, config, nodeInputs(nodes, false))),
+    pool: planPool(ctx, config, nodes) };
+}
+
+export function realizedKeys(ctx, { config, keys }, nodes, recorded) {
+  if (!recorded) {
+    const pinned = fingerprints(ctx, config, nodeInputs(nodes, false));
+    requireValue(nodes.every((node, index) => keys[node.id] === pinned[index]),
+      "Validation environment inputs changed after approval; create a fresh plan.");
+  }
+  const observed = byNode(nodes, fingerprints(ctx, config, nodeInputs(nodes), { checkCaches: !recorded }));
+  requireValue(!recorded || nodes.every((node) => recorded[node.id] === observed[node.id]),
+    "Validation environment inputs changed during validation; inspect, abort and create a fresh plan.");
+  return observed;
 }
 
 export function prepareWorker(ctx, journal, result, busy = new Set()) {

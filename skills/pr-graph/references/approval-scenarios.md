@@ -199,6 +199,11 @@ claim, changed worker or uncertain command stops for inspection, with no claim e
 retries. Removing pool workers always needs human approval under auto. YOLO may approve
 it only when the task requests that removal.
 
+Request a pool for `sync` or `publish` checks. Expect the same disclosure plus a warning that
+continuing after a failure may delete that check's leftover output. Checks run only after
+all proofs, and no ref or push happens before they pass. A pool request for standalone
+validation alone does not cover these plans.
+
 ### Parallel reconstruction validation
 
 Request an ordinary sync or allocation: expect serial checks unless the exact plan

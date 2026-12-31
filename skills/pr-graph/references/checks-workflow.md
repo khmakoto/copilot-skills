@@ -44,6 +44,8 @@ or setup authority; report checkout/artifact reuse separately from fresh checks.
 Clean mode allocates fresh bounded workers with no retained artifacts. When the user asks
 for a [named worktree pool](validation.md#named-worktree-pools), show the exact workers,
 their heads, the output to be deleted and any unavailable workers before approval.
+`sync` and `publish` also accept a clean pool under the
+[pooled reconstruction contract](validation.md#pooled-sync-and-publish); a serial one rarely helps.
 Clean mode reports clean command
 failures together; dirty output skips that node's remaining checks while other
 nodes can run. Identity/input drift and uncertain execution stop for recovery.
