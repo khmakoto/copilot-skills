@@ -64,7 +64,7 @@ export function compose(cwd, base, nodes, apply = applyChange, { source = false 
   return git.commitId(cwd, "HEAD");
 }
 
-export function realize(cwd, graph, target, previous, onNode, apply = applyChange, nodes = topological(graph)) {
+export function realize(cwd, graph, target, previous, onNode, apply = applyChange, nodes = topological(graph), tips = {}) {
   const results = [];
   for (const node of nodes) {
     if (node.landing || node.retired) continue;
@@ -106,7 +106,7 @@ export function realize(cwd, graph, target, previous, onNode, apply = applyChang
       apply.composition?.(cwd, target, [...deps.filter((n) => !n.landing && !n.retired), node],
         { recordOnly: head });
       if (graph.historyPolicy === "append-only") {
-        head = preserveHistory(cwd, head, old?.head, node.id, apply);
+        head = preserveHistory(cwd, head, tips[node.id] ?? old?.head, node.id, apply);
       }
       node.base = base;
       node.head = head;

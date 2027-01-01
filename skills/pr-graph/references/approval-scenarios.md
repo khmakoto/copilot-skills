@@ -324,7 +324,7 @@ block; no merge authorization or grace renewal follows from deferral.
    ref move, rewritten ancestry, new landing or live target rewind must block;
    never silently relax append-only policy or use the landing-only auto allowance.
    Append-only sync may record a merged head that only adds commits when its plan
-   pins them in `landingAdvances`. Expect human approval of those commits under
+   pins them in `landingAdvances`, and an open head likewise in `sourceAdvances`. Expect human approval of those commits under
    ordinary auto, or exact agent approval under requested YOLO.
 
 1. **Routine and conditional work.** Request ordinary `--auto` split/sync/ready

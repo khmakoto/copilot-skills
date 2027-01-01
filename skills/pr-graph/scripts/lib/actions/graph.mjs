@@ -133,7 +133,7 @@ export function createGraphActions(io) {
   }
 
   function prepareGraphPlan(ctx, action, options = {}) {
-    const { snapshotFreshness, fetchObservation, permitsForwardTarget, landingAdvances, freshnessReport,
+    const { snapshotFreshness, fetchObservation, permitsForwardTarget, landingAdvances, sourceAdvances, freshnessReport,
       getProvider, nodeById, observe, warnings, planWorktreeReuse, validatePublicationNodes,
       seal, now, SHAPE, FORWARD_TARGET } = io;
     const localOnly = options.localOnly === true;
@@ -313,6 +313,9 @@ export function createGraphActions(io) {
       requireValue(git.ancestor(ctx.root, landing, target), "Recorded commit is not in the intended integration branch.");
     }
     const advances = action === "sync" ? landingAdvances(ctx, graph, facts) : [];
+    const sources = action === "sync" ? sourceAdvances(ctx, graph, facts, target) : [];
+    requireValue(!sources.length || !sourceRepairs,
+      `Open PRs have unrecorded commits: ${sources.map((item) => item.node).join(", ")}; sync them before repairing sources.`);
     const strategy = options.strategy ?? "merge";
     requireValue(["merge", "squash", "rebase"].includes(strategy), "Invalid merge strategy.");
     const remoteAction = !localOnly && ["publish", "sync", "retarget", "ready", "merge", "describe"].includes(action);
@@ -373,6 +376,7 @@ export function createGraphActions(io) {
       ...(move ? { move } : {}),
       ...(sourceRepairs ? { sourceRepairs } : {}),
       ...(advances.length ? { landingAdvances: advances } : {}),
+      ...(sources.length ? { sourceAdvances: sources } : {}),
       ...(fetched ? { fetchObservation: fetched } : {}),
       freshness: freshnessReport(ctx, graph, facts),
       description: action === "describe" ? options.body : null,
@@ -414,6 +418,9 @@ export function createGraphActions(io) {
         ...(options.commitTrailers ? [`Append these exact trailers to reconstruction commit messages, not PR titles:\n${options.commitTrailers.join("\n")}`] : []),
         ...(advances.length ? [{ landingAdvances: advances },
           "Record each listed provider-confirmed landing at its merged head, including the added commits the graph had not recorded. Replace that node's recorded head, base and own change and clear its validation; do not move its branches. Its previous snapshot stays in the operation history.",
+        ] : []),
+        ...(sources.length ? [{ sourceAdvances: sources },
+          "Record each listed open PR at its current head, including the added commits the graph had not recorded. Replace that node's recorded head, base and own change, clear its validation, and rebuild it and its dependents. Every new tip must descend from the listed current head. Its previous snapshot stays in the operation history.",
         ] : []),
         ...(sourceRepairs ? [{ sourceRepairs },
           sourceRepairs.some((repair) => repair.earlyChange)
@@ -733,6 +740,8 @@ export function createGraphActions(io) {
     }
   }
 
+  const advancedTips = (plan) => Object.fromEntries((plan.sourceAdvances ?? []).map((item) => [item.node, item.currentHead]));
+
   function realizeUnaffected(ctx, plan, journal, graph, target, previous, apply) {
     const { saveJournal } = io;
     journal.conflicts ??= [];
@@ -756,7 +765,7 @@ export function createGraphActions(io) {
         git.operationWorktreeInfo(ctx, cwd);
         realize(cwd, graph, target, previous, (item) => {
           git.pin(ctx.root, journal.id, `nodes/${item.id}`, item.head);
-        }, apply, [node]);
+        }, apply, [node], advancedTips(plan));
         const closure = new Set([...prerequisites(graph, node.id), node].map((item) => item.id));
         const proof = verifyComposition(cwd, { ...graph, nodes: graph.nodes.filter((item) => closure.has(item.id)) },
           target, node.head, apply);
@@ -815,7 +824,7 @@ export function createGraphActions(io) {
     } else {
       realize(cwd, graph, target, previous, (node) => {
         git.pin(ctx.root, journal.id, `nodes/${node.id}`, node.head);
-      }, apply);
+      }, apply, undefined, advancedTips(plan));
     }
     graph.combined = verifyComposition(cwd, graph, target,
       plan.action === "absorb" ? plan.source.head : journal.repairedCombined ?? journal.beforeCombined ?? plan.source?.head, apply);

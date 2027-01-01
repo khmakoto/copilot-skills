@@ -369,11 +369,11 @@ if (staged.split('\\n').includes('target.txt') && !fs.existsSync(${JSON.stringif
   assert.equal(fs.readFileSync(path.join(f.root, "unexpected.txt"), "utf8"), "untouched primary\n");
 });
 
-function advancedLanding(t, { rewrite = false } = {}) {
+function advancedLanding(t, { rewrite = false, siblings = false } = {}) {
   const f = fixture({ remote: true, names: ["a", "b", "c"] });
   t.after(() => f.dispose());
-  f.spec.nodes[1].dependencies = ["a"];
-  f.spec.nodes[2].dependencies = ["b"];
+  f.spec.nodes[1].dependencies = siblings ? [] : ["a"];
+  f.spec.nodes[2].dependencies = siblings ? ["a", "b"] : ["b"];
   const { p, records } = hostedFixture(f);
   f.apply("split", { spec: f.spec });
   f.apply("publish", { graph: "example" });
@@ -443,4 +443,115 @@ test("ordinary sync still refuses a merged head it did not record", (t) => {
   const plan = f.plan();
   assert.equal(plan.landingAdvances, undefined);
   assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true), /unexpected or unpublished source change/);
+});
+
+function pushLate(f, node, { rewrite = false } = {}) {
+  git(f.root, "checkout", node.branch);
+  if (rewrite) git(f.root, "commit", "-q", "--amend", "-m", `rewritten ${node.id}`);
+  fs.writeFileSync(path.join(f.root, `late-${node.id}.txt`), `late ${node.id}\n`);
+  git(f.root, "add", `late-${node.id}.txt`);
+  git(f.root, "commit", "-qm", `late ${node.id}`);
+  const head = git(f.root, "rev-parse", "HEAD");
+  git(f.root, "push", "-qf", "upstream", node.branch);
+  git(f.root, "checkout", "source");
+  return head;
+}
+
+test("append-only sync records added commits on open PRs beside a merged advance", (t) => {
+  const f = advancedLanding(t, { siblings: true });
+  const [, b, c] = f.before.nodes;
+  const heads = { b: pushLate(f, b), c: pushLate(f, c) };
+  const plan = f.plan();
+  assert.equal(plan.landingAdvances.length, 1);
+  assert.deepEqual(plan.sourceAdvances, [b, c].map((node) => ({ node: node.id, pr: node.pr.id,
+    recordedHead: node.head, currentHead: heads[node.id], recordedBase: node.base, currentBase: node.base,
+    addedCommits: [heads[node.id]] })));
+  const { graph } = applyPlan(f.ctx, plan, plan.approval, true);
+  const [nextA, nextB, nextC] = graph.nodes;
+  assert.equal(nextA.landing.commit, f.landing);
+  for (const node of [nextB, nextC]) {
+    assert.ok(ancestor(f.root, heads[node.id], node.head));
+    assert.equal(git(f.root, "ls-remote", "upstream", `refs/heads/${node.branch}`).split("\t")[0], node.head);
+    assert.equal(node.validation.head, node.head);
+  }
+  for (const [file, text] of [["late.txt", "late a"], ["late-b.txt", "late b"], ["late-c.txt", "late c"]]) {
+    assert.equal(git(f.root, "show", `${nextC.head}:${file}`), text);
+  }
+  assert.doesNotMatch(nextC.change.patch, /late-b\.txt/);
+  assert.equal(f.plan().sourceAdvances, undefined);
+  f.apply("sync", { graph: "example" });
+});
+
+test("append-only sync keeps merged target commits out of an open advance's own change", (t) => {
+  const f = advancedLanding(t, { siblings: true });
+  const b = f.before.nodes[1];
+  git(f.root, "checkout", b.branch);
+  git(f.root, "merge", "-q", "--no-edit", f.landing);
+  git(f.root, "checkout", "source");
+  const merge = git(f.root, "rev-parse", b.branch);
+  const head = pushLate(f, b);
+  const plan = f.plan();
+  assert.equal(plan.sourceAdvances[0].currentBase, f.landing);
+  assert.deepEqual(plan.sourceAdvances[0].addedCommits, [merge, head]);
+  const { graph } = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.ok(ancestor(f.root, head, graph.nodes[1].head));
+  assert.match(graph.nodes[1].change.patch, /late-b\.txt/);
+  assert.doesNotMatch(graph.nodes[1].change.patch, /late\.txt/);
+});
+
+test("append-only sync resumes an open advance after an interrupted commit", (t) => {
+  const f = advancedLanding(t, { siblings: true });
+  const head = pushLate(f, f.before.nodes[1]);
+  const marker = path.join(f.dir, "allow-sync");
+  fs.writeFileSync(path.join(f.root, ".git/hooks/pre-push"), `#!/usr/bin/env node
+if (!require('node:fs').existsSync(${JSON.stringify(marker)})) process.exit(7);
+`, { mode: 0o755 });
+  const plan = f.plan();
+  assert.throws(() => applyPlan(f.ctx, plan, plan.approval, true));
+  assert.ok(readJson(journalFile(f.ctx, plan.approval)).candidate);
+  fs.writeFileSync(marker, "allow");
+  const { graph } = applyPlan(f.ctx, plan, plan.approval, true);
+  assert.ok(ancestor(f.root, head, graph.nodes[1].head));
+  assert.equal(git(f.root, "show", `${graph.nodes[2].head}:late-b.txt`), "late b");
+});
+
+test("append-only sync refuses unsafe or unpinned open advances", (t) => {
+  const rewritten = advancedLanding(t, { siblings: true });
+  pushLate(rewritten, rewritten.before.nodes[1], { rewrite: true });
+  assert.throws(rewritten.plan, /does not descend from the recorded head/);
+
+  const merged = advancedLanding(t, { siblings: true });
+  const c = merged.before.nodes[2];
+  git(merged.root, "checkout", c.branch);
+  git(merged.root, "merge", "-q", "--no-edit", merged.landing);
+  git(merged.root, "push", "-q", "upstream", c.branch);
+  git(merged.root, "checkout", "source");
+  assert.throws(merged.plan, /merged integration commits its prerequisite base lacks/);
+
+  const foreign = advancedLanding(t, { siblings: true });
+  const own = foreign.before.nodes[1];
+  git(foreign.root, "checkout", "-qb", "foreign", foreign.landing);
+  git(foreign.root, "commit", "-q", "--allow-empty", "-m", "not on the target");
+  git(foreign.root, "checkout", own.branch);
+  git(foreign.root, "merge", "-q", "--no-edit", "foreign");
+  git(foreign.root, "push", "-q", "upstream", own.branch);
+  git(foreign.root, "checkout", "source");
+  assert.throws(foreign.plan, /outside the pinned integration target/);
+
+  const f = advancedLanding(t, { siblings: true });
+  const b = f.before.nodes[1];
+  const head = pushLate(f, b);
+  git(f.root, "update-ref", `refs/heads/${b.branch}`, b.head);
+  assert.throws(f.plan, /fast-forward the local branch/);
+  git(f.root, "update-ref", `refs/heads/${b.branch}`, head);
+  const { approval, sourceAdvances, ...payload } = f.plan();
+  assert.equal(sourceAdvances.length, 1);
+  const unpinned = { ...payload, approval: digest(payload) };
+  assert.throws(() => applyPlan(f.ctx, unpinned, unpinned.approval, true), /External PR content change: b/);
+  assert.deepEqual(load(f.ctx, "example"), f.before);
+
+  const ordinary = structuredClone(f.before);
+  delete ordinary.historyPolicy;
+  save(f.ctx, ordinary);
+  assert.equal(f.plan().sourceAdvances, undefined);
 });

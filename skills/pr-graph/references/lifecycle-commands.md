@@ -247,6 +247,25 @@ merged sources, fast-forward landings whose own-change base is ambiguous, and
 plans without the pinned evidence are refused. Review freezes still apply.
 Graphs without append-only history use [adoption](recovery-commands.md) instead.
 
+#### Open PRs with commits the graph did not record
+
+Append-only sync also records commits pushed to an open PR outside the helper,
+so one plan can handle open and merged PRs that both gained commits. The PR's
+live head must descend from the recorded and last published head, and the local
+and remote branches must both be at that head. Its source and base branches must
+be unchanged. Merged-in commits must already be
+on the pinned integration target, which keeps them out of the own change. Merges
+of other commits, or of integration commits that the node's prerequisite base
+lacks, are refused. The plan pins each case
+in `sourceAdvances`, with the recorded and current heads, bases and added
+commits. Review the added commits before approval.
+
+Applying the plan replaces that node's recorded head, base and own change,
+clears its validation, and rebuilds it and its dependents. The original recorded
+snapshots are proved first, and every new tip descends from the pushed head.
+These plans cannot include source repairs. Use [adoption](recovery-commands.md)
+only to record such commits without rebuilding anything.
+
 The implementation supports sync, publication, ancestry-verified metadata-only
 adoption and verified local graph import, not reshaping, restore, undo or
 retargeting of an append-only graph. Adoption cannot move source/helper refs,
