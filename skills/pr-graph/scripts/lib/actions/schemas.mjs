@@ -80,6 +80,9 @@ export function createActionSchemas(io) {
     requireValue(plan.landingAdvances === undefined || (plan.action === "sync" &&
       plan.graph.historyPolicy === "append-only" && Array.isArray(plan.landingAdvances) && plan.landingAdvances.length > 0),
       "Landing advances require an append-only sync plan.");
+    requireValue(plan.sourceAdvances === undefined || (plan.action === "sync" && !plan.sourceRepairs &&
+      plan.graph.historyPolicy === "append-only" && Array.isArray(plan.sourceAdvances) && plan.sourceAdvances.length > 0),
+      "Source advances require an append-only sync plan without source repairs.");
     requireValue(plan.sourceRepairs === undefined || (plan.action === "sync" && plan.localOnly === true &&
       Array.isArray(plan.sourceRepairs) && plan.sourceRepairs.length > 0),
     "Approved source repairs require local-only sync.");
